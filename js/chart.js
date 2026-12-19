@@ -418,14 +418,27 @@
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    if (!points || !points.length) {
+    // Defensive: drop non-finite points and keep only the latest session,
+    // so a multi-day or partially corrupt series can never blank the canvas.
+    points = (points || []).filter(p => p && isFinite(p.epochSec) && p.close > 0 && isFinite(p.close))
+      .map(p => ({ epochSec: p.epochSec, open: p.open ?? p.close, high: p.high ?? p.close, low: p.low ?? p.close, close: p.close, volume: p.volume || 0 }))
+      .sort((a, b) => a.epochSec - b.epochSec);
+    if (!points.length) {
       ctx.fillStyle = TEXT; ctx.font = '13px sans-serif';
       ctx.fillText('分時資料載入中或今日尚無交易', 12, 24);
       return;
     }
     const padL = 4, padR = 46, padT = 8, padB = 16;
-    const start = global.TaipeiTime.sessionStartEpoch(points[points.length - 1].epochSec);
-    const totalMin = 270;
+    const lastEpoch = points[points.length - 1].epochSec;
+    let start = opts.sessionStart != null ? opts.sessionStart : global.TaipeiTime.sessionStartEpoch(lastEpoch);
+    if (lastEpoch < start) start -= 18 * 3600; // TXF night session (prev 15:00)
+    points = points.filter(p => p.epochSec >= start && p.epochSec <= start + Math.max(270 * 60 + 180, lastEpoch - start));
+    if (!points.length) {
+      ctx.fillStyle = TEXT; ctx.font = '13px sans-serif';
+      ctx.fillText('分時資料載入中或今日尚無交易', 12, 24);
+      return;
+    }
+    const totalMin = Math.max(270, Math.ceil((points[points.length - 1].epochSec - start) / 60));
     let hi = -Infinity, lo = Infinity;
     let pv = 0, vol = 0;
     const vwapPts = [];
@@ -435,6 +448,7 @@
       vwapPts.push(vol > 0 ? pv / vol : null);
     }
     if (prevClose) { hi = Math.max(hi, prevClose); lo = Math.min(lo, prevClose); }
+    if (!isFinite(hi) || !isFinite(lo) || hi <= lo) { const c = points[points.length - 1].close; hi = c * 1.01 + 1; lo = c * 0.99 - 1; }
     const pad = (hi - lo) * 0.08 || 1; hi += pad; lo -= pad;
     const xOf = epoch => padL + Math.min(1, Math.max(0, (epoch - start) / (totalMin * 60))) * (w - padL - padR);
     const yOf = v => padT + (hi - v) / (hi - lo) * (h - padT - padB);
@@ -511,9 +525,12 @@
     canvas._onMarkerTap = opts.onMarkerTap || null;
     ctx.fillStyle = TEXT; ctx.font = '10px sans-serif';
     // hourly time labels, thinned so they never collide (APK thinTimeLabels)
-    const hourLabels = [0, 60, 120, 180, 240, 270].map(min => ({
-      text: String(9 + Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0'),
-      cx: xOf(start + min * 60), isEnd: min === 270
+    const labelMins = [];
+    for (let m = 0; m < totalMin; m += 60) labelMins.push(m);
+    labelMins.push(totalMin);
+    const hourLabels = labelMins.map(min => ({
+      text: global.TaipeiTime.hms(start + min * 60).slice(0, 5),
+      cx: xOf(start + min * 60), isEnd: min === totalMin
     }));
     let lastRight = -Infinity;
     const endL = hourLabels[hourLabels.length - 1];

@@ -101,15 +101,19 @@
   function quoteOf(code) { return S.quotes[String(code).toLowerCase()] || null; }
 
   // ---------- minute store (APK MinuteStore parity: last 3 trading days) ----------
+  // v2 format stores full OHLCV per point: [epoch, open, high, low, close, volume].
+  // (v1 stored p.price/cumVolumeShares which fetch points never carry, so every
+  // round-tripped series rendered blank — new key drops the corrupt entries.)
   const MinuteStore = {
-    key(code) { return 'minutes_' + String(code).toLowerCase(); },
-    load(code) { return LS.get(this.key(code), null); }, // {days: {iso: [[epoch,price,cumVol],...]}}
+    key(code) { return 'minutes_v2_' + String(code).toLowerCase(); },
+    load(code) { return LS.get(this.key(code), null); }, // {days: {iso: [[epoch,o,h,l,c,v],...]}}
     save(code, points) {
       if (!points || !points.length) return;
       const byDay = {};
       for (const p of points) {
+        if (!(p.close > 0) || !isFinite(p.epochSec)) continue;
         const iso = TT.taipeiDateIso(p.epochSec);
-        (byDay[iso] = byDay[iso] || []).push([p.epochSec, p.price, p.cumVolumeShares || 0]);
+        (byDay[iso] = byDay[iso] || []).push([p.epochSec, p.open ?? p.close, p.high ?? p.close, p.low ?? p.close, p.close, p.volume || 0]);
       }
       const prev = this.load(code);
       const days = prev && prev.days ? prev.days : {};
@@ -123,26 +127,68 @@
     latest(code) {
       const st = this.load(code);
       if (!st || !st.days) return null;
-      const keys = Object.keys(st.days).sort();
-      if (!keys.length) return null;
-      const iso = keys[keys.length - 1];
-      const points = st.days[iso].map(a => ({ epochSec: a[0], price: a[1], cumVolumeShares: a[2] }));
-      return points.length >= 5 ? { points, dateIso: iso } : null;
+      const keys = Object.keys(st.days).sort().reverse();
+      for (const iso of keys) {
+        const points = (st.days[iso] || [])
+          .filter(a => Array.isArray(a) && a.length >= 6 && a[4] > 0 && isFinite(a[0]))
+          .map(a => ({ epochSec: a[0], open: a[1], high: a[2], low: a[3], close: a[4], volume: a[5] || 0 }))
+          .sort((x, y) => x.epochSec - y.epochSec);
+        if (points.length >= 5) return { points, dateIso: iso };
+      }
+      return null;
     }
   };
+
+  // Latest-session window for a (possibly multi-day) minute series.
+  // TW day session: 09:00–13:30 of the last point's Taipei date. TXF night
+  // session points after midnight belong to the previous 15:00 start.
+  function sessionWindow(points) {
+    const pts = (points || []).filter(p => p && p.close > 0 && isFinite(p.epochSec))
+      .slice().sort((a, b) => a.epochSec - b.epochSec);
+    if (!pts.length) return { points: [], start: null, dateIso: null };
+    const last = pts[pts.length - 1];
+    const dayStart = TT.sessionStartEpoch(last.epochSec);
+    let start, end;
+    if (last.epochSec >= dayStart) { start = dayStart; end = dayStart + 270 * 60 + 180; }
+    else { start = dayStart - 18 * 3600; end = last.epochSec; } // TXF night session
+    let sess = pts.filter(p => p.epochSec >= start && p.epochSec <= end);
+    if (sess.length < 5) { // fallback: last Taipei date present
+      const iso = TT.taipeiDateIso(last.epochSec);
+      sess = pts.filter(p => TT.taipeiDateIso(p.epochSec) === iso);
+      start = sess.length ? TT.sessionStartEpoch(sess[0].epochSec) : dayStart;
+    }
+    return { points: sess, start, dateIso: TT.taipeiDateIso(last.epochSec) };
+  }
+  function hmOf(epochSec) { return TT.hms(epochSec).slice(0, 5); }
   function showSignalsPref() { return LS.get('show_signals', true) !== false; }
+
+  // Honest failure state for minute charts: never a silent blank canvas.
+  function minutesFail(el, retryFn) {
+    if (!el) return;
+    el.textContent = '分時資料暫時無法取得（點此重試）';
+    el.style.cursor = 'pointer';
+    el.onclick = () => { el.onclick = null; el.style.cursor = ''; el.textContent = '分時資料載入中…'; retryFn(); };
+  }
+  function minutesRetry(listEl, retryFn) {
+    if (!listEl) return;
+    listEl.innerHTML = '<div class="note">分時資料暫時無法取得 <button class="mini-btn" id="min-retry">重試</button></div>';
+    const b = listEl.querySelector('#min-retry');
+    if (b) b.addEventListener('click', () => { listEl.innerHTML = '<div class="note">分時資料載入中…</div>'; retryFn(); });
+  }
 
   // Render a minute chart with 買/賣 (or 轉強/轉弱） markers + signal list.
   function renderMinutesWithSignals(canvas, points, prevClose, opts) {
     opts = opts || {};
     const show = showSignalsPref();
+    const sess = sessionWindow(points);
+    const sessPts = sess.points;
     let signals = [];
-    if (show && points && points.length >= 10 && window.IntradaySignals) {
-      signals = window.IntradaySignals.compute(points, prevClose, !!opts.indexMode);
+    if (show && sessPts.length >= 10 && window.IntradaySignals) {
+      signals = window.IntradaySignals.compute(sessPts, sess.start);
     }
-    window.KChart.drawMinutes(canvas, points || [], prevClose, {
-      markers: signals, indexMode: !!opts.indexMode, showMarkers: show,
-      onMarkerTap: s => toast(window.IntradaySignals.describe(s, !!opts.indexMode))
+    window.KChart.drawMinutes(canvas, sessPts, prevClose, {
+      markers: signals, indexMode: !!opts.indexMode, showMarkers: show, sessionStart: sess.start,
+      onMarkerTap: s => toast(window.IntradaySignals.describe(s, !!opts.indexMode, hmOf(s.epochSec)))
     });
     if (opts.listEl) {
       if (!show) {
@@ -150,10 +196,10 @@
       } else if (!signals.length) {
         opts.listEl.innerHTML = '<div class="note">今日盤中訊號：尚無確認訊號（5 分 K 確認、不重繪・虛擬參考）</div>';
       } else {
-        opts.listEl.innerHTML = '<div class="sig-head">' + (opts.indexMode ? '今日轉強/轉弱訊號' : '今日盤中訊號') + '（' + signals.length + '）</div>' +
-          signals.map(s => '<div class="sig-row"><span class="sig-chip ' + (s.side === 'BUY' ? 'up' : 'down') + '">' +
-            (opts.indexMode ? (s.side === 'BUY' ? '轉強' : '轉弱') : (s.side === 'BUY' ? '買點' : '賣點')) + '</span>' +
-            '<span class="sig-desc">' + esc(window.IntradaySignals.describe(s, !!opts.indexMode)) + '</span></div>').join('') +
+        opts.listEl.innerHTML = '<div class="sig-head">' + (sess.dateIso && sess.dateIso !== D.todayIso() ? Fmt.mmdd(sess.dateIso) + ' ' : '今日') + (opts.indexMode ? '轉強/轉弱訊號' : '盤中訊號') + '（' + signals.length + '）</div>' +
+          signals.map(s => '<div class="sig-row"><span class="sig-chip ' + (s.buy ? 'up' : 'down') + '">' +
+            (opts.indexMode ? (s.buy ? '轉強' : '轉弱') : (s.buy ? '買點' : '賣點')) + '</span>' +
+            '<span class="sig-desc">' + esc(window.IntradaySignals.describe(s, !!opts.indexMode, hmOf(s.epochSec))) + '</span></div>').join('') +
           '<div class="note">盤中訊號標記・虛擬參考・非投資建議</div>';
       }
     }
@@ -586,20 +632,22 @@
       const render = (points, dateIso) => {
         const sigs = renderMinutesWithSignals(minCanvas, points, q ? q.prevClose : null, { indexMode: true });
         const lastSig = sigs.length ? sigs[sigs.length - 1] : null;
-        const trend = lastSig ? (lastSig.side === 'BUY' ? '轉強' : '轉弱') : (q && q.prevClose && q.price >= q.prevClose ? '偏多' : '偏弱');
+        const trend = lastSig ? (lastSig.buy ? '轉強' : '轉弱') : (q && q.prevClose && q.price >= q.prevClose ? '偏多' : '偏弱');
         status.textContent = (dateIso === D.todayIso() ? '今日盤中' : Fmt.mmdd(dateIso) + ' 盤中走勢') +
           '・趨勢 ' + trend + '・轉強/轉弱訊號 ' + sigs.length + ' 個・更新於 ' + TT.hms(D.nowSec());
       };
       const stored = MinuteStore.latest('t00');
       if (stored) render(stored.points, stored.dateIso);
+      else status.textContent = '分時資料載入中…';
       try {
         const m = await D.fetchTaiexMinutes(q ? q.prevClose : null);
         if (m && m.points.length) {
           MinuteStore.save('t00', m.points);
           const latest = MinuteStore.latest('t00');
           if (latest && homePeriod === 'min') render(latest.points, latest.dateIso);
-        } else if (!stored) status.textContent = '尚無分時資料';
-      } catch (e) { if (!stored) status.textContent = '分時資料暫時無法取得'; }
+          else if (homePeriod === 'min') render(m.points, sessionWindow(m.points).dateIso);
+        } else if (!stored) minutesFail(status, () => renderHomeChart());
+      } catch (e) { if (!stored) minutesFail(status, () => renderHomeChart()); }
     } else {
       minCanvas.classList.add('hidden');
       kCanvas.classList.remove('hidden');
@@ -1164,17 +1212,19 @@ if (m && m.points.length) { MinuteStore.save(code, m.points); points = MinuteSto
 } catch (e) { /* use stored */ }
 if (!points && stored) points = stored.points;
 if (!points || points.length < 10) continue;
-const upto = points.filter(p => p.epochSec <= now);
-const signals = window.IntradaySignals.compute(upto, q.prevClose, false);
+const sess = sessionWindow(points.filter(p => p.epochSec <= now));
+if (sess.points.length < 10) continue;
+const signals = window.IntradaySignals.compute(sess.points, sess.start);
 for (const s of signals) {
-const key = code + '|' + s.side + '|' + s.type;
+const side = s.buy ? 'BUY' : 'SELL';
+const key = code + '|' + side + '|' + s.type;
 if (seen.has(key)) continue;
-if (s.side === 'SELL' && !watchSet.has(code) && !heldSet.has(code)) continue;
+if (side === 'SELL' && !watchSet.has(code) && !heldSet.has(code)) continue;
 seen.add(key);
 const cand = candidatesByCode ? candidatesByCode[code] : null;
-const rec = { code, name: meta.name || code, side: s.side, type: s.type,
+const rec = { code, name: meta.name || code, side, type: s.type,
 time: TT.hms(s.epochSec).slice(0, 5), price: s.price,
-desc: window.IntradaySignals.describe(s, false),
+desc: window.IntradaySignals.describe(s, false, hmOf(s.epochSec)),
 stop: cand && cand.ma10Price != null ? window.TickSize.floor(cand.ma10Price) : null,
 target: cand && cand.rrTargetPrice != null ? window.TickSize.floor(cand.rrTargetPrice) : null,
 rr: cand ? cand.riskRewardRatio : null, seen: false };
@@ -2555,6 +2605,11 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     };
     const storedMin = MinuteStore.latest(d.code);
     if (storedMin) renderDetailMinutes(storedMin.points, storedMin.dateIso);
+    else {
+      const n0 = $('minutes-note'); if (n0) n0.textContent = '分時資料載入中…';
+      const l0 = $('sig-list'); if (l0) l0.innerHTML = '<div class="note">分時資料載入中…</div>';
+      window.KChart.drawMinutes($('minutes-canvas'), [], q ? q.prevClose : null, {});
+    }
     const sigToggle = $('sig-toggle');
     if (sigToggle) sigToggle.addEventListener('click', () => {
       LS.set('show_signals', !showSignalsPref());
@@ -2562,12 +2617,27 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       const cur = MinuteStore.latest(d.code);
       if (cur) renderDetailMinutes(cur.points, cur.dateIso);
     });
-    D.fetchTwMinutes(d.code, d.ex, q ? q.prevClose : null).then(m => {
-      if (!m || !m.points.length) { if (!storedMin) renderDetailMinutes([], null); return; }
-      MinuteStore.save(d.code, m.points);
-      const latest = MinuteStore.latest(d.code);
-      if (latest) renderDetailMinutes(latest.points, latest.dateIso);
-    });
+    const loadDetailMinutes = () => {
+      D.fetchTwMinutes(d.code, d.ex, q ? q.prevClose : null).then(m => {
+        if (!m || !m.points.length) {
+          if (!MinuteStore.latest(d.code)) {
+            const n1 = $('minutes-note'); if (n1) n1.textContent = '分時資料暫時無法取得';
+            minutesRetry($('sig-list'), loadDetailMinutes);
+          }
+          return;
+        }
+        MinuteStore.save(d.code, m.points);
+        const latest = MinuteStore.latest(d.code);
+        if (latest) renderDetailMinutes(latest.points, latest.dateIso);
+        else renderDetailMinutes(m.points, sessionWindow(m.points).dateIso);
+      }).catch(() => {
+        if (!MinuteStore.latest(d.code)) {
+          const n1 = $('minutes-note'); if (n1) n1.textContent = '分時資料暫時無法取得';
+          minutesRetry($('sig-list'), loadDetailMinutes);
+        }
+      });
+    };
+    loadDetailMinutes();
     // insti table: 今日 + 近5/10/20日累計 summary, then daily rows with ▲▼
     const instiBox = $('insti-box');
     if (instiBox && c.series && c.series.length) {
@@ -2735,13 +2805,30 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     };
     const storedIdx = MinuteStore.latest(code);
     if (storedIdx) renderIndexMinutes(storedIdx.points, storedIdx.dateIso);
-    if (code === 't00') {
-      D.fetchTaiexMinutes(q ? q.prevClose : null).then(m => {
-        if (!m || !m.points.length) return;
+    else { const n0 = $('minutes-note'); if (n0) n0.textContent = '分時資料載入中…'; }
+    const loadIndexMinutes = () => {
+      const fetchFn = code === 't00' ? D.fetchTaiexMinutes : D.fetchOtcMinutes;
+      return fetchFn(q ? q.prevClose : null).then(m => {
+        if (!m || !m.points.length) {
+          if (!MinuteStore.latest(code)) {
+            const n1 = $('minutes-note'); if (n1) n1.textContent = '分時資料暫時無法取得';
+            minutesRetry($('sig-list'), loadIndexMinutes);
+          }
+          return;
+        }
         MinuteStore.save(code, m.points);
         const latest = MinuteStore.latest(code);
         if (latest) renderIndexMinutes(latest.points, latest.dateIso);
+        else renderIndexMinutes(m.points, sessionWindow(m.points).dateIso);
+      }).catch(() => {
+        if (!MinuteStore.latest(code)) {
+          const n1 = $('minutes-note'); if (n1) n1.textContent = '分時資料暫時無法取得';
+          minutesRetry($('sig-list'), loadIndexMinutes);
+        }
       });
+    };
+    if (code === 't00') {
+      loadIndexMinutes();
       const bars = await D.fetchIndexBars();
       const liveBars = window.LiveJudge.withLiveBarPaced(bars, q);
       const ind = window.Indicators.compute(liveBars);
@@ -2758,12 +2845,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       S.chart.setData(liveBars, {});
     } else {
-      const m = await D.fetchOtcMinutes(q ? q.prevClose : null);
-      if (m && m.points.length) {
-        MinuteStore.save(code, m.points);
-        const latest = MinuteStore.latest(code);
-        if (latest) renderIndexMinutes(latest.points, latest.dateIso);
-      }
+      await loadIndexMinutes();
       // 櫃買 detail: daily K + score from FinMind OTC index bars when available.
       try {
         const bars = await D.fetchOtcIndexBars();
@@ -2818,12 +2900,28 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     };
     const storedTxf = MinuteStore.latest('txf');
     if (storedTxf) renderTxfMinutes(storedTxf.points, storedTxf.dateIso);
-    D.fetchTxfMinutes(t ? t.prevSettlement : null).then(m => {
-      if (!m || !m.points.length) return;
-      MinuteStore.save('txf', m.points);
-      const latest = MinuteStore.latest('txf');
-      if (latest) renderTxfMinutes(latest.points, latest.dateIso);
-    });
+    else { const n0 = $('minutes-note'); if (n0) n0.textContent = '分時資料載入中…'; }
+    const loadTxfMinutes = () => {
+      D.fetchTxfMinutes(t ? t.prevSettlement : null).then(m => {
+        if (!m || !m.points.length) {
+          if (!MinuteStore.latest('txf')) {
+            const n1 = $('minutes-note'); if (n1) n1.textContent = '分時資料暫時無法取得';
+            minutesRetry($('sig-list'), loadTxfMinutes);
+          }
+          return;
+        }
+        MinuteStore.save('txf', m.points);
+        const latest = MinuteStore.latest('txf');
+        if (latest) renderTxfMinutes(latest.points, latest.dateIso);
+        else renderTxfMinutes(m.points, sessionWindow(m.points).dateIso);
+      }).catch(() => {
+        if (!MinuteStore.latest('txf')) {
+          const n1 = $('minutes-note'); if (n1) n1.textContent = '分時資料暫時無法取得';
+          minutesRetry($('sig-list'), loadTxfMinutes);
+        }
+      });
+    };
+    loadTxfMinutes();
     const futures = await D.fetchFuturesLatest('TXF');
     const box = $('txf-futures');
     if (!box) return;

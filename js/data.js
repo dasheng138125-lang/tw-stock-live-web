@@ -657,12 +657,19 @@
     const hit = minutesCache.get(symbol);
     if (hit && Date.now() - hit.at < 20000) return hit.value;
     const now = nowSec();
-    const url = 'https://ws.api.cnyes.com/ws/api/v1/charting/history?symbol=' + symbol + '&resolution=1&from=' + (now - 4 * 86400) + '&to=' + now;
-    try {
-      const v = parseCnyesCharting(await fetchJson(url), prevClose);
-      minutesCache.set(symbol, { at: Date.now(), value: v });
-      return v;
-    } catch (e) { return hit ? hit.value : null; }
+    // 4-day window covers a normal weekend; widen once to 8 days (long
+    // holidays) when the first response has no usable session.
+    for (const days of [4, 8]) {
+      const url = 'https://ws.api.cnyes.com/ws/api/v1/charting/history?symbol=' + symbol + '&resolution=1&from=' + (now - days * 86400) + '&to=' + now;
+      try {
+        const v = parseCnyesCharting(await fetchJson(url), prevClose);
+        if (v && v.points.length >= 5) {
+          minutesCache.set(symbol, { at: Date.now(), value: v });
+          return v;
+        }
+      } catch (e) { /* fall through to wider window / stale hit */ }
+    }
+    return hit ? hit.value : null;
   }
   function fetchTwMinutes(code, ex, prevClose) {
     return fetchMinutes((ex === 'otc' ? 'OTC:' : 'TSE:') + code.toUpperCase() + ':STOCK', prevClose);
