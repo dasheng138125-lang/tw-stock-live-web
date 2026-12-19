@@ -180,7 +180,7 @@
       const levels = [];
       if (stopPrice != null && stopPrice >= lo && stopPrice <= hi) levels.push({ v: stopPrice, label: '止損' });
       if (targetPrice != null && targetPrice >= lo && targetPrice <= hi) levels.push({ v: targetPrice, label: '停利' });
-      if (targetPrice != null && breakoutTargetPrice != null && breakoutTargetPrice >= lo && breakoutTargetPrice <= hi) levels.push({ v: breakoutTargetPrice, label: '停利2' });
+      // 停利2 (breakout second target) intentionally NOT drawn on chart — text only in 即時判斷 panel (user 2026-12-20)
       const labelYs = [];
       for (const lv of levels) {
         const y = yOf(lv.v);
