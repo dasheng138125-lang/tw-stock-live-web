@@ -281,7 +281,7 @@
   // A pool quote is usable when it carries a price and (in session) volume/turnover.
   function quoteUsable(q) {
     if (!q || q.price == null) return false;
-    if (!TT.inSession()) return true;
+    if (!inSession()) return true;
     return (q.volumeShares > 0) || (q.turnoverYuan > 0);
   }
   function updateRanking() {
