@@ -87,6 +87,7 @@ details.comp-detail summary { cursor: pointer; color: var(--accent); font-size: 
   font-weight: 800; font-size: 14px; color: #fff; }
 .score-badge.bull { background: var(--up); } .score-badge.bear { background: var(--down); }
 .score-badge.neutral { background: #6e7681; } .score-badge.pending { background: var(--card2); color: var(--muted); }
+.score-badge.na { background: var(--card2); color: var(--muted); font-size: 11px; font-weight: 600; }
 .s-del { background: none; border: none; color: var(--up); font-size: 18px; padding: 4px 6px; cursor: pointer; }
 
 .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

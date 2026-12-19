@@ -1,0 +1,122 @@
+{
+  "target": "http://127.0.0.1:8765/index.html",
+  "first": {
+    "secs": 25.764,
+    "last": {
+      "total": 100,
+      "numeric": 24,
+      "na": 76,
+      "pending": 0,
+      "status": "評分 100/100・鉅亨即時"
+    },
+    "rowsSecs": 9.221
+  },
+  "second": {
+    "secs": 0.004,
+    "last": {
+      "total": 100,
+      "numeric": 100,
+      "na": 0,
+      "pending": 0,
+      "status": "評分 100/100・鉅亨即時（快取）"
+    },
+    "rowsSecs": 0.218
+  },
+  "results": [
+    {
+      "name": "market score visible <=10s from navigation (cold)",
+      "ok": true,
+      "detail": "visible in 6.7s"
+    },
+    {
+      "name": "market score dataDate 2026/12/18 + base 53",
+      "ok": true,
+      "detail": "大盤多空評分（0–100） 資料日 2026/12/18 49 中性 目前中性。股價站在十日線之上（強勢區），量能量能平穩。（指數無個股籌碼，評分以線型、量能、動能換算）（大盤評分＝技術 53 分 ×80% ＋ 市場廣度 37% ×20%） 線型趨勢 15.7 / 40 量能 11.0 / 20 動能 16.0 / 20 市場廣度 7.3 / 20 評分依據（白話版） 老王式評分：技術分 53 ×"
+    },
+    {
+      "name": "market score = APK blend trunc(0.8*base+0.2*breadth), 中性",
+      "ok": true,
+      "detail": "total=49 base=53 breadth=37% expect=49"
+    },
+    {
+      "name": "market score shows breadth blend note",
+      "ok": true,
+      "detail": "大盤多空評分（0–100） 資料日 2026/12/18 49 中性 目前中性。股價站在十日線之上（強勢區），量能量能平穩。（指數無個股籌碼，評分以線型、量能、動能換算）（大盤評分＝技術 53 分 ×80% ＋ 市場廣度 37% ×20%） 線型趨勢 15.7 / 40 量能 11.0 / 20 動能 16.0 / 20 市場廣度 7.3 / 20 評分依據（白話版） 老王式評分：技術分 53 ×"
+    },
+    {
+      "name": "cold: all ranking scores resolve <=35s after rows",
+      "ok": true,
+      "detail": "resolved in 25.8s numeric=24 na=76 pending=0"
+    },
+    {
+      "name": "cold: most scores numeric (>=90 after late completions)",
+      "ok": true,
+      "detail": "numeric=91 na=9"
+    },
+    {
+      "name": "cold: progress text shows n/100",
+      "ok": true,
+      "detail": "評分 100/100・鉅亨即時"
+    },
+    {
+      "name": "2330 detail verdict renders",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no news section in DOM",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no 五檔 block in detail",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "penguin tab has no text label",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no 資料源未開放 placeholders anywhere",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "holder scope = 成交值前100＋自選",
+      "ok": true,
+      "detail": "大戶持股增加 資拓宏宇 6614 +4.68pp 仁大資訊 7767 +4.46pp 啟碁 6285 +3.05pp 中華資安 7765 +3.04pp 大量 3167 +2.60pp 華經 2468 +2.46pp 騰輝電子-KY 6672 +2.28pp 立端 6245 +2.20pp 世芯-KY 3661 +1.79pp 精測 6510 +1.64pp 大戶持股減少 事欣科 4916 -6.68pp 敬鵬 2355 -2.32pp"
+    },
+    {
+      "name": "holder excludes distorted 柏承/聯昌 entries",
+      "ok": true,
+      "detail": "大戶持股增加 資拓宏宇 6614 +4.68pp 仁大資訊 7767 +4.46pp 啟碁 6285 +3.05pp 中華資安 7765 +3.04pp 大量 3167 +2.60pp 華經 2468 +2.46pp 騰輝電子-KY 6672 +2.28pp 立端 6245 +2.20pp 世芯-KY 3661 +1.79pp 精測 6510 +1.64pp 大戶持股減少 事欣科 4916 -6.68pp 敬鵬 2355 -2.32pp"
+    },
+    {
+      "name": "calendar present in info tab",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "revisit: all scores resolve <=15s after rows",
+      "ok": true,
+      "detail": "resolved in 0.0s numeric=100 na=0"
+    },
+    {
+      "name": "revisit: numeric scores preserved (>=60)",
+      "ok": true,
+      "detail": "numeric=100"
+    },
+    {
+      "name": "offline warm cache: homepage renders <2s",
+      "ok": true,
+      "detail": "rendered in 0.89s"
+    },
+    {
+      "name": "offline warm cache: 2330 detail verdict renders",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

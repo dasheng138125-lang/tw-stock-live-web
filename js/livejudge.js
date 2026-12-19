@@ -38,10 +38,54 @@
   const CHASE_GAIN_PCT = 5.0;
   const STALE_SEC = 60;
 
+  // Intraday volume pace curve (APK v1.5.6.42 audit J1): typical cumulative
+  // share of the day's volume by Taipei clock time (U-shaped day). The old
+  // uniform elapsed/270 over-projected the front-loaded open by up to ×20.
+  const PACE_CURVE = [
+    [9 * 60, 0.02], [9 * 60 + 5, 0.10], [9 * 60 + 15, 0.16], [9 * 60 + 30, 0.22],
+    [10 * 60, 0.35], [10 * 60 + 30, 0.45], [11 * 60, 0.55], [11 * 60 + 30, 0.63],
+    [12 * 60, 0.70], [12 * 60 + 30, 0.78], [13 * 60, 0.88], [13 * 60 + 25, 0.96],
+    [13 * 60 + 30, 1.0]
+  ];
+  function paceFractionAtMinute(minuteOfDay) {
+    if (minuteOfDay <= PACE_CURVE[0][0]) return PACE_CURVE[0][1];
+    if (minuteOfDay >= PACE_CURVE[PACE_CURVE.length - 1][0]) return 1.0;
+    for (let i = 1; i < PACE_CURVE.length; i++) {
+      const [m1, f1] = PACE_CURVE[i];
+      if (minuteOfDay <= m1) {
+        const [m0, f0] = PACE_CURVE[i - 1];
+        const t = (minuteOfDay - m0) / (m1 - m0);
+        return f0 + (f1 - f0) * t;
+      }
+    }
+    return 1.0;
+  }
   function sessionElapsedFraction(epochSec) {
-    const start = sessionStartEpoch(epochSec);
-    const elapsedMin = (epochSec - start) / 60.0;
-    return Math.min(1.0, Math.max(0.05, elapsedMin / SESSION_MINUTES));
+    const p = taipeiParts(epochSec);
+    return paceFractionAtMinute(p.h * 60 + p.mi);
+  }
+  // Scoring variant of withLiveBar (APK DetailApi.withLiveBarPaced): live bar
+  // volume projected to full-day pace so 量比 compares like with like.
+  // No volume yet -> prior-20-day average stands in (neutral pace).
+  // Display bars keep actual cumulative volume. Off-hours: fraction 1.0.
+  function paceLiveBarVolume(bars, nowSec) {
+    const liveIdx = bars.map((b, i) => b.isLive ? i : -1).filter(i => i >= 0).pop();
+    if (liveIdx == null) return bars;
+    const live = bars[liveIdx];
+    if (live.date !== taipeiDateIso(nowSec)) return bars;
+    const frac = sessionElapsedFraction(nowSec);
+    if (frac >= 1.0) return bars;
+    let pacedVol;
+    if (live.volumeShares > 0) pacedVol = Math.round(live.volumeShares / frac);
+    else {
+      const prior = bars.slice(0, liveIdx).slice(-20);
+      pacedVol = prior.length ? Math.trunc(prior.reduce((s, b) => s + b.volumeShares, 0) / prior.length) : 0;
+    }
+    if (pacedVol === live.volumeShares) return bars;
+    return bars.map((b, i) => i === liveIdx ? Object.assign({}, b, { volumeShares: pacedVol }) : b);
+  }
+  function withLiveBarPaced(bars, q, nowSec) {
+    return paceLiveBarVolume(withLiveBar(bars, q), nowSec == null ? Math.floor(Date.now() / 1000) : nowSec);
   }
   function paceRatio(cumVolShares, avg20PriorShares, nowSec) {
     if (cumVolShares <= 0 || avg20PriorShares <= 0) return null;
@@ -53,10 +97,11 @@
 
   // ---- MinuteMath / PaperIntraday (subset) ----
   function vwapSeries(points) {
+    // APK MinuteMath: Σ(typical×v)/Σv with typical=(h+l+c)/3.
     const out = [];
     let pv = 0, vol = 0;
     for (const p of points) {
-      if (p.volume > 0) { pv += p.close * p.volume; vol += p.volume; }
+      if (p.volume > 0) { pv += ((p.high + p.low + p.close) / 3) * p.volume; vol += p.volume; }
       out.push(vol > 0 ? pv / vol : null);
     }
     return out;
@@ -305,5 +350,5 @@
 
   global.TaipeiTime = { taipeiParts, taipeiDateIso, sessionStartEpoch, inTradingWindow, hms };
   global.PaperIntraday = { compute: intradayCompute, sessionStartEpoch };
-  global.LiveJudge = { judge, lines, inTradingWindow, taipeiDateIso, hms, withLiveBar };
+  global.LiveJudge = { judge, lines, inTradingWindow, taipeiDateIso, hms, withLiveBar, withLiveBarPaced, paceLiveBarVolume, paceFractionAtMinute, sessionStartEpoch };
 })(window);

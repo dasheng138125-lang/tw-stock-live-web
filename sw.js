@@ -1,9 +1,9 @@
 // Service worker: caches ONLY the static shell so the app opens instantly.
 // Live market data always goes to the network — never served stale as fresh.
-const CACHE = 'twstock-web-v1';
+const CACHE = 'twstock-web-v3';
 const SHELL = [
   './', './index.html', './css/app.css',
-  './js/indicators.js', './js/score.js', './js/verdict.js', './js/livejudge.js',
+  './js/indicators.js', './js/score.js', './js/verdict.js', './js/livejudge.js', './js/intradaysignals.js',
   './js/weeklypicks.js', './js/paper.js', './js/data.js', './js/chart.js', './js/app.js',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
   './data/sector_map.json', './data/tdcc-snapshot.json', './manifest.webmanifest'

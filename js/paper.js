@@ -94,11 +94,18 @@
     c.kdCross === '黃金交叉' || c.macdCross === '黃金交叉';
   E.momentumLabel = c => c.kdCross === '黃金交叉' ? 'KD黃金交叉' : c.macdCross === '黃金交叉' ? 'MACD黃金交叉' : 'MACD轉強';
 
-  E.riskRewardStop = c => (c.ma10Price != null && c.ma10Price > 0) ? c.ma10Price
-    : (c.ma10DistPct != null && c.ma10DistPct > -100.0 && c.price > 0) ? c.price / (1.0 + c.ma10DistPct / 100.0) : null;
-  E.riskRewardTarget = c => (c.rrTargetPrice != null && c.rrTargetPrice > c.price) ? c.rrTargetPrice
-    : (c.alertTargetPrice != null && c.alertTargetPrice > c.price) ? c.alertTargetPrice
-    : c.price > 0 ? c.price * 1.15 : null;
+  // Tick-floored (APK v1.5.6.42 audit J2), same as PaperTrade.riskRewardStop/Target.
+  E.riskRewardStop = c => {
+    const raw = (c.ma10Price != null && c.ma10Price > 0) ? c.ma10Price
+      : (c.ma10DistPct != null && c.ma10DistPct > -100.0 && c.price > 0) ? c.price / (1.0 + c.ma10DistPct / 100.0) : null;
+    return raw == null ? null : global.TickSize.floor(raw);
+  };
+  E.riskRewardTarget = c => {
+    const raw = (c.rrTargetPrice != null && c.rrTargetPrice > c.price) ? c.rrTargetPrice
+      : (c.alertTargetPrice != null && c.alertTargetPrice > c.price) ? c.alertTargetPrice
+      : c.price > 0 ? c.price * 1.15 : null;
+    return raw == null ? null : global.TickSize.floor(raw);
+  };
   E.riskRewardRatio = c => global.RiskReward.ratio(c.price, E.riskRewardStop(c), E.riskRewardTarget(c));
   E.riskRewardOk = c => global.RiskReward.passes(E.riskRewardRatio(c));
   E.riskRewardEntry = c => global.RiskReward.entryFor2To1(E.riskRewardStop(c), E.riskRewardTarget(c));
@@ -365,7 +372,8 @@
   // ---- candidate building (PaperCache.candidateFromBars) ----
   function candidateFromBars(code, name, price, bars, quote, sectorInfo, chipsAssess, chipsSeries) {
     if (bars.length < 30) return null;
-    const withLive = global.LiveJudge.withLiveBar(bars, quote);
+    // Paced live-bar volume for scoring (APK PaperCache uses withLiveBarPaced).
+    const withLive = global.LiveJudge.withLiveBarPaced(bars, quote);
     const ind = global.Indicators.compute(withLive);
     const score = global.BullBear.score(withLive, ind, chipsAssess || null);
     const trend = trendCurrent(withLive);
@@ -400,9 +408,12 @@
     let rrTargetPrice, rrTargetKind;
     if (rrNear && rrNearDist != null && rrNearDist <= 20.0) { rrTargetPrice = rrNear[0]; rrTargetKind = rrNear[1]; }
     else { rrTargetPrice = price * 1.15; rrTargetKind = '+15%'; }
-    const rrStop = (ind.ma10 != null && ind.ma10 > 0) ? ind.ma10 : null;
-    const rrRatio = global.RiskReward.ratio(price, rrStop, rrTargetPrice);
-    const rrEntry = global.RiskReward.entryFor2To1(rrStop, rrTargetPrice);
+    // R:R inputs floored to tradable ticks (APK v1.5.6.42 audit J2).
+    const rrStop = (ind.ma10 != null && ind.ma10 > 0) ? global.TickSize.floor(ind.ma10) : null;
+    const rrTargetFloored = global.TickSize.floor(rrTargetPrice);
+    const rrRatio = global.RiskReward.ratio(price, rrStop, rrTargetFloored);
+    const rrEntryRaw = global.RiskReward.entryFor2To1(rrStop, rrTargetFloored);
+    const rrEntry = rrEntryRaw == null ? null : global.TickSize.floor(rrEntryRaw);
     return {
       code, name, price, score: score.total, trend, priceAboveMa20: aboveMa20,
       sector: sectorInfo ? sectorInfo.industry : '', isTech: sectorInfo ? sectorInfo.isTech : false,
@@ -415,7 +426,7 @@
       adviceCategory: advice ? advice.category : '',
       ma10DistPct: (ind.ma10 != null && ind.ma10 > 0) ? (price / ind.ma10 - 1.0) * 100.0 : null,
       alertStopPrice: advice ? advice.stopPrice : null,
-      alertTargetPrice: advice ? (advice.targetPrice ?? advice.riskRewardTargetPrice) : null,
+      alertTargetPrice: advice ? (advice.targetPrice ?? null) : null,
       alertTargetKind: advice ? (advice.targetKind ?? advice.riskRewardTargetKind) : null,
       chipsTier: chipsAssess ? chipsAssess.tier : '',
       chipsPhrase: chipsAssess ? chipsAssess.phrase : '',

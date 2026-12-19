@@ -81,15 +81,15 @@ for (const [code, want] of [['2330', 31], ['2412', 66]]) {
   check('3711 R:R', r.rrRatio != null ? +r.rrRatio.toFixed(1) : null, 9.5, 0.3);
 }
 
-// 4) 台達電 2308 user-verified v41 panel: 先觀察， stop≈1036.69, R:R≈11.8
+// 4) 台達電 2308 user-verified v42 panel (tick-floored): 先觀察， stop=1035, R:R≈10.3
 {
   const bars = await fetchBars('2308', '2026-12-18');
   const satEpoch = Date.UTC(2026, 11, 19, 14, 0, 0) / 1000;
   const r = LiveJudge.judge(bars, null, [], null, satEpoch, '收盤');
   console.log('2308 judge: ' + LiveJudge.lines(r).map(l => l.text).join(' | '));
   check('2308 conclusion WAIT（先觀察）', r.conclusionCategory, 'WAIT');
-  check('2308 stop', r.stopPrice != null ? +r.stopPrice.toFixed(2) : null, 1036.69, 1.5);
-  check('2308 R:R', r.rrRatio != null ? +r.rrRatio.toFixed(1) : null, 11.8, 0.5);
+  check('2308 stop', r.stopPrice != null ? +r.stopPrice.toFixed(2) : null, 1035, 1.5);
+  check('2308 R:R', r.rrRatio != null ? +r.rrRatio.toFixed(1) : null, 10.3, 0.5);
 }
 
 // 5) RiskReward unit checks

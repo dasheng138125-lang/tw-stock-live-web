@@ -7,6 +7,25 @@
   const signed = v => (v >= 0 ? '+' : '') + v.toFixed(1);
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
+  // TWSE/TPEx minimum price increments (APK v1.5.6.42 audit J2):
+  // stop/target/entry floored to a tradable tick; R:R uses floored levels.
+  const TickSize = {
+    tickOf(price) {
+      if (price < 10.0) return 0.01;
+      if (price < 50.0) return 0.05;
+      if (price < 100.0) return 0.1;
+      if (price < 500.0) return 0.5;
+      if (price < 1000.0) return 1.0;
+      return 5.0;
+    },
+    floor(price) {
+      if (price == null || price <= 0) return price;
+      const tick = TickSize.tickOf(price);
+      const units = Math.floor(price / tick + 1e-9);
+      return Math.round(units * tick * 100.0) / 100.0;
+    }
+  };
+
   const RiskReward = {
     MIN_RATIO: 2.0,
     ratio(price, stop, target) {
@@ -249,6 +268,9 @@
       const ma20Stop = ma20 * 0.97;
       if (ma20Stop > ma10) { stopPrice = ma20Stop; stopLabel = '月線-3%'; }
     }
+    // v1.5.6.42 (audit J2): floor to a tradable tick; every downstream
+    // distance/ratio uses the floored level.
+    if (!isIndex) stopPrice = TickSize.floor(stopPrice);
     const stopDist = price > 0 ? (stopPrice / price - 1.0) * 100.0 : null;
     const downside = stopDist != null ? -stopDist : 0.0;
     let category;
@@ -280,14 +302,17 @@
     const nearResistance = resistanceCands.length ? resistanceCands.reduce((a, b) => b[0] < a[0] ? b : a) : null;
     const nearResistanceDist = nearResistance ? (nearResistance[0] / price - 1.0) * 100.0 : null;
     const priorHighDist = priorHigh20 != null ? (priorHigh20 / price - 1.0) * 100.0 : null;
-    const breakoutTargetPrice = RiskReward.measuredMoveTarget(priorHigh20, priorLow20);
+    const breakoutTargetRaw = RiskReward.measuredMoveTarget(priorHigh20, priorLow20);
+    const breakoutTargetPrice = breakoutTargetRaw == null ? null : (isIndex ? breakoutTargetRaw : TickSize.floor(breakoutTargetRaw));
     const breakoutRiskRewardRatio = stopValid ? RiskReward.ratio(price, stopPrice, breakoutTargetPrice) : null;
     let firstTargetPrice, firstTargetKind;
     if (breakout && breakoutTargetPrice != null) { firstTargetPrice = breakoutTargetPrice; firstTargetKind = '突破目標'; }
     else if (nearResistance && nearResistanceDist != null && nearResistanceDist <= 20.0) { firstTargetPrice = nearResistance[0]; firstTargetKind = nearResistance[1]; }
     else { firstTargetPrice = price * 1.15; firstTargetKind = '+15%'; }
-    const riskRewardRatio = stopValid ? RiskReward.ratio(price, stopPrice, firstTargetPrice) : null;
-    const entryPrice2To1 = stopValid ? RiskReward.entryFor2To1(stopPrice, firstTargetPrice) : null;
+    const firstTargetFloored = isIndex ? firstTargetPrice : TickSize.floor(firstTargetPrice);
+    const riskRewardRatio = stopValid ? RiskReward.ratio(price, stopPrice, firstTargetFloored) : null;
+    const entryRaw = stopValid ? RiskReward.entryFor2To1(stopPrice, firstTargetFloored) : null;
+    const entryPrice2To1 = entryRaw == null ? null : (isIndex ? entryRaw : TickSize.floor(entryRaw));
     const breakoutPath = !breakout && priorHigh20 != null && priorHighDist != null &&
       priorHighDist >= 0.0 && priorHighDist <= 3.0 && ['強勢啟動', '站回轉強（卡位）'].includes(pattern) &&
       breakoutTargetPrice != null && breakoutRiskRewardRatio != null;
@@ -354,13 +379,13 @@
         targetLine = prefix + '已突破前高，沿十日線續抱，漲不動（破十日線）再走' +
           (breakoutTargetPrice != null ? '；突破目標 ' + fmtPrice(breakoutTargetPrice) + '（' + distWord + ' ' + signed((breakoutTargetPrice / price - 1.0) * 100.0) + '%）' : '');
       } else if (twoStageTarget && priorHigh20 != null && breakoutTargetPrice != null && nearResistanceDist != null) {
-        targetPrice = priorHigh20; targetKind = '前高';
+        targetPrice = isIndex ? priorHigh20 : TickSize.floor(priorHigh20); targetKind = '前高';
         targetLine = prefix + '第一停利：前高 ' + fmtPrice(priorHigh20) + '（' + distWord + ' ' + signed(nearResistanceDist) + '%）；帶量突破續抱，第二目標 ' + fmtPrice(breakoutTargetPrice);
       } else if (nearResistance && nearResistanceDist != null && nearResistanceDist <= 20.0) {
-        targetPrice = nearResistance[0]; targetKind = nearResistance[1];
-        targetLine = prefix + nearResistance[1] + ' ' + fmtPrice(nearResistance[0]) + '（' + distWord + ' ' + signed(nearResistanceDist) + '%）先看，帶量突破續抱';
+        targetPrice = isIndex ? nearResistance[0] : TickSize.floor(nearResistance[0]); targetKind = nearResistance[1];
+        targetLine = prefix + nearResistance[1] + ' ' + fmtPrice(targetPrice) + '（' + distWord + ' ' + signed((targetPrice / price - 1.0) * 100.0) + '%）先看，帶量突破續抱';
       } else if (positionState || category === 'POSITION' || firstTargetKind === '+15%') {
-        targetPrice = price * 1.15; targetKind = '+15%';
+        targetPrice = isIndex ? price * 1.15 : TickSize.floor(price * 1.15); targetKind = '+15%';
         targetLine = prefix + '先看 +15%（約 ' + fmtPrice(targetPrice) + '），帶量突破續抱';
       } else {
         targetKind = '突破續抱';
@@ -379,7 +404,7 @@
     if (rsi != null) basis += '・RSI ' + fmt1(rsi);
     if (category !== 'NOBUY' && riskRewardRatio != null) {
       basis += '・風險報酬比 ' + RiskReward.format(riskRewardRatio);
-      basis += '（目標 ' + firstTargetKind + ' ' + fmtPrice(firstTargetPrice) + '）';
+      basis += '（目標 ' + firstTargetKind + ' ' + fmtPrice(firstTargetFloored) + '）';
       if (entryPrice2To1 != null) basis += '・2:1卡位價 ' + fmtPrice(entryPrice2To1);
       if (breakoutTargetPrice != null) basis += '・突破目標 ' + fmtPrice(breakoutTargetPrice);
     }
@@ -401,12 +426,13 @@
       targetPrice, targetKind, basis, notes,
       riskRewardRatio: category === 'NOBUY' ? null : riskRewardRatio,
       riskRewardLine,
-      riskRewardTargetPrice: category === 'NOBUY' ? null : firstTargetPrice,
+      riskRewardTargetPrice: category === 'NOBUY' ? null : firstTargetFloored,
       riskRewardTargetKind: category === 'NOBUY' ? null : firstTargetKind,
       entryPrice2To1: category === 'NOBUY' ? null : entryPrice2To1,
       breakoutTargetPrice, breakoutRiskRewardRatio, riskRewardGatePassed, confirmedVolumeBreakout };
   }
 
   global.RiskReward = RiskReward;
+  global.TickSize = TickSize;
   global.PatternVerdict = { analyze };
 })(window);

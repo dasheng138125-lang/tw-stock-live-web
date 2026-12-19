@@ -4,9 +4,9 @@
 // double-tap reset, amber stop/target lines. Taiwan colors: up=red, down=green.
 (function (global) {
   'use strict';
-  const UP = '#e5484d', DOWN = '#30a46c', FLAT = '#8b949e';
-  const MA_COLORS = { ma5: '#f0b429', ma10: '#58a6ff', ma20: '#bc8cff', ma60: '#8b949e' };
-  const BOLL_COLOR = 'rgba(139,148,158,0.55)';
+  const UP = '#F85149', DOWN = '#3FB950', FLAT = '#C9D1D9';
+  const MA_COLORS = { ma5: '#F2CC60', ma10: '#58a6ff', ma20: '#bc8cff', ma60: '#8b949e' };
+  const BOLL_COLOR = 'rgba(34,211,238,0.55)';
   const AMBER = '#E8C766';
   const GRID = 'rgba(139,148,158,0.18)';
   const TEXT = '#8b949e';
@@ -275,16 +275,28 @@
         const y0 = top + h / 2;
         const yOf = v => y0 - v / mx * (h / 2 - 8);
         ctx.strokeStyle = GRID; ctx.beginPath(); ctx.moveTo(m.padL, y0); ctx.lineTo(m.w - m.padR, y0); ctx.stroke();
+        // APK drawInstiPane: three side-by-side bars per day (foreign/trust/
+        // dealer), direction-colored with alpha 255/190/140.
         vis.forEach((b, i) => {
           const d = instiByDate[b.date];
           if (!d) return;
           const gi = m.start + i;
-          const bw = Math.max(1, Math.min(8, m.slot * 0.5));
-          const total = (d.foreign || 0) + (d.trust || 0) + (d.dealer || 0);
-          ctx.fillStyle = total >= 0 ? UP : DOWN;
-          ctx.fillRect(xOf(gi) - bw / 2, Math.min(y0, yOf(total)), bw, Math.max(1, Math.abs(yOf(total) - y0)));
+          const bw = Math.max(1, m.slot * 0.2);
+          const series = [d.foreign || 0, d.trust || 0, d.dealer || 0];
+          series.forEach((v, j) => {
+            if (v === 0) return;
+            ctx.globalAlpha = [1, 190 / 255, 140 / 255][j];
+            ctx.fillStyle = v > 0 ? UP : DOWN;
+            const bx = xOf(gi) + (j - 1) * (bw + 1);
+            ctx.fillRect(bx - bw / 2, Math.min(y0, yOf(v)), bw, Math.max(1, Math.abs(yOf(v) - y0)));
+          });
+          ctx.globalAlpha = 1;
         });
-        ctx.fillStyle = TEXT; ctx.fillText('三大法人合計', m.padL + 60, top + 11);
+        const selB = bars[selected] || vis[vis.length - 1];
+        const sd = selB ? instiByDate[selB.date] : null;
+        const sgn = v => v == null ? '--' : (v > 0 ? '+' : '') + v.toLocaleString('en-US');
+        ctx.fillStyle = TEXT;
+        ctx.fillText('法人買賣超（張）外資 ' + sgn(sd && sd.foreign) + ' 投信 ' + sgn(sd && sd.trust) + ' 自營 ' + sgn(sd && sd.dealer), m.padL + 60, top + 11);
       } else if (subplot === 'holder') {
         const pts = [];
         for (let i = m.start; i < m.end; i++) {
@@ -358,8 +370,12 @@
     return { setData, setSubplot, setLevels, resetView, draw, zoom, panBars };
   }
 
-  // ---- intraday minute chart (price + VWAP + prevClose) ----
-  function drawMinutes(canvas, points, prevClose) {
+  // ---- intraday minute chart (price + VWAP + prevClose + markers) ----
+  // opts: { markers, indexMode, showMarkers, onMarkerTap, dateLabel }
+  // Markers mirror APK MinuteChartView v42/v43: red ▲ 買 below the point,
+  // green ▼ 賣 above; index mode labels 轉強/轉弱; chips de-overlapped.
+  function drawMinutes(canvas, points, prevClose, opts) {
+    opts = opts || {};
     const ctx = canvas.getContext('2d');
     const dpr = global.devicePixelRatio || 1;
     const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -380,7 +396,7 @@
     const vwapPts = [];
     for (const p of points) {
       hi = Math.max(hi, p.high); lo = Math.min(lo, p.low);
-      if (p.volume > 0) { pv += p.close * p.volume; vol += p.volume; }
+      if (p.volume > 0) { pv += ((p.high + p.low + p.close) / 3) * p.volume; vol += p.volume; }
       vwapPts.push(vol > 0 ? pv / vol : null);
     }
     if (prevClose) { hi = Math.max(hi, prevClose); lo = Math.min(lo, prevClose); }
@@ -408,9 +424,70 @@
     let st = false;
     points.forEach((p, i) => { const v = vwapPts[i]; if (v == null) return; const x = xOf(p.epochSec), y = yOf(v); if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); });
     ctx.stroke();
-    ctx.fillStyle = TEXT;
-    ctx.fillText('09:00', padL, h - 4);
-    ctx.fillText('13:30', w - padR - 30, h - 4);
+    // high/low labels (APK parity)
+    let hiP = points[0], loP = points[0];
+    for (const p of points) { if (p.high > hiP.high) hiP = p; if (p.low < loP.low) loP = p; }
+    ctx.font = 'bold 10px sans-serif';
+    ctx.fillStyle = UP; ctx.fillText('高 ' + fmtP(hiP.high), Math.min(xOf(hiP.epochSec), w - padR - 62), Math.max(yOf(hiP.high) - 3, 10));
+    ctx.fillStyle = DOWN; ctx.fillText('低 ' + fmtP(loP.low), Math.min(xOf(loP.epochSec), w - padR - 62), Math.min(yOf(loP.low) + 11, h - padB));
+    // latest price tag
+    ctx.fillStyle = prevClose && last < prevClose ? DOWN : UP;
+    const tag = fmtP(last);
+    const tagW = ctx.measureText(tag).width + 8;
+    ctx.beginPath(); ctx.roundRect(w - padR - tagW - 2, yOf(last) - 7, tagW, 14, 4); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillText(tag, w - padR - tagW + 2, yOf(last) + 3);
+    // intraday markers
+    const markers = opts.showMarkers === false ? [] : (opts.markers || []);
+    canvas._markerChips = [];
+    if (markers.length && global.IntradaySignals) {
+      ctx.font = 'bold 10px sans-serif';
+      const anchors = markers.map(m => {
+        const label = opts.indexMode ? (m.buy ? '轉強' : '轉弱') : (m.buy ? '買' : '賣');
+        return { m, label, x: xOf(m.epochSec), y: yOf(m.price), buy: m.buy, chipW: ctx.measureText(label).width + 10, chipH: 15 };
+      });
+      const chips = global.IntradaySignals.layoutMarkerChips(anchors, w - padR - padL, h - padT - padB, 7, 2)
+        .map(c => ({ left: c.left + padL, top: c.top + padT, width: c.width, height: c.height }));
+      anchors.forEach((a, i) => {
+        const c = chips[i];
+        const color = a.buy ? UP : DOWN;
+        // triangle at anchor point
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        if (a.buy) { ctx.moveTo(a.x, a.y + 3); ctx.lineTo(a.x - 4.5, a.y + 9); ctx.lineTo(a.x + 4.5, a.y + 9); }
+        else { ctx.moveTo(a.x, a.y - 3); ctx.lineTo(a.x - 4.5, a.y - 9); ctx.lineTo(a.x + 4.5, a.y - 9); }
+        ctx.closePath(); ctx.fill();
+        // chip
+        ctx.beginPath(); ctx.roundRect(c.left, c.top, c.width, c.height, 4); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.fillText(a.label, c.left + 5, c.top + 11);
+        canvas._markerChips.push({ marker: a.m, left: c.left, top: c.top, width: c.width, height: c.height });
+      });
+    }
+    if (opts.onMarkerTap && !canvas._markerTapBound) {
+      canvas._markerTapBound = true;
+      canvas.addEventListener('click', ev => {
+        const chips = canvas._markerChips || [];
+        if (!chips.length) return;
+        const r = canvas.getBoundingClientRect();
+        const x = ev.clientX - r.left, y = ev.clientY - r.top;
+        const hit = chips.find(c => x >= c.left - 3 && x <= c.left + c.width + 3 && y >= c.top - 3 && y <= c.top + c.height + 3);
+        if (hit && canvas._onMarkerTap) canvas._onMarkerTap(hit.marker);
+      });
+    }
+    canvas._onMarkerTap = opts.onMarkerTap || null;
+    ctx.fillStyle = TEXT; ctx.font = '10px sans-serif';
+    // hourly time labels, thinned so they never collide (APK thinTimeLabels)
+    const hourLabels = [0, 60, 120, 180, 240, 270].map(min => ({
+      text: String(9 + Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0'),
+      cx: xOf(start + min * 60), isEnd: min === 270
+    }));
+    let lastRight = -Infinity;
+    const endL = hourLabels[hourLabels.length - 1];
+    for (const l of hourLabels) {
+      const half = ctx.measureText(l.text).width / 2;
+      if (!l.isEnd && (l.cx - half < lastRight + 6 || l.cx + half + 6 > endL.cx - 16)) continue;
+      ctx.fillText(l.text, Math.min(Math.max(l.cx - half, padL), w - padR - half * 2), h - 4);
+      lastRight = l.cx + half;
+    }
   }
 
   global.KChart = { create, drawMinutes };

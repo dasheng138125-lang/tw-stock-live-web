@@ -79,18 +79,13 @@
       <div id="us-list" class="stock-list"></div>
       <div id="us-note" class="note"></div>
     </div>
-    <div class="card">
-      <div class="card-head"><h2>本週美國大事</h2></div>
-      <div id="calendar-list"></div>
-    </div>
   </section>
 
   <!-- ⋯ 資訊 -->
   <section id="view-info" class="view hidden">
     <div class="card">
-      <div class="card-head"><h2>即時重大消息</h2><span id="news-status" class="muted"></span></div>
-      <div id="news-list"></div>
-      <div class="note">網頁版重大消息只在頁面開啟時顯示，不會推播到手機。</div>
+      <div class="card-head"><h2>本週美國大事</h2></div>
+      <div id="calendar-list"></div>
     </div>
     <div class="card">
       <div class="card-head"><h2>本週大戶持股增減排行</h2><button id="btn-holder-refresh" class="mini-btn">更新</button></div>
@@ -100,7 +95,7 @@
       <div class="card-head"><h2>關於這個網頁版</h2></div>
       <div class="about">
         <p>台股即時看盤・網頁版（給 iPhone 朋友用）：Safari 開啟後「分享 → 加入主畫面」，就能像 App 一樣全螢幕使用。</p>
-        <p>資料來源：證交所、櫃買中心、鉅亨、期交所、集保結算所、Nasdaq、ForexFactory。所有評分、價位建議、精選與企鵝操盤都是虛擬參考，非投資建議，買不買自己判斷。</p>
+        <p>資料來源：證交所、鉅亨、集保結算所。資料以快取優先顯示並標示資料日，背景自動更新。所有評分、價位建議、精選與企鵝操盤都是虛擬參考，非投資建議，買不買自己判斷。</p>
         <p id="about-version" class="muted"></p>
       </div>
     </div>
@@ -113,7 +108,7 @@
 <nav id="tabbar">
   <button class="tab active" data-view="home"><span class="tab-label">總覽</span></button>
   <button class="tab" data-view="watch"><span class="tab-label">自選</span></button>
-  <button class="tab tab-penguin" data-view="penguin"><span class="penguin-circle"><img src="assets/icon-192.png" alt="企鵝"></span><span class="tab-label">企鵝</span></button>
+  <button class="tab tab-penguin" data-view="penguin" aria-label="企鵝操盤"><span class="penguin-circle"><img src="assets/icon-192.png" alt=""></span></button>
   <button class="tab" data-view="after"><span class="tab-label">盤後</span></button>
   <button class="tab" data-view="intl"><span class="tab-label">國際</span></button>
   <button class="tab" data-view="info"><span class="tab-label">⋯</span></button>
@@ -125,6 +120,7 @@
 <script src="js/score.js"></script>
 <script src="js/verdict.js"></script>
 <script src="js/livejudge.js"></script>
+<script src="js/intradaysignals.js"></script>
 <script src="js/weeklypicks.js"></script>
 <script src="js/paper.js"></script>
 <script src="js/data.js"></script>

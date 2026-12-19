@@ -1,0 +1,248 @@
+// Intraday buy/sell markers — faithful JS port of APK IntradaySignals.kt
+// (v1.5.6.42 + v1.5.6.43 hysteresis/opening guard). Pure: points in,
+// markers out. Points: {epochSec, open, high, low, close, volume} ascending,
+// one trading day. Signals confirm only on CLOSED 5-min bars, so markers
+// never repaint.
+(function (global) {
+  'use strict';
+  const BUCKET_SEC = 300;
+  const MAX_PER_SIDE = 6;
+  const DEDUPE_SEC = 900;
+  const HYSTERESIS_SEC = 1200;
+  const OPENING_GUARD_SEC = 900;
+  const CONFIRM_VOL_MULT = 1.5;
+  const PENDING_MAX_BARS = 6;
+
+  function fmtPrice(v) {
+    if (v == null || !isFinite(v)) return '—';
+    const a = Math.abs(v);
+    const d = a >= 1000 ? 2 : a >= 100 ? 2 : a >= 10 ? 2 : 2;
+    return v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+  }
+  function fmtMult(m) { return m == null ? '量比—' : '量比 ' + m.toFixed(1) + '×'; }
+
+  function aggregate(points, sessionStartEpoch) {
+    const pts = (points || []).filter(p => p.close > 0 && p.epochSec >= sessionStartEpoch)
+      .slice().sort((a, b) => a.epochSec - b.epochSec);
+    if (!pts.length) return [];
+    const lastEpoch = pts[pts.length - 1].epochSec;
+    const buckets = new Map();
+    for (const p of pts) {
+      const idx = Math.floor((p.epochSec - sessionStartEpoch) / BUCKET_SEC);
+      if (!buckets.has(idx)) buckets.set(idx, []);
+      buckets.get(idx).push(p);
+    }
+    const hasVolume = pts.some(p => p.volume > 0);
+    const raw = [];
+    let pv = 0, vv = 0, closeSum = 0, closeN = 0;
+    const idxs = [...buckets.keys()].sort((a, b) => a - b);
+    for (const idx of idxs) {
+      const members = buckets.get(idx);
+      const start = sessionStartEpoch + idx * BUCKET_SEC;
+      const end = start + BUCKET_SEC;
+      for (const m of members) {
+        if (hasVolume) {
+          if (m.volume > 0) { pv += ((m.high + m.low + m.close) / 3) * m.volume; vv += m.volume; }
+        } else { closeSum += m.close; closeN++; }
+      }
+      if (end > lastEpoch + 1) continue; // bucket not closed yet
+      const vwap = hasVolume && vv > 0 ? pv / vv : (!hasVolume && closeN > 0 ? closeSum / closeN : null);
+      raw.push({
+        startEpoch: start, endEpoch: end,
+        open: members[0].close,
+        high: Math.max(...members.map(m => m.high)),
+        low: Math.min(...members.map(m => m.low)),
+        close: members[members.length - 1].close,
+        volume: members.reduce((s, m) => s + (m.volume || 0), 0),
+        vwap, volMult: null
+      });
+    }
+    return raw.map((b, i) => {
+      const prior = raw.slice(Math.max(0, i - 12), i);
+      let mult = null;
+      if (prior.length >= 3) {
+        const avg = prior.reduce((s, x) => s + x.volume, 0) / prior.length;
+        if (avg > 0 && b.volume > 0) mult = b.volume / avg;
+      }
+      return Object.assign({}, b, { volMult: mult });
+    });
+  }
+
+  function strongConfirmed(bars, i, buy) {
+    if (i < 1) return false;
+    const b = bars[i], p = bars[i - 1];
+    if (b.vwap == null || p.vwap == null) return false;
+    const sideOk = buy ? (p.close > p.vwap && b.close > b.vwap) : (p.close < p.vwap && b.close < b.vwap);
+    return sideOk && (b.volMult || 0) >= CONFIRM_VOL_MULT;
+  }
+  function reversalFailed(bars, i, pendingBuy) {
+    if (i < 1) return false;
+    const b = bars[i], p = bars[i - 1];
+    if (b.vwap == null || p.vwap == null) return false;
+    return pendingBuy ? (p.close < p.vwap && b.close < b.vwap) : (p.close > p.vwap && b.close > b.vwap);
+  }
+  function confirmNote(buy, mult) {
+    return buy ? '；加強確認：連續兩根5分K站上均價線，' + fmtMult(mult)
+               : '；加強確認：連續兩根5分K跌破均價線，' + fmtMult(mult);
+  }
+
+  function dedupeAndCap(markers) {
+    const byKey = new Map();
+    for (const m of markers) {
+      const k = (m.buy ? 'B' : 'S') + '@' + m.epochSec;
+      if (!byKey.has(k) || m.strength > byKey.get(k).strength) byKey.set(k, m);
+    }
+    const sorted = [...byKey.values()].sort((a, b) => a.epochSec - b.epochSec);
+    const kept = [];
+    for (const m of sorted) {
+      const lastSame = [...kept].reverse().find(x => x.buy === m.buy);
+      if (lastSame && m.epochSec - lastSame.epochSec < DEDUPE_SEC) continue;
+      kept.push(m);
+    }
+    const cap = list => list.length <= MAX_PER_SIDE ? list
+      : list.slice().sort((a, b) => b.strength - a.strength).slice(0, MAX_PER_SIDE);
+    return cap(kept.filter(m => m.buy)).concat(cap(kept.filter(m => !m.buy)))
+      .sort((a, b) => a.epochSec - b.epochSec);
+  }
+
+  function compute(points, sessionStartEpoch) {
+    const bars = aggregate(points, sessionStartEpoch);
+    if (bars.length < 4) return [];
+    const accepted = [];
+    let pending = null;
+    const orBars = bars.slice(0, 3);
+    const orHigh = Math.max(...orBars.map(b => b.high));
+    const orLow = Math.min(...orBars.map(b => b.low));
+    let orBreakDone = false, orLowBreakDone = false;
+    let pushHigh = -Infinity, pushVol = 0;
+
+    for (let i = 0; i < bars.length; i++) {
+      const b = bars[i];
+      const prev = i > 0 ? bars[i - 1] : null;
+      const vwap = b.vwap, prevVwap = prev ? prev.vwap : null;
+      const priorHigh = i === 0 ? -Infinity : Math.max(...bars.slice(0, i).map(x => x.high));
+      const priorLow = i === 0 ? Infinity : Math.min(...bars.slice(0, i).map(x => x.low));
+      const mult = b.volMult;
+      const cands = [];
+      const M = (buy, type, reason, strength) =>
+        ({ epochSec: b.endEpoch, buy, type, reason, price: b.close, volMult: mult, strength });
+
+      // ---- 買點 ----
+      if (i >= 3 && !orBreakDone && b.close > orHigh && (mult || 0) >= 1.5) {
+        orBreakDone = true;
+        cands.push(M(true, '開盤區間突破', '突破開盤區間高點 ' + fmtPrice(orHigh) + '，' + fmtMult(mult), (mult || 1.5) + 1.0));
+      }
+      if (i >= 3 && (mult || 0) >= 3.0 && b.high > priorHigh && prev && b.close > prev.close) {
+        cands.push(M(true, '爆量突破', '爆量創盤中新高，' + fmtMult(mult), (mult || 3.0) + 1.5));
+      }
+      if (prev && vwap != null && prevVwap != null && prev.close <= prevVwap && b.close > vwap && vwap > prevVwap && (mult || 0) >= 1.2) {
+        cands.push(M(true, '站上均價線', '站上均價線 ' + fmtPrice(vwap) + ' 且均價線上揚，' + fmtMult(mult), (mult || 1.2) + 0.5));
+      }
+      if (prev && vwap != null && prevVwap != null && b.close > vwap && prev.close <= prevVwap) {
+        let touchIdx = null;
+        for (let j = Math.max(1, i - 3); j < i; j++) {
+          const bj = bars[j];
+          if (bj.vwap != null && bj.low <= bj.vwap * 1.002 && bj.close <= bj.vwap * 1.001) { touchIdx = j; break; }
+        }
+        if (touchIdx != null) {
+          const before = touchIdx > 0 ? bars[touchIdx - 1] : null;
+          const wasAbove = before && before.vwap != null && before.close > before.vwap;
+          const pullLow = Math.min(...bars.slice(touchIdx, i).map(x => x.low));
+          const swingFrom = Math.max(0, touchIdx - 7);
+          const swingLow = touchIdx > swingFrom ? Math.min(...bars.slice(swingFrom, touchIdx).map(x => x.low)) : -Infinity;
+          if (wasAbove && pullLow > swingLow) {
+            cands.push(M(true, '回測均價線守住', '回測均價線守住（低點墊高）後收回均價線 ' + fmtPrice(vwap) + ' 上方', 1.0 + (mult || 0) * 0.2));
+          }
+        }
+      }
+      // ---- 賣點 ----
+      if (i >= 3 && !orLowBreakDone && b.close < orLow) {
+        orLowBreakDone = true;
+        cands.push(M(false, '跌破開盤低點', '跌破開盤區間低點 ' + fmtPrice(orLow) + '，' + fmtMult(mult), (mult || 1.0) + 1.0));
+      }
+      if (i >= 3 && (mult || 0) >= 3.0 && b.low < priorLow && prev && b.close < prev.close) {
+        cands.push(M(false, '爆量下殺', '爆量創盤中新低，' + fmtMult(mult), (mult || 3.0) + 1.5));
+      }
+      if (prev && vwap != null && prevVwap != null && prev.close >= prevVwap && b.close < vwap && (mult || 0) >= 1.2) {
+        cands.push(M(false, '跌破均價線', '跌破均價線 ' + fmtPrice(vwap) + '，' + fmtMult(mult), (mult || 1.2) + 0.5));
+      }
+      if (i >= 3 && b.high > priorHigh && pushVol > 0 && b.volume > 0 && b.volume < 0.5 * pushVol) {
+        cands.push(M(false, '高檔量縮背離', '創盤中新高但量縮（' + fmtMult(mult) + '，不及前波推升量一半）', 1.2));
+      }
+
+      const guarded = b.endEpoch <= sessionStartEpoch + OPENING_GUARD_SEC
+        ? cands.filter(c => (c.volMult || 0) >= CONFIRM_VOL_MULT) : cands;
+
+      const bySide = new Map();
+      for (const c of guarded) {
+        if (!bySide.has(c.buy) || c.strength > bySide.get(c.buy).strength) bySide.set(c.buy, c);
+      }
+      const collapsed = [...bySide.values()].sort((a, b2) => b2.strength - a.strength);
+      let acceptedBuyThisBar = null;
+      for (const cand of collapsed) {
+        const opp = [...accepted].reverse().find(x => x.buy !== cand.buy);
+        const within = opp && (cand.epochSec - opp.epochSec <= HYSTERESIS_SEC);
+        if (!within) {
+          accepted.push(cand); acceptedBuyThisBar = cand.buy; pending = null;
+        } else if (strongConfirmed(bars, i, cand.buy)) {
+          accepted.push(Object.assign({}, cand, { reason: cand.reason + confirmNote(cand.buy, cand.volMult) }));
+          acceptedBuyThisBar = cand.buy;
+          if (pending && pending.buy === cand.buy) pending = null;
+        } else {
+          pending = { buy: cand.buy, type: cand.type, reason: cand.reason, strength: cand.strength, sinceBarIdx: i };
+        }
+      }
+      const p = pending;
+      if (p && acceptedBuyThisBar !== p.buy) {
+        if (strongConfirmed(bars, i, p.buy)) {
+          accepted.push({ epochSec: b.endEpoch, buy: p.buy, type: p.type, reason: p.reason + confirmNote(p.buy, b.volMult), price: b.close, volMult: b.volMult, strength: p.strength });
+          pending = null;
+        } else if (i - p.sinceBarIdx > PENDING_MAX_BARS || reversalFailed(bars, i, p.buy)) {
+          pending = null;
+        }
+      }
+      if (b.high > pushHigh) { pushHigh = b.high; pushVol = b.volume; }
+    }
+    return dedupeAndCap(accepted);
+  }
+
+  // Marker chip layout — port of MinuteMath.layoutMarkerChips (v43):
+  // buy chips below the point, sell above; nearby chips never overlap.
+  function layoutMarkerChips(anchors, plotW, priceH, anchorGap, gap) {
+    const placed = [];
+    const overlaps = c => placed.some(p =>
+      c.left - gap < p.left + p.width && c.left + c.width + gap > p.left &&
+      c.top - gap < p.top + p.height && c.top + c.height + gap > p.top);
+    for (const a of anchors) {
+      const maxLeft = Math.max(0, plotW - a.chipW);
+      const maxTop = Math.max(0, priceH - a.chipH);
+      const baseLeft = Math.min(Math.max(a.x - a.chipW / 2, 0), maxLeft);
+      const baseTop = Math.min(Math.max(a.buy ? a.y + anchorGap : a.y - anchorGap - a.chipH, 0), maxTop);
+      let chosen = null;
+      const xShifts = [0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4];
+      outer:
+      for (let stack = 0; stack <= 3; stack++) {
+        const dy = stack * (a.chipH + gap) * (a.buy ? 1 : -1);
+        for (const xs of xShifts) {
+          const cand = {
+            left: Math.min(Math.max(baseLeft + xs * a.chipW, 0), maxLeft),
+            top: Math.min(Math.max(baseTop + dy, 0), maxTop),
+            width: a.chipW, height: a.chipH
+          };
+          if (!overlaps(cand)) { chosen = cand; break outer; }
+        }
+      }
+      placed.push(chosen || { left: baseLeft, top: baseTop, width: a.chipW, height: a.chipH });
+    }
+    return placed;
+  }
+
+  function describe(m, indexMode, hm) {
+    const side = indexMode ? (m.buy ? '轉強' : '轉弱') : (m.buy ? '買點' : '賣點');
+    return hm + ' ' + side + '・' + m.type + '・價 ' + fmtPrice(m.price) + '・' + m.reason;
+  }
+
+  const api = { compute, aggregate, dedupeAndCap, layoutMarkerChips, describe, fmtPrice, fmtMult };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  global.IntradaySignals = api;
+})(typeof window !== 'undefined' ? window : globalThis);

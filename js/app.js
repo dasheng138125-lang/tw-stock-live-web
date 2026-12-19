@@ -11,26 +11,33 @@
   // ---------- formatting (Fmt.kt port) ----------
   const Fmt = {
     price(v) { return v == null || isNaN(v) ? '--' : v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); },
-    pct(v) { return v == null || isNaN(v) ? '--' : (v >= 0 ? '+' : '') + v.toFixed(2) + '%'; },
-    pct1(v) { return v == null || isNaN(v) ? '--' : (v >= 0 ? '+' : '') + v.toFixed(1) + '%'; },
-    signedInt(v) { return v == null ? '--' : (v >= 0 ? '+' : '') + Math.round(v).toLocaleString('en-US'); },
+    pct(v) { return v == null || isNaN(v) ? '--' : (v > 0 ? '+' : '') + v.toFixed(2) + '%'; },
+    pct1(v) { return v == null || isNaN(v) ? '--' : (v > 0 ? '+' : '') + v.toFixed(1) + '%'; },
+    signedInt(v) { return v == null ? '--' : (v > 0 ? '+' : '') + Math.round(v).toLocaleString('en-US'); },
     lots(v) {
       if (v == null) return '--';
-      const a = Math.abs(v);
-      return a >= 10000 ? (v / 10000).toFixed(1) + ' 萬張' : Math.round(v).toLocaleString('en-US') + ' 張';
+      // Fmt.kt parity: only non-negative values convert to 萬張.
+      return v >= 10000 ? (v / 10000).toFixed(1) + ' 萬張' : Math.round(v).toLocaleString('en-US') + ' 張';
     },
     money(v) {
       if (v == null) return '--';
       const a = Math.abs(v);
-      if (a >= 1e8) return (v / 1e8).toFixed(2) + ' 億';
-      if (a >= 1e4) return Math.round(v / 1e4).toLocaleString('en-US') + ' 萬';
-      return Math.round(v).toLocaleString('en-US') + ' 元';
+      const r0 = x => (x < 0 ? -1 : 1) * Math.round(Math.abs(x)); // DecimalFormat half-up
+      if (a >= 1e8) return (r0(v / 1e6) / 100).toFixed(2) + ' 億';
+      if (a >= 1e4) return r0(v / 1e4).toLocaleString('en-US') + ' 萬';
+      return r0(v).toLocaleString('en-US') + ' 元';
     },
     int(v) { return v == null ? '--' : Math.round(v).toLocaleString('en-US'); },
     dateSlash(iso) { return iso ? iso.replace(/-/g, '/') : '--'; },
     mmdd(iso) { return iso ? iso.slice(5).replace('-', '/') : '--'; }
   };
   function chgClass(v) { return v == null ? 'flat' : v > 0 ? 'up' : v < 0 ? 'down' : 'flat'; }
+  // Institutional cell with ▲▼ glyph (APK: buy red ▲ / sell green ▼, zero plain).
+  function instiCell(v) {
+    if (v == null) return '<span class="flat">--</span>';
+    const arrow = v > 0 ? '▲' : v < 0 ? '▼' : '';
+    return '<span class="' + chgClass(v) + '">' + arrow + Fmt.signedInt(v) + '</span>';
+  }
   function scoreBadgeClass(total) { return total >= 55 ? 'bull' : total < 45 ? 'bear' : 'neutral'; }
 
   // ---------- state ----------
@@ -45,8 +52,12 @@
     rankingNote: '',
     computed: new Map(),       // code -> {bars, ind, score, verdict, chips, series, quote}
     computing: new Set(),
+    scoreFailed: new Set(),    // codes whose score timed out/failed (show 資料不足）
+    scoreCached: new Set(),    // codes resolved from the persistent score cache
     indexBars: [],
     marketScore: null,
+    marketScoreFromCache: false,
+    breadthPct: null,          // % of pool quotes up (APK market-score blend)
     txf: null,
     holder: null,              // fetchHolderChanges result
     picksArchive: LS.get('picks_archive', []),
@@ -64,12 +75,10 @@
   };
   const US_DEFAULTS = [
     ['AAPL', '蘋果', 'STOCK'], ['UMC', '聯電', 'STOCK'], ['SKHY', 'SK海力士', 'STOCK'],
-    ['SOX', '費城半導體指數', 'INDEX', '^SOX'], ['NQ', '納斯達克100指數期貨', 'FUTURES', 'NQ=F'],
     ['COHR', 'Coherent', 'STOCK'], ['MRVL', '邁威爾科技', 'STOCK'], ['MSFT', '微軟', 'STOCK'],
     ['ARM', 'Arm Holdings', 'STOCK'], ['GLW', '康寧', 'STOCK'], ['PLTR', 'Palantir', 'STOCK'],
     ['NOK', '諾基亞', 'STOCK'], ['NBIS', 'NEBIUS', 'STOCK'], ['IREN', 'IREN Ltd', 'STOCK'],
     ['AAOI', 'Applied Optoelectronics', 'STOCK'], ['GOOGL', '谷歌-A', 'STOCK'],
-    ['MGC', '微黃金期貨', 'FUTURES', 'MGC=F'], ['CL', 'WTI原油期貨', 'FUTURES', 'CL=F'],
     ['SNDK', '閃迪', 'STOCK'], ['SMR', 'NuScale Power', 'STOCK'], ['ORCL', '甲骨文', 'STOCK'],
     ['TSM', '台積電', 'STOCK'], ['INTC', '英特爾', 'STOCK'], ['ASML', '阿斯麥', 'STOCK'],
     ['SMCI', '超微電腦', 'STOCK'], ['GOOG', '谷歌-C', 'STOCK'], ['AVGO', '博通', 'STOCK'],
@@ -77,6 +86,8 @@
     ['NVDA', '英偉達', 'STOCK']
   ].map(a => ({ symbol: a[0], name: a[1], kind: a[2], yahooSymbol: a[3] || a[0] }));
   if (!S.usWatchlist) S.usWatchlist = US_DEFAULTS.slice();
+  // Index/futures quotes have no browser-accessible source: drop them.
+  S.usWatchlist = S.usWatchlist.filter(x => x.kind === 'STOCK');
 
   function metaOf(code) {
     const m = S.nameIndex.get(code) || S.nameIndex.get(String(code).toUpperCase());
@@ -85,6 +96,66 @@
     return { code, name: sec ? sec.name || code : code, ex: sec ? sec.ex : 'tse' };
   }
   function quoteOf(code) { return S.quotes[String(code).toLowerCase()] || null; }
+
+  // ---------- persistent score cache (code + data date) ----------
+  // Lets revisits paint ranking scores instantly; background recompute
+  // (stale-while-revalidate) refreshes them with the identical score logic.
+  const ScoreCache = {
+    _map: null, _timer: null,
+    load() { if (!this._map) this._map = LS.get('score_cache_v1', {}) || {}; return this._map; },
+    get(code, dataDate) {
+      const e = this.load()[String(code).toUpperCase()];
+      return (e && e.dataDate === dataDate && e.score && typeof e.score.total === 'number') ? e : null;
+    },
+    set(code, dataDate, price, score) {
+      if (!dataDate || !score) return;
+      const m = this.load();
+      m[String(code).toUpperCase()] = { dataDate, price, score, savedAt: Date.now() };
+      const keys = Object.keys(m);
+      if (keys.length > 320) {
+        keys.sort((a, b) => (m[a].savedAt || 0) - (m[b].savedAt || 0));
+        keys.slice(0, keys.length - 300).forEach(k => delete m[k]);
+      }
+      clearTimeout(this._timer);
+      this._timer = setTimeout(() => LS.set('score_cache_v1', this._map), 800);
+    }
+  };
+  function expectedDataDate(code) {
+    const q = quoteOf(code);
+    if (q && /^\d{8}$/.test(String(q.date || ''))) return D.rocToIso(q.date);
+    if (S.indexBars.length) return S.indexBars[S.indexBars.length - 1].date;
+    return D.todayIso();
+  }
+  function scoreBadgeHtml(code) {
+    const key = String(code).toUpperCase();
+    const c = S.computed.get(key);
+    if (c && c.liveBars.length >= 25) return '<span class="score-badge ' + scoreBadgeClass(c.score.total) + '">' + c.score.total + '</span>';
+    if (c) return '<span class="score-badge na">資料不足</span>';
+    if (S.scoreFailed.has(key)) return '<span class="score-badge na">資料不足</span>';
+    const ch = ScoreCache.get(code, expectedDataDate(code));
+    if (ch) return '<span class="score-badge ' + scoreBadgeClass(ch.score.total) + '">' + ch.score.total + '</span>';
+    return '<span class="score-badge pending">…</span>';
+  }
+  function scoreResolved(code) {
+    const key = String(code).toUpperCase();
+    if (S.computed.has(key)) return true;
+    if (S.scoreFailed.has(key)) return true;
+    if (S.scoreCached.has(key)) return true;
+    return !!ScoreCache.get(code, expectedDataDate(code));
+  }
+  function updateRankingProgress() {
+    if (!S.ranking.length) return 0;
+    const done = S.ranking.filter(r => scoreResolved(r.code)).length;
+    const el = $('ranking-status');
+    if (el) el.textContent = '評分 ' + done + '/' + S.ranking.length + '・' + S.quoteSource;
+    return done;
+  }
+  function updateScoreCell(code) {
+    const html = scoreBadgeHtml(code);
+    document.querySelectorAll('.stock-row[data-code="' + code + '"] .s-score')
+      .forEach(el => { el.innerHTML = html; });
+    updateRankingProgress();
+  }
   function toast(msg) {
     const t = $('toast');
     t.textContent = msg;
@@ -128,7 +199,7 @@
     try {
       const bars = await D.fetchBars(code, ex, { monthsBack: opts.full ? 13 : 6 });
       const quote = quoteOf(code);
-      const liveBars = window.LiveJudge.withLiveBar(bars, quote);
+      const liveBars = window.LiveJudge.withLiveBarPaced(bars, quote);
       const ind = window.Indicators.compute(liveBars);
       let series = D.cachedInstiSeries(code);
       const needChips = !series || series.length < 10 || (series.length && series[series.length - 1].date < (liveBars.length ? liveBars[liveBars.length - 1].date : ''));
@@ -147,6 +218,7 @@
       const out = { code, ex, bars, liveBars, ind, score, verdict, chips, series, quote,
         dataDate: liveBars.length ? liveBars[liveBars.length - 1].date : null };
       S.computed.set(key, out);
+      ScoreCache.set(code, out.dataDate, quote ? quote.price : null, score);
       return out;
     } finally { S.computing.delete(key); }
   }
@@ -154,7 +226,7 @@
     const c = S.computed.get(code.toUpperCase());
     if (!c) return null;
     const quote = quoteOf(code);
-    const liveBars = window.LiveJudge.withLiveBar(c.bars, quote);
+    const liveBars = window.LiveJudge.withLiveBarPaced(c.bars, quote);
     const ind = window.Indicators.compute(liveBars);
     let chips = null;
     if (c.series && c.series.length) {
@@ -186,21 +258,40 @@
     if (S.paper) for (const h of S.paper.holdings) add(h.code, metaOf(h.code).ex);
     if (S.detail && S.detail.kind === 'tw') add(S.detail.code, S.detail.ex);
     for (const p of extraPairs || []) add(p.code, p.ex);
-    const { quotes, source } = await D.fetchQuotes(pairs);
+    let quotes, source;
+    try { ({ quotes, source } = await D.fetchQuotes(pairs)); }
+    catch (e) { return S.quotes; } // offline: keep cached quotes
     Object.assign(S.quotes, quotes);
+    // Turnover completeness gate (APK v1.5.6.29): refetch missing pool batches
+    // up to 2 rounds before publishing a new order.
+    for (let round = 0; round < 2; round++) {
+      const missing = S.pool.filter(p => !quoteUsable(quoteOf(p.code)));
+      if (!missing.length) break;
+      try {
+        const r = await D.fetchQuotes(missing.map(p => ({ code: p.code, ex: p.ex })));
+        Object.assign(S.quotes, r.quotes);
+      } catch (e) { break; }
+    }
     S.quoteSource = source;
+    LS.set('quotes_cache_v1', { savedAt: Date.now(), quotes: S.quotes, source });
     updateRanking();
     return quotes;
   }
 
+  // A pool quote is usable when it carries a price and (in session) volume/turnover.
+  function quoteUsable(q) {
+    if (!q || q.price == null) return false;
+    if (!TT.inSession()) return true;
+    return (q.volumeShares > 0) || (q.turnoverYuan > 0);
+  }
   function updateRanking() {
     if (!S.pool.length) return;
-    const withQ = S.pool.map(p => ({ p, q: quoteOf(p.code) })).filter(x => x.q && x.q.price != null);
-    const coverage = S.pool.length ? withQ.length / S.pool.length : 0;
+    const withQ = S.pool.map(p => ({ p, q: quoteOf(p.code) })).filter(x => quoteUsable(x.q));
     const sorted = withQ.slice().sort((a, b) => D.turnoverKey(b.q) - D.turnoverKey(a.q)).slice(0, 100)
       .map(x => ({ code: x.p.code, name: x.q.name || x.p.name, ex: x.p.ex }));
     const prev = LS.get('ranking_order', null);
-    if (coverage >= 0.95 && sorted.length >= 90) {
+    // APK gate: publish a new order only at 100% usable; never a partial batch.
+    if (withQ.length >= S.pool.length && sorted.length >= 90) {
       S.ranking = sorted;
       S.rankingComplete = true;
       S.rankingNote = '';
@@ -263,11 +354,75 @@
       '<div class="score-bar"><div class="marker" style="left:' + score.total + '%"></div></div>' + comps +
       '<details class="comp-detail"><summary>評分依據（白話版）</summary>' + reasons + '</details>';
   }
+  // ---------- market score (cache-first, APK 80/20 breadth blend) ----------
+  function breadthPctFromQuotes() {
+    const pcts = [];
+    for (const p of S.pool) {
+      const q = quoteOf(p.code);
+      if (!q) continue;
+      const pct = D.quoteChangePct(q);
+      if (pct != null) pcts.push(pct);
+    }
+    if (pcts.length < 20) return null;
+    return pcts.filter(x => x > 0).length * 100 / pcts.length;
+  }
+  function marketScoreFromBars(bars) {
+    if (!bars || !bars.length) return null;
+    const liveBars = window.LiveJudge.withLiveBarPaced(bars, quoteOf('t00'));
+    const ind = window.Indicators.compute(liveBars);
+    const base = window.BullBear.scoreIndex(liveBars, ind);
+    const breadth = S.breadthPct;
+    let score;
+    if (breadth != null) {
+      const total = Math.max(0, Math.min(100, Math.trunc(0.8 * base.total + 0.2 * breadth)));
+      const comps = base.components.map(c => ({ name: c.name, earned: c.earned * 0.8, max: c.max * 0.8, reason: c.reason }));
+      comps.push({ name: '市場廣度', earned: 0.2 * breadth, max: 20,
+        reason: '成交值排行股上漲家數占比 ' + breadth.toFixed(0) + '%。大盤評分＝技術分 ×80% ＋ 市場廣度 ×20%（與 App 版相同）。' });
+      score = { total, label: window.BullBear.labelOf(total),
+        verdict: base.verdict + '（大盤評分＝技術 ' + base.total + ' 分 ×80% ＋ 市場廣度 ' + breadth.toFixed(0) + '% ×20%）',
+        components: comps, simplified: false };
+    } else {
+      score = base;
+    }
+    return { score, dataDate: liveBars[liveBars.length - 1].date, baseTotal: base.total,
+      breadthPct: breadth, savedAt: Date.now() };
+  }
+  function computeMarketScore() {
+    const out = marketScoreFromBars(S.indexBars);
+    if (!out) return null;
+    S.marketScore = out;
+    S.marketScoreFromCache = false;
+    LS.set('market_score_cache_v1', out);
+    renderMarketScore();
+    return out;
+  }
+  function withTimeout(promise, ms) {
+    return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+  }
+  async function refreshMarketScore() {
+    // 1) Instant: cached index bars -> score now.
+    try {
+      const cached = await D.cachedIndexBars();
+      if (cached && cached.length) { S.indexBars = cached; computeMarketScore(); }
+    } catch (e) { /* fall through to fetch */ }
+    // 2) Background: fresh index bars (8s cap) -> recompute in place.
+    try {
+      const bars = await withTimeout(D.fetchIndexBars(), 8000);
+      if (bars && bars.length) { S.indexBars = bars; computeMarketScore(); }
+    } catch (e) { /* keep cached score */ }
+    // 3) Breadth from quotes -> blend update.
+    const b = breadthPctFromQuotes();
+    if (b != null) { S.breadthPct = b; computeMarketScore(); }
+  }
   function renderMarketScore() {
     const el = $('market-score-card');
     if (!S.marketScore) { el.innerHTML = '<div class="loading">大盤評分計算中…</div>'; return; }
-    el.innerHTML = scoreCardHtml('大盤多空評分（0–100）', S.marketScore.score, S.marketScore.dataDate) +
-      '<div class="note">老王式評分：線型趨勢＋量能＋籌碼＋動能（指數以線型/量能/動能換算）。虛擬參考，非投資建議。</div>';
+    const ms = S.marketScore;
+    const blendNote = ms.breadthPct != null
+      ? '技術分 ' + ms.baseTotal + ' ×80% ＋ 市場廣度 ' + ms.breadthPct.toFixed(0) + '% ×20%（與 App 版相同）。'
+      : '市場廣度計算中，先以技術分顯示。';
+    el.innerHTML = scoreCardHtml('大盤多空評分（0–100）', ms.score, ms.dataDate) +
+      '<div class="note">老王式評分：' + blendNote + (S.marketScoreFromCache ? '快取資料・背景更新中。' : '') + '虛擬參考，非投資建議。</div>';
   }
   function stockRowHtml(code, name, ex, rank, opts) {
     opts = opts || {};
@@ -276,8 +431,7 @@
     const price = q && q.price != null ? q.price : null;
     const pct = q ? D.quoteChangePct(q) : null;
     const chg = q && q.prevClose ? q.price - q.prevClose : null;
-    const scoreHtml = (c && c.liveBars.length >= 25) ? '<span class="score-badge ' + scoreBadgeClass(c.score.total) + '">' + c.score.total + '</span>'
-      : '<span class="score-badge pending">…</span>';
+    const scoreHtml = scoreBadgeHtml(code);
     const trial = q && q.trialPrice != null && inTrialWindow(q) ? '<div class="s-code">試撮 ' + Fmt.price(q.trialPrice) + '</div>' : '';
     const prevLabel = q && q.livePrice == null && q.price != null ? '<div class="s-code">昨收</div>' : '';
     return '<div class="stock-row" data-code="' + esc(code) + '" data-ex="' + esc(ex) + '">' +
@@ -318,8 +472,7 @@
     if (!S.ranking.length) { el.innerHTML = '<div class="loading">排行載入中…</div>'; return; }
     el.innerHTML = S.ranking.map((r, i) => stockRowHtml(r.code, r.name, r.ex, i + 1)).join('');
     bindStockRows(el, S.ranking);
-    const done = S.ranking.filter(r => { const c = S.computed.get(r.code.toUpperCase()); return c && c.liveBars.length >= 25; }).length;
-    $('ranking-status').textContent = '評分 ' + done + '/' + S.ranking.length + '・' + S.quoteSource;
+    updateRankingProgress();
     $('ranking-note').textContent = (S.rankingNote ? S.rankingNote + '・' : '') +
       '依即時累計成交值排序（' + sessionLabel() + '）。評分 0–100 為老王式線型/量能/籌碼/動能，虛擬參考。';
   }
@@ -405,7 +558,8 @@
     const basisDay = W.latestBasisDay(D.todayIso(), taipeiNowMinutes());
     const fridayIso = addDays(W.mondayOf(basisDay), 4);
     const existing = S.picksArchive.find(r => W.archiveDateOf(r) === basisDay);
-    if (existing && existing.computedFor === D.todayIso()) return existing;
+    // Past basis days are immutable; today's entry is final once computed.
+    if (existing && (existing.computedFor === D.todayIso() || basisDay < D.todayIso())) return existing;
     if (!S.holder) S.holder = await D.fetchHolderChanges();
     const inputs = [];
     const poolCodes = S.pool.map(p => p.code);
@@ -780,14 +934,50 @@ const col = (list, label, cls) => '<div><h3 class="' + cls + '">' + label + '</h
 list.map(r => '<div class="rank-row" data-code="' + esc(r.code) + '"><span class="r-name">' + esc(r.name) + '</span><span class="r-sub">' + esc(r.code) + '</span><span class="r-val ' + cls + '">' + Fmt.signedInt(r[key]) + ' 張</span></div>').join('') + '</div>';
 return '<div class="card-head"><h2>' + esc(title) + '</h2></div><div class="two-col">' + col(buys, '買超 Top 10', 'up') + col(sells, '賣超 Top 10', 'down') + '</div>';
 }
+// After-hours cache with publish-time validity （盤後固定資料）: a section is
+// refetched only when a newer publish boundary has passed for it.
+const AFTER_PUBLISH = { trust: 14 * 60 + 50, bfi: 15 * 60, insti: 15 * 60, futures: 15 * 60, sbl: 16 * 60, breadth: 14 * 60, margin: 21 * 60 };
+function afterExpectedDate(publishMin) {
+let d = D.todayIso();
+if (D.dowMon1(d) <= 5 && taipeiNowMinutes() < publishMin) d = D.addDaysIso(d, -1);
+while (D.dowMon1(d) >= 6) d = D.addDaysIso(d, -1);
+return d;
+}
+function afterSectionDate(key, val) {
+if (!val) return null;
+if (key === 'futures') return val.days && val.days.length ? val.days[val.days.length - 1].date.replace(/\//g, '-') : null;
+return val.date || null;
+}
+async function loadAfterData() {
+const cache = LS.get('after_cache_v1', null);
+const data = cache && cache.data ? cache.data : {};
+const fetchers = { bfi: () => D.fetchLatestBfi82u(), insti: () => D.fetchLatestInstiDay(), trust: () => D.fetchLatestTrust(),
+margin: () => D.fetchMarginSnapshot(), sbl: () => D.fetchLatestSbl(), breadth: () => D.fetchBreadth(), futures: () => D.fetchFuturesLatest('TXF') };
+const stale = Object.keys(fetchers).filter(k => {
+const sd = afterSectionDate(k, data[k]);
+return !sd || sd < afterExpectedDate(AFTER_PUBLISH[k]);
+});
+if (stale.length) {
+await Promise.all(stale.map(async k => {
+try { const v = await withTimeout(fetchers[k](), 10000); if (v) data[k] = v; } catch (e) { /* keep cache */ }
+}));
+LS.set('after_cache_v1', { savedAt: Date.now(), data });
+}
+return data;
+}
 async function renderAfter() {
 const root = $('after-root');
-root.innerHTML = '<div class="card"><div class="loading">盤後資料載入中…</div></div>';
-const [bfi, insti, trust, margin, sbl, breadth, futures] = await Promise.all([
-D.fetchLatestBfi82u(), D.fetchLatestInstiDay(), D.fetchLatestTrust(),
-D.fetchMarginSnapshot(), D.fetchLatestSbl(), D.fetchBreadth(), D.fetchFuturesLatest('TXF')
-]);
-let html = '';
+const cache = LS.get('after_cache_v1', null);
+if (cache && cache.data && Object.keys(cache.data).length) renderAfterHtml(cache.data, true);
+else root.innerHTML = '<div class="card"><div class="loading">盤後資料載入中…</div></div>';
+const data = await loadAfterData();
+renderAfterHtml(data, false);
+}
+function renderAfterHtml(data, fromCache) {
+const root = $('after-root');
+const { bfi, insti, trust, sbl, breadth, futures } = data;
+const margin = data.margin || { market: null, stocks: [], date: null };
+let html = fromCache ? '<div class="note">盤後固定資料（快取）・背景更新中…</div>' : '';
 // 三大法人金額
 html += '<div class="card"><div class="card-head"><h2>三大法人買賣金額（上市）</h2><span class="muted">' + (bfi? '資料日 ' + Fmt.dateSlash(bfi.date): '資料未取得') + '</span></div>';
 if (bfi) {
@@ -807,7 +997,7 @@ html += '<div class="card"><div class="card-head"><h2>大盤漲跌家數（上�
 if (insti) {
 const rows = Object.values(insti.rows);
 html += '<div class="card">' + instiRankHtml(rows, 'foreignLots', '外資買賣超排行（上市）') +
-'<div class="note">資料日 ' + Fmt.dateSlash(insti.date) + '・證交所 T86。上櫃法人排行資料源未開放跨站讀取，網頁版僅顯示上市。</div></div>';
+'<div class="note">資料日 ' + Fmt.dateSlash(insti.date) + '・證交所 T86（上市）。</div></div>';
 html += '<div class="card">' + instiRankHtml(rows, 'trustLots', '投信買賣超排行（上市）') + '</div>';
 html += '<div class="card">' + instiRankHtml(rows, 'totalLots', '三大法人合計買賣超（上市）') + '</div>';
 } else {
@@ -838,7 +1028,7 @@ colM(dec, '融資減少 Top 10', r => Fmt.signedInt(r.d) + ' 張', 'down') + '</
 '<h3 style="font-size:13.5px;margin:10px 0 6px">融資使用率 Top 10</h3>' +
 usage.map(r => '<div class="rank-row" data-code="' + esc(r.code) + '"><span class="r-name">' + esc(r.name) + '</span><span class="r-sub">' + esc(r.code) + '・餘額 ' + Fmt.lots(r.marginToday) + '</span><span class="r-val">' + r.usagePct.toFixed(1) + '%</span></div>').join('');
 }
-html += '<div class="note">證交所 MI_MARGN（約 20:30–21:00 公布）。' + esc(margin.otcNote || '') + '。證交所未公布個股融資金額，無個股融資維持率（不杜撰）。</div></div>';
+html += '<div class="note">證交所 MI_MARGN（約 20:30–21:00 公布，上市）。證交所未公布個股融資金額，無個股融資維持率。</div></div>';
 // SBL
 if (sbl) {
 const top = Object.values(sbl.rows).sort((a, b) => b.sblLots - a.sblLots).slice(0, 10);
@@ -846,20 +1036,18 @@ html += '<div class="card"><div class="card-head"><h2>借券賣出餘額 Top 10�
 top.map(r => '<div class="rank-row" data-code="' + esc(r.code) + '"><span class="r-name">' + esc(metaOf(r.code).name) + '</span><span class="r-sub">' + esc(r.code) + '</span><span class="r-val">' + Fmt.lots(r.sblLots) + '</span></div>').join('') +
 '<div class="note">證交所 TWT93U。</div></div>';
 }
-// futures
+// futures （法人未平倉無資料時不顯示空卡）
+if (futures && futures.days.length) {
 html += '<div class="card"><div class="card-head"><h2>台指期法人未平倉</h2><span class="muted">' + esc(futures.source || '') + '</span></div>';
 if (S.txf && S.txf.price!= null) {
 html += '<div class="pick-line">台指期近月 <b>' + Fmt.price(S.txf.price) + '</b> <span class="' + chgClass(S.txf.change) + '">' + Fmt.pct(S.txf.changePct) + '</span>（鉅亨期貨）</div>';
 }
-if (futures.days.length) {
 const lastDay = futures.days[futures.days.length - 1];
 html += '<table class="kv-table"><tr><th>身份別</th><th>交易淨額</th><th>未平倉淨額</th><th>多單</th><th>空單</th></tr>' +
 lastDay.rows.map(r => '<tr><td class="insti-name">' + esc(r.party) + '</td><td class="' + chgClass(r.tradeNet) + '">' + Fmt.signedInt(r.tradeNet) + '</td><td class="' + chgClass(r.oiNet) + '">' + Fmt.signedInt(r.oiNet) + '</td><td>' + Fmt.int(r.oiLong) + '</td><td>' + Fmt.int(r.oiShort) + '</td></tr>').join('') +
 '</table><div class="note">資料日 ' + esc(lastDay.date) + '・單位：口。外資未平倉淨多單增加通常偏多看待，仍須配合現貨籌碼。</div>';
-} else {
-html += '<div class="err">期交所法人未平倉資料源未開放跨站讀取，網頁版暫時無法顯示（App 版可看）。台指期價格仍可即時顯示。</div>';
-}
 html += '</div>';
+}
 root.innerHTML = html;
 root.querySelectorAll('[data-code]').forEach(el => {
 el.addEventListener('click', () => {
@@ -886,7 +1074,7 @@ const scoreHtml = c? '<span class="score-badge ' + scoreBadgeClass(c.score.total
 return '<div class="stock-row" data-us="' + esc(item.symbol) + '">' +
 '<div class="s-main"><div class="s-name">' + esc(item.name) + '</div><div class="s-code">' + esc(item.symbol) + (item.kind!== 'STOCK'? '・' + (item.kind === 'INDEX'? '指數': '期貨'): '') + '</div></div>' +
 '<div class="s-price"><div class="p ' + chgClass(q? q.change: null) + '">' + (q? Fmt.price(q.price): '--') + '</div>' +
-'<div class="c ' + chgClass(q? q.change: null) + '">' + (q? Fmt.pct(q.changePct): '資料源未開放') + '</div></div>' +
+'<div class="c ' + chgClass(q? q.change: null) + '">' + (q? Fmt.pct(q.changePct): '--') + '</div></div>' +
 '<div class="s-score">' + scoreHtml + '</div>' +
 (usEditing? '<button class="s-del" data-usdel="' + esc(item.symbol) + '">✕</button>': '') + '</div>';
 }).join('');
@@ -907,7 +1095,7 @@ renderRows();
 });
 };
 renderRows();
-$('us-note').textContent = '美股報價：鉅亨美股（指數/期貨資料源未開放跨站讀取時顯示「資料源未開放」）。評分以日K線型/量能/動能計算（美股無三大法人籌碼，籌碼以中性計）。虛擬參考，非投資建議。';
+$('us-note').textContent = '美股報價：鉅亨美股。評分以日K線型/量能/動能計算（美股無三大法人籌碼，籌碼以中性計）。虛擬參考，非投資建議。';
 $('btn-us-edit').textContent = usEditing? '完成': '編輯';
 // scores progressively
 for (const item of S.usWatchlist) {
@@ -922,11 +1110,10 @@ renderRows();
 }
 } catch (e) { /* score unavailable */}
 }
-renderCalendar();
 }
 async function renderCalendar() {
 const el = $('calendar-list');
-el.innerHTML = '<div class="loading">行事曆載入中…</div>';
+if (!el.innerHTML) el.innerHTML = '<div class="loading">行事曆載入中…</div>';
 const { events, ffOk} = await D.fetchCalendar();
 const now = D.nowSec();
 const upcoming = events.filter(e => e.epochSec >= now - 86400).slice(0, 12);
@@ -940,42 +1127,26 @@ return '<div class="cal-item"><div class="cal-when">' + when + '<br>台北時間
 (e.actual? ' <b class="amber">實際 ' + esc(e.actual) + '</b>': '') +
 '<div class="news-meta">' + (e.forecast? '預估 ' + esc(e.forecast) + '・': '') + (e.previous? '前值 ' + esc(e.previous): '') +
 (past &&!e.actual? '（已公布，實際值待補）': '') + '</div></div></div>';
-}).join('') + '<div class="note">' + (ffOk? '來源：ForexFactory（僅美國 High/Medium 事件）＋內建 CPI/FOMC。': 'ForexFactory 資料源未開放跨站讀取，顯示內建 CPI/FOMC 與非農慣例日期（預估以官方公告為準）。') + '公布前 30 分鐘與公布後請留意波動。</div>';
+}).join('') + '<div class="note">' + (ffOk? '來源：ForexFactory（僅美國 High/Medium 事件）＋內建 CPI/FOMC。': '來源：內建 CPI/FOMC 與非農慣例日期（預估以官方公告為準）。') + '公布前 30 分鐘與公布後請留意波動。</div>';
 }
 
-// ---------- info: news + holder ranking ----------
+// ---------- info: calendar + holder ranking ----------
 async function renderInfo() {
-renderNews();
+renderCalendar();
 renderHolder();
-}
-async function renderNews() {
-const el = $('news-list');
-el.innerHTML = '<div class="loading">重大消息載入中…</div>';
-const { items, sourceNote} = await D.fetchNews(null, null, S.watchlist);
-const now = D.nowSec();
-const tier1 = items.filter(i => i.tier === 1 && now - i.epochSec <= 86400);
-const rest = items.filter(i =>!(i.tier === 1 && now - i.epochSec <= 86400)).slice(0, 15);
-$('news-status').textContent = sourceNote || '資料源未開放';
-const itemHtml = i => '<div class="news-item">' + (i.tier === 1? '<span class="tier-badge tier1">重大</span>': i.tier === 2? '<span class="tier-badge tier2">關注</span>': '') +
-(i.url? '<a href="' + esc(i.url) + '" target="_blank" rel="noopener">' + esc(i.title) + '</a>': esc(i.title)) +
-'<div class="news-meta">' + esc(i.source) + (i.epochSec? '・' + TT.hms(i.epochSec).slice(0, 5) + ' ' + Fmt.mmdd(TT.taipeiDateIso(i.epochSec)): '') + '</div></div>';
-if (!items.length) {
-el.innerHTML = '<div class="err">新聞資料源未開放跨站讀取，網頁版暫時無法載入即時新聞。</div>' +
-'<div class="note">可先看 <a href="https://news.cnyes.com/news/cat/headline" target="_blank" rel="noopener" style="color:var(--accent)">鉅亨網頭條</a>；重大快訊關鍵字：CPI、FOMC、聯準會、非農、黃仁勳、輝達、台積電法說、關稅、熔斷等（與 App 版相同）。</div>';
-return;
-}
-el.innerHTML = (tier1.length? '<h3 style="font-size:13.5px;margin:4px 0">🔴 24 小時內重大快訊</h3>' + tier1.map(itemHtml).join(''): '<div class="note">24 小時內沒有重大快訊（第一級關鍵字）。</div>') +
-(rest.length? '<h3 style="font-size:13.5px;margin:10px 0 4px">其他頭條</h3>' + rest.map(itemHtml).join(''): '');
 }
 let holderExpanded = false;
 async function renderHolder(force) {
 const el = $('holder-rank');
-el.innerHTML = '<div class="loading">大戶資料載入中…</div>';
-if (force ||!S.holder) S.holder = await D.fetchHolderChanges();
+if (!S.holder) el.innerHTML = '<div class="loading">大戶資料載入中…</div>';
+if (force ||!S.holder) S.holder = await D.fetchHolderChanges(!!force);
 if (!S.holder) { el.innerHTML = '<div class="err">大戶資料暫時抓不到。</div>'; return;}
 const metaByCode = {};
 for (const [code, m] of S.nameIndex) metaByCode[code] = m;
-let { up, down, compared} = D.computeBigHolderRankings(S.holder.changes, metaByCode, 30);
+const holderScope = [...new Set([...S.pool.map(x => x.code), ...S.watchlist])];
+let { up, down, compared} = D.computeBigHolderRankings(S.holder.changes, metaByCode, 30, holderScope);
+const scopeSet = new Set(holderScope.map(c => String(c).toUpperCase()));
+const excludedInScope = (S.holder.excludedCodes || []).filter(c => scopeSet.has(String(c).toUpperCase())).length;
 // Fill names for codes missing from the name index (new listings) via quotes.
 const nameless = [...up, ...down].filter(r => r.name === r.code);
 if (nameless.length) {
@@ -1000,7 +1171,9 @@ const col = (list, label, cls) => '<div><h3 class="' + cls + '">' + label + '</h
 list.slice(0, n).map(r => '<div class="rank-row" data-code="' + esc(r.code) + '" data-ex="' + esc(r.ex) + '"><span class="r-name">' + esc(r.name) + '</span><span class="r-sub">' + esc(r.code) + '</span><span class="r-val ' + cls + '">' + (r.dPp >= 0? '+': '') + r.dPp.toFixed(2) + 'pp</span></div>').join('') + '</div>';
 el.innerHTML = '<div class="two-col">' + col(up, '大戶持股增加', 'up') + col(down, '大戶持股減少', 'down') + '</div>' +
 '<div class="note">大戶＝持股 400 張以上（集保分級 12–15 級合計）。比較 ' + Fmt.dateSlash(D.rocToIso(S.holder.prevWeek)) + ' → ' + Fmt.dateSlash(D.rocToIso(S.holder.latestWeek)) +
-'・比較 ' + compared + ' 檔・' + (S.holder.scopeFull? '全市場': '成交值前100＋自選範圍') + '・來源：' + esc(S.holder.source) + '。每週六更新（集保週資料）。</div>' +
+'・成交值前100＋自選・共比對 ' + compared + ' 檔' +
+(excludedInScope? '・已排除股本異動 ' + excludedInScope + ' 檔（總股數週變動逾 20%）': '') +
+'・來源：' + esc(S.holder.source) + '。每週六更新（集保週資料）。</div>' +
 '<div style="display:flex;gap:8px;margin-top:8px"><button class="mini-btn" id="holder-more">' + (holderExpanded? '收合': '更多（Top 30）') + '</button>' +
 '<button class="mini-btn" id="holder-share">分享排行</button></div>';
 el.querySelectorAll('[data-code]').forEach(row => {
@@ -1190,10 +1363,10 @@ await shareText('大戶持股增減排行', text);
     html += '<div class="card"><div class="card-head"><h2>老王線型評比</h2><span class="muted">十日線一條線判讀</span></div>' + verdictHtml(c.verdict) + '</div>';
     html += '<div class="card">' + scoreCardHtml('多空評分（0–100）', c.score, c.dataDate) +
       '<div class="note">線型趨勢 40＋量能 20＋籌碼 20＋動能 20。' + (c.chips && c.chips.tier === 'INSUFFICIENT' ? '籌碼資料不足，以中性計（不猜測）。' : '') + '虛擬參考，非投資建議。</div></div>';
-    // 五檔
-    html += '<div class="card"><div class="card-head"><h2>五檔委買委賣</h2></div><div id="book-box"></div></div>';
-    // 法人近20日
-    html += '<div class="card"><div class="card-head"><h2>三大法人近 20 日</h2><span class="muted" id="insti-note"></span></div><div id="insti-box"></div></div>';
+    // 法人近20日（無資料時不顯示空卡）
+    if (c.series && c.series.length) {
+      html += '<div class="card"><div class="card-head"><h2>三大法人近 20 日</h2><span class="muted" id="insti-note"></span></div><div id="insti-box"></div></div>';
+    }
     // margin / sbl / valuation / holder
     html += '<div class="card"><div class="card-head"><h2>融資融券・借券・估值・大戶</h2></div><div id="extra-box"><div class="loading">載入中…</div></div></div>';
     // sector peers
@@ -1244,18 +1417,9 @@ await shareText('大戶持股增減排行', text);
       const note = $('minutes-note');
       if (note) note.textContent = m && m.points.length ? '鉅亨分時・藍線為均價線（VWAP）・資料日 ' + Fmt.mmdd(TT.taipeiDateIso(m.points[m.points.length - 1].epochSec)) : '尚無分時資料';
     });
-    // book
-    const bookBox = $('book-box');
-    if (q && q.bids && q.bids.length) {
-      const colBook = (levels, label, cls) => '<div><h4>' + label + '</h4>' + levels.map((l, i) =>
-        '<div class="book-row"><span>' + (i + 1) + '</span><span class="' + cls + '">' + Fmt.price(l.price) + '</span><span>' + (l.volumeLots != null ? Fmt.lots(l.volumeLots) : '--') + '</span></div>').join('') + '</div>';
-      bookBox.innerHTML = '<div class="book">' + colBook(q.bids, '委買', 'up') + colBook(q.asks, '委賣', 'down') + '</div><div class="note">來源：證交所即時（MIS）。</div>';
-    } else {
-      bookBox.innerHTML = '<div class="note">五檔：證交所即時介面（MIS）未開放跨站讀取，網頁版無法取得五檔委買委賣（App 版可看）。即時價、開高低收與成交量仍為即時資料。</div>';
-    }
     // insti table
     const instiBox = $('insti-box');
-    if (c.series && c.series.length) {
+    if (instiBox && c.series && c.series.length) {
       $('insti-note').textContent = '資料日 ' + Fmt.dateSlash(c.series[c.series.length - 1].date) + (d.ex === 'otc' ? '・FinMind' : '・證交所 T86');
       instiBox.innerHTML = '<table class="kv-table"><tr><th>日期</th><th class="insti-name">外資</th><th class="insti-name">投信</th><th class="insti-name">自營商</th><th>合計</th></tr>' +
         c.series.slice().reverse().map(s => '<tr><td>' + Fmt.mmdd(s.date) + '</td>' +
@@ -1264,8 +1428,6 @@ await shareText('大戶持股增減排行', text);
           '<td class="' + chgClass(s.dealerLots) + '">' + Fmt.signedInt(s.dealerLots) + '</td>' +
           '<td class="' + chgClass(s.totalLots) + '">' + Fmt.signedInt(s.totalLots) + '</td></tr>').join('') +
         '</table><div class="note">單位：張。買超紅▲、賣超綠▼（以正負號與顏色表示）。' + (c.chips ? esc(c.chips.basis) : '') + '</div>';
-    } else {
-      instiBox.innerHTML = '<div class="err">法人資料暫時抓不到，籌碼評比以中性計（不猜測）。</div>';
     }
     // extras
     loadDetailExtras(d, c);
@@ -1291,8 +1453,6 @@ await shareText('大戶持股增減排行', text);
       html += '<tr><td>融資餘額</td><td>' + Fmt.lots(marginStock.marginToday) + '</td><td class="' + chgClass(marginStock.marginToday - marginStock.marginPrev) + '">' + Fmt.signedInt(marginStock.marginToday - marginStock.marginPrev) + ' 張</td></tr>' +
         '<tr><td>融券餘額</td><td>' + Fmt.lots(marginStock.shortToday) + '</td><td class="' + chgClass(marginStock.shortToday - marginStock.shortPrev) + '">' + Fmt.signedInt(marginStock.shortToday - marginStock.shortPrev) + ' 張</td></tr>' +
         (marginStock.usagePct != null ? '<tr><td>融資使用率</td><td colspan="2">' + marginStock.usagePct.toFixed(1) + '%</td></tr>' : '');
-    } else {
-      html += '<tr><td>融資融券</td><td colspan="2">資料暫時無法取得</td></tr>';
     }
     if (sbl && sbl.rows[d.code]) {
       html += '<tr><td>借券賣出餘額</td><td colspan="2">' + Fmt.lots(sbl.rows[d.code].sblLots) + '（' + Fmt.dateSlash(sbl.date) + '）</td></tr>';
@@ -1334,7 +1494,8 @@ await shareText('大戶持股增減排行', text);
       const bars = await D.fetchIndexBars();
       const liveBars = window.LiveJudge.withLiveBar(bars, q);
       const ind = window.Indicators.compute(liveBars);
-      const score = window.BullBear.scoreIndex(liveBars, ind);
+      const ms = marketScoreFromBars(bars);
+      const score = ms ? ms.score : window.BullBear.scoreIndex(liveBars, ind);
       const verdict = window.PatternVerdict.analyze(liveBars, ind, score, null, false, true);
       $('index-body').innerHTML =
         '<div class="card"><div class="card-head"><h2>技術線型評比</h2><span class="muted">資料日 ' + Fmt.dateSlash(liveBars.length ? liveBars[liveBars.length - 1].date : null) + '</span></div>' +
@@ -1346,9 +1507,10 @@ await shareText('大戶持股增減排行', text);
       });
       S.chart.setData(liveBars, {});
     } else {
-      $('index-body').innerHTML = '<div class="card"><div class="note">櫃買指數日K資料源（櫃買中心）未開放跨站讀取，網頁版僅顯示即時指數與分時（分時需櫃買分時源，暫以即時價為準）。</div></div>';
+      $('index-body').innerHTML = '';
+      const m = await D.fetchOtcMinutes(q ? q.prevClose : null);
       const mc = $('minutes-canvas');
-      if (mc) window.KChart.drawMinutes(mc, [], q ? q.prevClose : null);
+      if (mc) window.KChart.drawMinutes(mc, m ? m.points : [], q ? q.prevClose : null);
     }
   }
   async function openTxfDetail() {
@@ -1382,7 +1544,8 @@ await shareText('大戶持股增減排行', text);
         lastDay.rows.map(r => '<tr><td class="insti-name">' + esc(r.party) + '</td><td class="' + chgClass(r.tradeNet) + '">' + Fmt.signedInt(r.tradeNet) + '</td><td class="' + chgClass(r.oiNet) + '">' + Fmt.signedInt(r.oiNet) + '</td><td>' + Fmt.int(r.oiLong) + '</td><td>' + Fmt.int(r.oiShort) + '</td></tr>').join('') +
         '</table><div class="note">資料日 ' + esc(lastDay.date) + '・' + esc(futures.source) + '・單位：口。</div>';
     } else {
-      box.innerHTML = '<div class="err">期交所法人未平倉資料源未開放跨站讀取，網頁版暫時無法顯示（App 版可看）。</div>';
+      const card = box.closest('.card');
+      if (card) card.remove();
     }
   }
   async function openUsDetail(item) {
@@ -1395,8 +1558,8 @@ await shareText('大戶持股增減排行', text);
       '<button class="nav-btn" id="d-next" ' + (S.detail.index < S.usWatchlist.length - 1 ? '' : 'disabled') + '>下一檔</button></div>' +
       '<div class="detail-head"><div class="dh-top"><span class="dh-name">' + esc(item.name) + '</span><span class="muted">' + esc(item.symbol) + '</span>' +
       '<span class="dh-price ' + chgClass(q ? q.change : null) + '">' + (q ? Fmt.price(q.price) : '--') + '</span>' +
-      '<span class="dh-chg ' + chgClass(q ? q.change : null) + '">' + (q ? Fmt.pct(q.changePct) : '資料源未開放') + '</span></div>' +
-      '<div class="note">' + (q ? '來源：' + esc(q.source) + '・昨收 ' + Fmt.price(q.prevClose) : '此商品資料源未開放跨站讀取，網頁版暫時無法顯示報價（App 版可看）。') + '</div></div>' +
+      '<span class="dh-chg ' + chgClass(q ? q.change : null) + '">' + (q ? Fmt.pct(q.changePct) : '--') + '</span></div>' +
+      (q ? '<div class="note">來源：' + esc(q.source) + '・昨收 ' + Fmt.price(q.prevClose) + '</div>' : '') + '</div>' +
       '<div id="us-body"><div class="card"><div class="loading">日K載入中…</div></div></div>';
     $('d-back').addEventListener('click', () => showView('intl'));
     const pv = $('d-prev'), nx = $('d-next');
@@ -1427,16 +1590,95 @@ await shareText('大戶持股增減排行', text);
     S.chart.setData(bars, { stopPrice: advice ? advice.stopPrice : null, targetPrice: advice ? advice.targetPrice : null });
   }
 
+  // ---------- progressive ranking scores ----------
+  // 10 workers compute in parallel; each score renders into its row the
+  // moment it lands. A stock that takes >6s shows 資料不足 (and still
+  // updates if its computation later completes). At 25s any still-pending
+  // ranking row is marked 資料不足 so the column always resolves ~30s.
+  async function scoreOne(p, tsePool) {
+    const key = p.code.toUpperCase();
+    if (S.computed.has(key)) { updateScoreCell(p.code); return; }
+    const q = quoteOf(p.code);
+    const ch = ScoreCache.get(p.code, expectedDataDate(p.code));
+    if (ch && q && ch.price != null && Math.abs(ch.price - q.price) < 1e-9 && !inSession()) {
+      S.scoreCached.add(key);
+      updateScoreCell(p.code);
+      return;
+    }
+    const prom = ensureComputed(p.code, p.ex, { alsoCodes: tsePool });
+    prom.then(() => { S.scoreFailed.delete(key); updateScoreCell(p.code); })
+      .catch(() => { if (!S.computed.has(key)) { S.scoreFailed.add(key); updateScoreCell(p.code); } });
+    const r = await Promise.race([
+      prom.then(() => 'ok').catch(() => 'err'),
+      new Promise(res => setTimeout(() => res('timeout'), 6000))
+    ]);
+    if (r !== 'ok' && !S.computed.has(key)) S.scoreFailed.add(key);
+    updateScoreCell(p.code);
+  }
+  async function computeRankingScores() {
+    const tsePool = S.pool.filter(p => p.ex === 'tse').map(p => ({ code: p.code }));
+    const inRanking = new Set(S.ranking.map(r => r.code.toUpperCase()));
+    const ordered = [...S.ranking.map(r => ({ code: r.code, ex: r.ex })),
+      ...S.pool.filter(p => !inRanking.has(p.code.toUpperCase()))];
+    const total = S.ranking.length || ordered.length;
+    const progress = () => {
+      const done = updateRankingProgress();
+      showProgress('計算排行評分 ' + done + '/' + total + '…', 0.6 + 0.3 * (total ? done / total : 1));
+    };
+    progress();
+    const deadline = setTimeout(() => {
+      for (const r of S.ranking) {
+        const k = r.code.toUpperCase();
+        if (!S.computed.has(k) && !ScoreCache.get(r.code, expectedDataDate(r.code))) S.scoreFailed.add(k);
+        updateScoreCell(r.code);
+      }
+      progress();
+    }, 25000);
+    let idx = 0;
+    async function worker() {
+      while (idx < ordered.length) {
+        const p = ordered[idx++];
+        await scoreOne(p, tsePool);
+        progress();
+      }
+    }
+    const workers = Array.from({ length: 12 }, () => worker());
+    // Boot continues after ~28s at the latest; workers keep updating rows.
+    await Promise.race([Promise.all(workers), new Promise(r => setTimeout(r, 28000))]);
+    clearTimeout(deadline);
+    progress();
+  }
+
   // ---------- boot / timers ----------
   async function boot() {
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('sw.js').catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.0（2026-12-19）・邏輯與 App v1.5.6.41 同步（老王評分/風險報酬比 2:1/即時判斷）。';
+    $('about-version').textContent = '網頁版 v1.0.1（2026-12-20）・邏輯與 App v1.5.6.41 同步（老王評分/風險報酬比 2:1/即時判斷）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
     markMissedSlots();
+    // Cache-first first paint: market score, pool, quotes, ranking scores
+    // render from local cache immediately; network refreshes behind them.
+    const msCache = LS.get('market_score_cache_v1', null);
+    if (msCache && msCache.score) { S.marketScore = msCache; S.marketScoreFromCache = true; S.breadthPct = msCache.breadthPct; }
+    renderMarketScore();
+    refreshMarketScore().catch(() => {});
+    const poolCache = LS.get('pool', null);
+    if (poolCache && poolCache.pool && poolCache.pool.length) S.pool = poolCache.pool;
+    const nameCache = LS.get('nameindex', null);
+    if (nameCache && nameCache.entries) for (const e of nameCache.entries) S.nameIndex.set(e.code, e);
+    const quotesCache = LS.get('quotes_cache_v1', null);
+    if (quotesCache && quotesCache.quotes) {
+      S.quotes = quotesCache.quotes;
+      S.quoteSource = (quotesCache.source || '') + '（快取）';
+      updateRanking();
+      renderTiles(); renderRanking(); renderWatch(); renderAlerts();
+    }
+    // Start score workers immediately from cached pool/quotes; network
+    // refresh below only updates prices (recomputeWithLive) afterwards.
+    const scoringP = S.ranking.length ? computeRankingScores() : null;
     showProgress('載入股票清單與產業分類…', 0.05);
     const [entries, universe] = await Promise.all([D.fetchNameIndex(), D.sectorUniverse()]);
     for (const e of entries) S.nameIndex.set(e.code, e);
@@ -1454,23 +1696,20 @@ await shareText('大戶持股增減排行', text);
     renderRanking();
     renderWatch();
     renderAlerts();
-    showProgress('計算大盤評分…', 0.55);
-    S.indexBars = await D.fetchIndexBars();
-    if (S.indexBars.length) {
-      const liveBars = window.LiveJudge.withLiveBar(S.indexBars, quoteOf('t00'));
-      const ind = window.Indicators.compute(liveBars);
-      S.marketScore = { score: window.BullBear.scoreIndex(liveBars, ind), dataDate: liveBars[liveBars.length - 1].date };
+    // Market score: index bars were already refreshed in background;
+    // blend in breadth from fresh quotes now (never blocks on ranking scores).
+    const bNow = breadthPctFromQuotes();
+    if (bNow != null) S.breadthPct = bNow;
+    if (!S.indexBars.length) {
+      try { S.indexBars = await withTimeout(D.fetchIndexBars(), 8000); } catch (e) { /* cache score stays */ }
     }
-    renderMarketScore();
+    computeMarketScore();
     showProgress('計算排行評分（日K＋法人籌碼）…', 0.6);
-    const tsePool = S.pool.filter(p => p.ex === 'tse').map(p => ({ code: p.code }));
-    let done = 0;
-    for (let i = 0; i < S.pool.length; i += 3) {
-      await Promise.all(S.pool.slice(i, i + 3).map(p => ensureComputed(p.code, p.ex, { alsoCodes: tsePool })));
-      done = Math.min(i + 3, S.pool.length);
-      showProgress('計算排行評分 ' + done + '/' + S.pool.length + '…', 0.6 + 0.3 * done / S.pool.length);
-      renderRanking(); renderWatch();
-    }
+    // 法人 prefetch runs concurrently; T86 day-cache dedupes shared fetches.
+    D.prefetchInstiForPool(S.pool.filter(p => p.ex === 'tse').map(p => p.code),
+      S.indexBars.slice(-20).map(b => b.date)).catch(() => {});
+    if (scoringP) await scoringP; else await computeRankingScores();
+    renderRanking(); renderWatch();
     hideProgress();
     S.booted = true;
     await maybeSettle();
@@ -1486,6 +1725,8 @@ await shareText('大戶持股增減排行', text);
       S.txf = await D.fetchTxfQuote();
       await refreshQuotes();
       for (const code of [...S.computed.keys()]) recomputeWithLive(code);
+      const bNow = breadthPctFromQuotes();
+      if (bNow != null) { S.breadthPct = bNow; computeMarketScore(); }
       renderTiles(); renderRanking(); renderWatch();
       if (S.detail && S.detail.kind === 'tw') {
         renderDetailHead();
@@ -1513,6 +1754,8 @@ await shareText('大戶持股增減排行', text);
         S.txf = await D.fetchTxfQuote();
         await refreshQuotes();
         for (const code of [...S.computed.keys()]) recomputeWithLive(code);
+        const bNow = breadthPctFromQuotes();
+        if (bNow != null) { S.breadthPct = bNow; computeMarketScore(); }
         renderTiles(); renderRanking(); renderWatch();
         if (S.detail && S.detail.kind === 'tw') renderDetailHead();
       } catch (e) { /* next tick retries */ }
