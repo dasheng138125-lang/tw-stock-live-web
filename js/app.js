@@ -2015,7 +2015,8 @@ const renderRows = () => {
 el.innerHTML = usSortedList().map(item => {
 const q = S.usQuotes[item.symbol];
 const c = S.usComputed.get(item.symbol);
-const scoreHtml = c ? '<span class="score-badge ' + scoreBadgeClass(c.score.total) + '">' + c.score.total + '</span>'
+const scoreHtml = c && c.bars && c.bars.length >= 25 ? '<span class="score-badge ' + scoreBadgeClass(c.score.total) + '">' + c.score.total + '</span>'
+: c ? '<span class="score-badge na">資料不足</span>'
 : '<span class="score-badge pending">…</span>';
 const kindLabel = item.kind === 'INDEX' ? '・指數ETF' : item.kind === 'FUTURES' ? '・商品ETF' : '';
 const tools = usEditing ? '<span class="wt-tools"><button data-usmove="-1" data-sym="' + esc(item.symbol) + '" aria-label="上移">↑</button><button data-usmove="1" data-sym="' + esc(item.symbol) + '" aria-label="下移">↓</button><button data-usrename="' + esc(item.symbol) + '" aria-label="改名">✎</button><button data-usdel="' + esc(item.symbol) + '" aria-label="移除">✕</button></span>' : '';
@@ -2381,7 +2382,8 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       '<div class="detail-head"><div class="dh-top"><span class="dh-name">' + esc(m.name) + '</span><span class="muted">' + esc(d.code) + (d.ex === 'otc' ? '・上櫃' : '・上市') + '</span>' +
       '<span class="dh-price ' + chgClass(chg) + '">' + Fmt.price(price) + '</span>' +
       '<span class="dh-chg ' + chgClass(chg) + '">' + (chg != null ? (chg >= 0 ? '▲' : '▼') + ' ' + Fmt.price(Math.abs(chg)) + '（' + Fmt.pct(pct) + '）' : '') + '</span>' +
-      (c ? '<span class="score-badge ' + scoreBadgeClass(c.score.total) + '">' + c.score.total + '</span><span class="muted">' + esc(c.score.label) + '</span>' : '') +
+      (c && c.liveBars.length >= 25 ? '<span class="score-badge ' + scoreBadgeClass(c.score.total) + '">' + c.score.total + '</span><span class="muted">' + esc(c.score.label) + '</span>'
+        : c ? '<span class="score-badge na">資料不足</span>' : '') +
       '<span class="spacer" style="flex:1"></span><button class="judge-btn" id="btn-judge">即時判斷</button></div>' +
       '<div class="dh-grid">' + grid + '</div>' +
       '<div class="dh-chips" id="dh-chips"></div><div class="dh-sector" id="dh-sector"></div>' + judgePanelHtml() + '</div>';
@@ -2486,7 +2488,15 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     const q = quoteOf(d.code);
     if (!c) { body.innerHTML = '<div class="card"><div class="loading">計算中…</div></div>'; return; }
     if (!c.liveBars.length) {
-      body.innerHTML = '<div class="card"><div class="err">日K資料暫時抓不到（' + (d.ex === 'otc' ? '上櫃日K經 FinMind 取得，可能額度暫時用盡' : '證交所連線異常') + '），評分與線型評比無法計算。報價仍可參考上方即時價。</div></div>';
+      body.innerHTML = '<div class="card"><div class="err">日K資料暫時抓不到（資料源連線異常或額度限制），評分與線型評比無法計算。報價仍可參考上方即時價。</div>' +
+        '<button class="mini-btn" id="bars-retry">重試</button></div>';
+      const rb = $('bars-retry');
+      if (rb) rb.addEventListener('click', async () => {
+        rb.disabled = true; rb.textContent = '重試中…';
+        S.computed.delete(d.code.toUpperCase());
+        await ensureComputed(d.code, d.ex, { full: true, force: true });
+        renderDetailHead(); renderDetailBody(true);
+      });
       return;
     }
     const advice = c.verdict ? c.verdict.priceAdvice : null;
@@ -3094,7 +3104,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.0（2026-12-20）・與 App v1.5.6.43 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號）。';
+    $('about-version').textContent = '網頁版 v1.1.1（2026-12-20）・與 App v1.5.6.44 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];

@@ -2,11 +2,14 @@
 // Live market data always goes to the network — never served stale as fresh.
 // v9: network-first for HTML/CSS/JS so a deploy reaches returning visitors
 // on the very next load (no stale-CSS layout bugs); cache is offline fallback.
-const CACHE = 'twstock-web-v9';
+// v10: OTC bars snapshot (data/otc-bars/) — index network-first, per-stock
+// files cache-first keyed by the exact ?g=<generatedAt> URL so a regenerated
+// snapshot never mixes a new date axis with stale per-stock arrays.
+const CACHE = 'twstock-web-v10';
 const SHELL = [
-  './', './index.html', './css/app.css?v=9',
-  './js/indicators.js?v=9', './js/score.js?v=9', './js/verdict.js?v=9', './js/livejudge.js?v=9', './js/intradaysignals.js?v=9',
-  './js/weeklypicks.js?v=9', './js/paper.js?v=9', './js/data.js?v=9', './js/chart.js?v=9', './js/app.js?v=9',
+  './', './index.html', './css/app.css?v=10',
+  './js/indicators.js?v=10', './js/score.js?v=10', './js/verdict.js?v=10', './js/livejudge.js?v=10', './js/intradaysignals.js?v=10',
+  './js/weeklypicks.js?v=10', './js/paper.js?v=10', './js/data.js?v=10', './js/chart.js?v=10', './js/app.js?v=10',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
   './data/sector_map.json', './data/tdcc-snapshot.json', './manifest.webmanifest'
 ];
@@ -21,6 +24,30 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (url.origin !== self.location.origin) return; // live data: network only
+  if (url.pathname.includes('/data/otc-bars/')) {
+    if (url.pathname.endsWith('index.json')) {
+      e.respondWith(
+        fetch(e.request).then(resp => {
+          if (resp && resp.ok) {
+            const copy = resp.clone();
+            caches.open(CACHE).then(c => c.put(e.request, copy));
+          }
+          return resp;
+        }).catch(() => caches.match(e.request, { ignoreSearch: true }))
+      );
+    } else {
+      e.respondWith(
+        caches.match(e.request).then(hit => hit || fetch(e.request).then(resp => {
+          if (resp && resp.ok) {
+            const copy = resp.clone();
+            caches.open(CACHE).then(c => c.put(e.request, copy));
+          }
+          return resp;
+        }))
+      );
+    }
+    return;
+  }
   const isShellCode = /\.(html|css|js)$/.test(url.pathname) || url.pathname.endsWith('/');
   if (isShellCode) {
     // network-first: fresh code wins; cache only when offline

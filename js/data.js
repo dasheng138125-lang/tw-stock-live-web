@@ -440,7 +440,44 @@
     return [...byDate.values()].sort((a, b) => a.date < b.date ? -1 : 1);
   }
 
-  /** ~13 months of daily bars. Listed: TWSE STOCK_DAY. OTC: FinMind (TPEx has no CORS). Cached per code. */
+  // OTC bars primary source: build-time TPEx snapshot under data/otc-bars/
+  // (per-stock JSON aligned to a shared date axis, regenerated each deploy
+  // by tools/gen-otc-bars.py). TPEx itself sends no CORS headers and
+  // FinMind's anonymous per-IP quota burns fast when the ranking scores
+  // dozens of OTC stocks, so FinMind only fills the gap after the
+  // snapshot's last date (and remains the full fallback with no snapshot).
+  let otcSnapIndex = null; // {generatedAt, dates, codes:Set}
+  async function loadOtcSnapIndex() {
+    if (otcSnapIndex) return otcSnapIndex;
+    try {
+      const j = await fetchJson('data/otc-bars/index.json');
+      if (j && Array.isArray(j.dates) && j.dates.length) {
+        otcSnapIndex = { generatedAt: j.generatedAt || '', dates: j.dates, codes: new Set(j.codes || []) };
+      }
+    } catch (e) { /* snapshot unavailable; FinMind path below */ }
+    return otcSnapIndex;
+  }
+  async function otcSnapshotBars(code) {
+    const ix = await loadOtcSnapIndex();
+    if (!ix || !ix.codes.has(code)) return [];
+    const cacheKey = 'otc_snap_' + code.toLowerCase();
+    const hit = await IDB.get(cacheKey);
+    if (hit && hit.generatedAt === ix.generatedAt && hit.bars && hit.bars.length) return hit.bars;
+    try {
+      const j = await fetchJson('data/otc-bars/' + code + '.json?g=' + encodeURIComponent(ix.generatedAt));
+      const bars = [];
+      for (let i = 0; i < ix.dates.length; i++) {
+        const close = num(j.c && j.c[i]);
+        if (close == null) continue;
+        bars.push({ date: ix.dates[i], open: num(j.o && j.o[i]) ?? close, high: num(j.h && j.h[i]) ?? close,
+          low: num(j.l && j.l[i]) ?? close, close, volumeShares: longNum(j.v && j.v[i]), isLive: false });
+      }
+      if (bars.length) IDB.set(cacheKey, { generatedAt: ix.generatedAt, bars });
+      return bars;
+    } catch (e) { return hit && hit.bars ? hit.bars : []; }
+  }
+
+  /** ~13 months of daily bars. Listed: TWSE STOCK_DAY. OTC: TPEx snapshot + FinMind gap-fill. Cached per code. */
   let tpexBarsFailed = false;
   async function fetchBars(code, ex, opts) {
     opts = opts || {};
@@ -455,10 +492,19 @@
       (cached.savedDate === today || (lastBarDate && lastBarDate >= expectedLastBarDate()))) return cached.bars;
     let bars = [];
     if (ex === 'otc') {
-      try {
-        const start = addDaysIso(today, -400);
-        bars = parseFinmindBars(await finmind('TaiwanStockPrice', code, start, today));
-      } catch (e) { bars = []; }
+      const snap = await otcSnapshotBars(code);
+      if (snap.length) bars = mergeBars([cached && cached.bars ? cached.bars : [], snap]);
+      const lastDate = bars.length ? bars[bars.length - 1].date : null;
+      const needGap = bars.length < 60 || (lastDate && lastDate < expectedLastBarDate());
+      if (needGap) {
+        try {
+          const start = bars.length >= 60 && lastDate ? addDaysIso(lastDate, 1) : addDaysIso(today, -400);
+          if (start <= today) {
+            const fm = parseFinmindBars(await finmind('TaiwanStockPrice', code, start, today));
+            if (fm.length) bars = mergeBars([bars, fm]);
+          }
+        } catch (e) { /* snapshot bars still serve; the stale-date label stays honest */ }
+      }
       if (bars.length < 60 && !tpexBarsFailed) {
         // TPEx attempt (currently CORS-blocked): probe one month; on failure,
         // skip TPEx for every later OTC stock this session (no retry storms).
