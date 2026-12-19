@@ -1,0 +1,67 @@
+OK   MIS quotes | HTTP 200 | 1215ms |  {"msgArray":[{"@":"2330.tw","tv":"21888","ps":"21407","pid":"9.tse.tw|15188","pz":"2125.0000","bp":
+OK   Cnyes TW quotes | HTTP 200 | 752ms | {"statusCode":200,"message":"OK","data":[{"200067":1.15684916E11,"0":"TWS:2330:STOCK","800013":"TSE:2330:STOCK","800015"
+OK   Cnyes charting minutes | HTTP 200 | 1345ms | {"statusCode":200,"message":"OK","data":{"s":"ok","t":[1797571800,1797571440,1797571380,1797571320,1797571260,1797571200
+OK   Cnyes TXF quote | HTTP 200 | 992ms | {"statusCode":200,"message":"OK","data":[{"200067":1388735.0,"0":"TWF:TXF:FUTURES","800013":"TWF:TXF:FUTURES","800015":f
+OK   Cnyes US quote | HTTP 200 | 297ms | {"statusCode":200,"message":"OK","data":[{"0":"USS:NVDA:STOCK","800013":"USS:NVDA:STOCK","800015":true,"200007":17976276
+OK   TWSE STOCK_DAY | HTTP 200 | 1097ms | {"stat":"OK","date":"20261201","title":"115年12月 2330 台積電 各日成交資訊","fields":["日期","成交股數","成交金額","開盤價","最高價","最低價
+OK   TWSE MI_5MINS_HIST | HTTP 200 | 1540ms | {"stat":"OK","title":"115年12月 發行量加權股價指數歷史資料","date":"20261201","fields":["日期","開盤指數","最高指數","最低指數","收盤指數"],"data":[["115
+OK   TWSE FMTQIK | HTTP 200 | 942ms | {"stat":"OK","date":"20261201","title":"115年12月市場成交資訊","hints":"單位：元、股","fields":["日期","成交股數","成交金額","成交筆數","發行量加權股價指數",
+OK   TWSE MI_INDEX MS | HTTP 200 | 147ms | {"tables":[{},{},{},{},{},{},{"title":"115年12月18日 大盤統計資訊","fields":["成交統計","成交金額(元)","成交股數(股)","成交筆數"],"data":[["1.一般股票"
+OK   TWSE T86 | HTTP 200 | 392ms | {"stat":"OK","date":"20261218","title":"115年12月18日 三大法人買賣超日報","hints":"單位：股","fields":["證券代號","證券名稱","外陸資買進股數(不含外資自營商)",
+OK   TWSE TWT44U | HTTP 200 | 140ms | {"stat":"OK","date":"20261218","title":"115年12月18日 投信買賣超彙總表","fields":["","證券代號","證券名稱","買進股數","賣出股數","買賣超股數"],"data":[[
+OK   TWSE BFI82U | HTTP 200 | 620ms | {"stat":"OK","date":"20261218","title":"115年12月18日 三大法人買賣金額統計表","fields":["單位名稱","買進金額","賣出金額","買賣差額"],"data":[["自營商(自行買
+OK   TWSE MI_MARGN | HTTP 200 | 326ms | {"stat":"OK","date":"20261218","tables":[{"title":"115年12月18日 信用交易統計","fields":["項目","買進","賣出","現金(券)償還","前日餘額","今日餘額"],
+OK   TWSE TWT93U SBL | HTTP 200 | 1184ms | {"stat":"OK","date":"20261218","title":"115年12月18日 信用額度總量管制餘額表","hints":"單位：股","fields":["代號","名稱","前日餘額","賣出","買進","現券"
+OK   TWSE OpenAPI STOCK_DAY_ALL | HTTP 200 | 693ms | [ {"Date":"1151218","Code":"00400A","Name":"主動國泰動能高息","TradeVolume":"24346277","TradeValue":"269654668","OpeningPrice":"
+OK   TWSE OpenAPI t187ap03_L | HTTP 200 | 1168ms | [ {"出表日期":"1151218","公司代號":"1101","公司名稱":"臺灣水泥股份有限公司","公司簡稱":"台泥","外國企業註冊地國":"－ ","產業別":"01","住址":"台北市中山北路2段113號","營利事業統
+OK   TWSE OpenAPI BWIBBU_ALL | HTTP 200 | 158ms | [ {"Date":"1151218","Code":"1101","Name":"台泥","PEratio":"67.43","DividendYield":"3.39","PBratio":"0.76"}, {"Date":"11512
+FAIL TPEx quotes | AbortError: signal is aborted without reason
+FAIL TPEx margin | TypeError: Failed to fetch
+FAIL TPEx tradingStock | TypeError: Failed to fetch
+OK   TPEx insti dailyTrade | HTTP 200 | 1269ms | {"columnNum":25,"tables":[{"title":"三大法人買賣明細資訊","date":"115/12/18","fields":["代號","名稱","買進股數","賣出股數","買賣超股數","買進股數","賣出股
+OK   TAIFEX futContractsDateDown | HTTP 200 | 904ms | ���,�ӫ~�W��,�����O,�h�����f��,�h�����������B(�d��),�Ť����f��,�Ť����������B(�d��),�h�ť���f�Ʋb�B,�h�ť���������B�b�B(�d��),
+OK   TAIFEX OpenAPI DailyMarketReportFut | HTTP 200 | 2972ms | [{"Date":"20261218","Contract":"ZFF","ContractMonth(Week)":"202701","Open":"3044.2","High":"3067.2","Low":"2973.8","Last
+OK   TDCC OpenAPI 1-5 | HTTP 200 | 2130ms | [{"證券代號":"000218","占集保庫存數比例%":"0.00","人數":"0"," 資料日期":"20261211","股數":"0","持股分級":"1"},{"證券代號":"000218","占集保庫存數比例%":"0.00
+FAIL Nasdaq info | AbortError: signal is aborted without reason
+FAIL Nasdaq chart | AbortError: signal is aborted without reason
+OK   Yahoo chart | HTTP 200 | 1324ms | {"chart":{"result":[{"meta":{"currency":"USD","symbol":"NVDA","exchangeName":"NMS","isCMEFuture":false,"fullExchangeName
+OK   Cnyes news headline | HTTP 200 | 2670ms | {"items":{"total":1511,"per_page":30,"current_page":1,"last_page":51,"next_page_url":"\/api\/v3\/news\/category\/headlin
+OK   CNA RSS | HTTP 200 | 1122ms | <?xml version="1.0" encoding="UTF-8" ?> <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http
+OK   Yahoo TW RSS | HTTP 200 | 1963ms | <?xml version="1.0" encoding="utf-8"?><?xml-stylesheet title="XSL_formatting" type="text/xsl" href="/nolsol.xsl"?><rss v
+OK   UDN RSS | HTTP 200 | 1637ms | <?xml version="1.0" encoding="UTF-8" ?><rss version="2.0"> <channel> <title><![CDATA[聯合新聞網：觸動未來 新識力]]></title> <
+OK   ForexFactory calendar | HTTP 200 | 865ms | [{"title":"BusinessNZ Services Index","country":"NZD","date":"2026-12-13T16:30:00-05:00","impact":"Low","forecast":"","p
+OK   FinMind | HTTP 402 | 1381ms | {"msg":"Requests reach the upper limit. https://finmindtrade.com/","status":402,"token_tail":""}
+DONE
+
+--- upstream headers ---
+{"url":"https://ws.api.cnyes.com/ws/api/v1/quote/quotes/TSE:2330:STOCK,OTC:3105:STOCK,TSE:TSE01:INDEX","status":200,"acao":"*","acam":null}
+{"url":"https://ws.api.cnyes.com/ws/api/v1/quote/quotes/TWF:TXF:FUTURES","status":200,"acao":"*","acam":null}
+{"url":"https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=tse_2330.tw%7Ctse_t00.tw&json=1&delay=0","status":200,"acao":null,"acam":null}
+{"url":"https://ws.api.cnyes.com/ws/api/v1/charting/history?symbol=TSE:2330:STOCK&resolution=1&from=1797605703&to=1797","status":200,"acao":"*","acam":null}
+{"url":"https://ws.api.cnyes.com/ws/api/v1/quote/quotes/USS:NVDA:STOCK","status":200,"acao":"*","acam":null}
+{"url":"https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?response=json&date=20261201","status":200,"acao":"*","acam":null}
+{"url":"https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261201&stockNo=2330&response=json","status":200,"acao":"*","acam":null}
+{"url":"https://www.twse.com.tw/indicesReport/MI_5MINS_HIST?response=json&date=20261201","status":200,"acao":"*","acam":null}
+{"url":"https://www.twse.com.tw/rwd/zh/fund/TWT44U?response=json&date=20261218","status":200,"acao":"*","acam":null}
+{"url":"https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?response=json&type=MS","status":200,"acao":"*","acam":null}
+{"url":"https://www.twse.com.tw/rwd/zh/fund/T86?date=20261218&selectType=ALLBUT0999&response=json","status":200,"acao":"*","acam":null}
+{"url":"https://www.twse.com.tw/rwd/zh/fund/BFI82U?dayDate=20261218&type=day&response=json","status":200,"acao":"*","acam":null}
+{"url":"https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?response=json&selectType=ALL","status":200,"acao":"*","acam":null}
+{"url":"https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL","status":200,"acao":null,"acam":null}
+{"url":"https://openapi.twse.com.tw/v1/opendata/t187ap03_L","status":200,"acao":null,"acam":null}
+{"url":"https://www.twse.com.tw/exchangeReport/TWT93U?response=json&date=20261218","status":200,"acao":"*","acam":null}
+{"url":"https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL","status":200,"acao":null,"acam":null}
+{"url":"https://www.tpex.org.tw/www/zh-tw/afterTrading/tradingStock?code=3105&date=2026/12/01&id=&response=json","error":"TypeError: fetch failed"}
+{"url":"https://www.tpex.org.tw/openapi/v1/tpex_mainboard_margin_balance","error":"TypeError: fetch failed"}
+{"url":"https://www.taifex.com.tw/cht/3/futContractsDateDown?queryStartDate=2026/12/10&queryEndDate=2026/12/18&commodi","status":200,"acao":null,"acam":null}
+{"url":"https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade?type=Daily&sect=EW&date=2026/12/18&id=&response=json","status":200,"acao":null,"acam":null}
+{"url":"https://openapi.tdcc.com.tw/v1/opendata/1-5","status":200,"acao":"*","acam":null}
+{"url":"https://openapi.taifex.com.tw/v1/DailyMarketReportFut","status":200,"acao":null,"acam":null}
+{"url":"https://query1.finance.yahoo.com/v8/finance/chart/NVDA?range=5d&interval=1d","status":200,"acao":null,"acam":null}
+{"url":"https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes","error":"TimeoutError: The operation was aborted due to timeout"}
+{"url":"https://news.cnyes.com/api/v3/news/category/headline?limit=30","status":200,"acao":null,"acam":null}
+{"url":"https://nfs.faireconomy.media/ff_calendar_thisweek.json","status":200,"acao":null,"acam":null}
+{"url":"https://feeds.feedburner.com/rsscna/finance","status":200,"acao":null,"acam":null}
+{"url":"https://udn.com/rssfeed/news/2/6644","status":200,"acao":null,"acam":null}
+{"url":"https://tw.stock.yahoo.com/rss","status":200,"acao":null,"acam":null}
+{"url":"https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id=2330&start_date=2026-12-01","status":402,"acao":null,"acam":null}

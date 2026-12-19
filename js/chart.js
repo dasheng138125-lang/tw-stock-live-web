@@ -1,0 +1,417 @@
+// Canvas K-line chart mirroring the APK detail chart: ~60 bars default,
+// MA5/10/20/60 + Bollinger(20,2σ), period high/low markers, OHLC readout,
+// subplots （成交量/MACD/KD/RSI/法人/大戶持股比率）, pinch/wheel zoom, drag pan,
+// double-tap reset, amber stop/target lines. Taiwan colors: up=red, down=green.
+(function (global) {
+  'use strict';
+  const UP = '#e5484d', DOWN = '#30a46c', FLAT = '#8b949e';
+  const MA_COLORS = { ma5: '#f0b429', ma10: '#58a6ff', ma20: '#bc8cff', ma60: '#8b949e' };
+  const BOLL_COLOR = 'rgba(139,148,158,0.55)';
+  const AMBER = '#E8C766';
+  const GRID = 'rgba(139,148,158,0.18)';
+  const TEXT = '#8b949e';
+
+  function fmtP(v) {
+    if (v == null) return '--';
+    return v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function create(canvas, opts) {
+    opts = opts || {};
+    const ctx = canvas.getContext('2d');
+    let bars = [];
+    let instiByDate = {};       // date -> {foreign, trust, dealer} lots
+    let holderByDate = {};      // date -> pct (only known points)
+    let stopPrice = null, targetPrice = null;
+    let subplot = 'volume';
+    let viewCount = 60;         // visible bars
+    let viewEnd = 0;            // index (exclusive) of last visible bar
+    let selected = -1;          // selected bar index (global)
+    let onSelect = opts.onSelect || null;
+
+    function clampView() {
+      viewCount = Math.max(10, Math.min(viewCount, Math.max(10, bars.length)));
+      viewEnd = Math.max(viewCount, Math.min(viewEnd, bars.length));
+      if (bars.length && viewEnd < 1) viewEnd = bars.length;
+    }
+
+    function setData(newBars, extras) {
+      bars = newBars || [];
+      extras = extras || {};
+      instiByDate = extras.instiByDate || {};
+      holderByDate = extras.holderByDate || {};
+      stopPrice = extras.stopPrice ?? null;
+      targetPrice = extras.targetPrice ?? null;
+      viewEnd = bars.length;
+      viewCount = Math.min(60, bars.length || 60);
+      selected = bars.length - 1;
+      clampView();
+      draw();
+      emitSelect();
+    }
+    function setSubplot(type) { subplot = type; draw(); }
+    function setLevels(stop, target) { stopPrice = stop ?? null; targetPrice = target ?? null; draw(); }
+    function resetView() { viewCount = Math.min(60, bars.length || 60); viewEnd = bars.length; selected = bars.length - 1; clampView(); draw(); emitSelect(); }
+    function zoom(factor, centerIdx) {
+      const old = viewCount;
+      viewCount = Math.round(viewCount * factor);
+      clampView();
+      if (centerIdx != null && old !== viewCount) {
+        // keep the bar under the pinch center roughly in place
+        const frac = (centerIdx - (viewEnd - old)) / old;
+        viewEnd = Math.round(centerIdx + (1 - frac) * viewCount);
+        clampView();
+      }
+      draw();
+    }
+    function panBars(delta) { viewEnd += delta; clampView(); draw(); }
+    function selectAt(x) {
+      const m = metrics();
+      if (!m) return;
+      const idx = m.start + Math.floor((x - m.padL) / m.slot);
+      if (idx >= m.start && idx < m.end) { selected = idx; draw(); emitSelect(); }
+    }
+    function emitSelect() {
+      if (onSelect && selected >= 0 && bars[selected]) onSelect(bars[selected], selected);
+    }
+
+    function metrics() {
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      if (!w || !h || !bars.length) return null;
+      const padL = 4, padR = 46, padT = 8;
+      const mainH = Math.round(h * 0.66);
+      const subH = h - mainH - 18;
+      const start = Math.max(0, viewEnd - viewCount);
+      const end = Math.min(bars.length, viewEnd);
+      const slot = (w - padL - padR) / Math.max(1, end - start);
+      return { w, h, padL, padR, padT, mainH, subH, start, end, slot, subTop: padT + mainH + 6 };
+    }
+
+    function draw() {
+      const dpr = global.devicePixelRatio || 1;
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      if (!w || !h) return;
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      const m = metrics();
+      if (!m) {
+        ctx.fillStyle = TEXT; ctx.font = '13px sans-serif';
+        ctx.fillText('尚無K線資料', 12, 24);
+        return;
+      }
+      const vis = bars.slice(m.start, m.end);
+      const closes = bars.map(b => b.close);
+      const ma5 = global.Indicators.sma(closes, 5);
+      const ma10 = global.Indicators.sma(closes, 10);
+      const ma20 = global.Indicators.sma(closes, 20);
+      const ma60 = global.Indicators.sma(closes, 60);
+      const boll = global.Indicators.bollinger(closes, 20, 2);
+
+      let hi = -Infinity, lo = Infinity, hiIdx = -1, loIdx = -1;
+      vis.forEach((b, i) => {
+        if (b.high > hi) { hi = b.high; hiIdx = m.start + i; }
+        if (b.low < lo) { lo = b.low; loIdx = m.start + i; }
+      });
+      for (let i = m.start; i < m.end; i++) {
+        for (const s of [ma5, ma10, ma20, ma60]) { const v = s[i]; if (v != null) { hi = Math.max(hi, v); lo = Math.min(lo, v); } }
+        if (boll.upper[i] != null) hi = Math.max(hi, boll.upper[i]);
+        if (boll.lower[i] != null) lo = Math.min(lo, boll.lower[i]);
+      }
+      if (stopPrice != null) { hi = Math.max(hi, stopPrice); lo = Math.min(lo, stopPrice); }
+      if (targetPrice != null) { hi = Math.max(hi, targetPrice); lo = Math.min(lo, targetPrice); }
+      const pad = (hi - lo) * 0.06 || 1;
+      hi += pad; lo -= pad;
+      const yOf = v => m.padT + (hi - v) / (hi - lo) * m.mainH;
+      const xOf = i => m.padL + (i - m.start + 0.5) * m.slot;
+
+      // grid + price labels
+      ctx.font = '10px sans-serif';
+      for (let g = 0; g <= 4; g++) {
+        const v = lo + (hi - lo) * g / 4;
+        const y = yOf(v);
+        ctx.strokeStyle = GRID; ctx.beginPath(); ctx.moveTo(m.padL, y); ctx.lineTo(w - m.padR, y); ctx.stroke();
+        ctx.fillStyle = TEXT; ctx.fillText(fmtP(v), w - m.padR + 4, y + 3);
+      }
+
+      // Bollinger band
+      ctx.strokeStyle = BOLL_COLOR; ctx.lineWidth = 1;
+      for (const series of [boll.upper, boll.lower]) {
+        ctx.beginPath(); let started = false;
+        for (let i = m.start; i < m.end; i++) {
+          if (series[i] == null) continue;
+          const x = xOf(i), y = yOf(series[i]);
+          if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+
+      // candles
+      const bodyW = Math.max(1, Math.min(10, m.slot * 0.62));
+      vis.forEach((b, i) => {
+        const gi = m.start + i;
+        const x = xOf(gi);
+        const up = b.close >= b.open;
+        const color = b.close === b.open ? FLAT : up ? UP : DOWN;
+        ctx.strokeStyle = color; ctx.fillStyle = color;
+        ctx.beginPath(); ctx.moveTo(x, yOf(b.high)); ctx.lineTo(x, yOf(b.low)); ctx.stroke();
+        const yO = yOf(b.open), yC = yOf(b.close);
+        ctx.fillRect(x - bodyW / 2, Math.min(yO, yC), bodyW, Math.max(1, Math.abs(yC - yO)));
+        if (b.isLive) { ctx.strokeStyle = '#f0b429'; ctx.strokeRect(x - bodyW / 2 - 1, Math.min(yO, yC) - 1, bodyW + 2, Math.max(1, Math.abs(yC - yO)) + 2); }
+      });
+
+      // MAs
+      for (const [series, color] of [[ma5, MA_COLORS.ma5], [ma10, MA_COLORS.ma10], [ma20, MA_COLORS.ma20], [ma60, MA_COLORS.ma60]]) {
+        ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.beginPath();
+        let started = false;
+        for (let i = m.start; i < m.end; i++) {
+          if (series[i] == null) continue;
+          const x = xOf(i), y = yOf(series[i]);
+          if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+
+      // stop / target amber lines
+      ctx.lineWidth = 1.2;
+      const levelLine = (v, label) => {
+        if (v == null) return;
+        const y = yOf(v);
+        ctx.strokeStyle = AMBER; ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.moveTo(m.padL, y); ctx.lineTo(w - m.padR, y); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = AMBER; ctx.font = '10px sans-serif';
+        ctx.fillText(label + ' ' + fmtP(v), m.padL + 4, y - 3);
+      };
+      levelLine(stopPrice, '止損');
+      levelLine(targetPrice, '停利');
+
+      // period high/low markers
+      ctx.font = '10px sans-serif';
+      if (hiIdx >= 0) {
+        ctx.fillStyle = UP;
+        ctx.fillText('▲ ' + fmtP(bars[hiIdx].high), Math.min(xOf(hiIdx) + 4, w - m.padR - 52), yOf(bars[hiIdx].high) - 3);
+      }
+      if (loIdx >= 0) {
+        ctx.fillStyle = DOWN;
+        ctx.fillText('▼ ' + fmtP(bars[loIdx].low), Math.min(xOf(loIdx) + 4, w - m.padR - 52), yOf(bars[loIdx].low) + 11);
+      }
+
+      // selected crosshair
+      if (selected >= m.start && selected < m.end) {
+        const x = xOf(selected);
+        ctx.strokeStyle = 'rgba(230,237,243,0.35)';
+        ctx.beginPath(); ctx.moveTo(x, m.padT); ctx.lineTo(x, m.padT + m.mainH); ctx.stroke();
+      }
+
+      drawSubplot(m, xOf);
+      // date labels
+      ctx.fillStyle = TEXT; ctx.font = '10px sans-serif';
+      const step = Math.max(1, Math.floor((m.end - m.start) / 4));
+      for (let i = m.start; i < m.end; i += step) {
+        ctx.fillText(bars[i].date.slice(5).replace('-', '/'), xOf(i) - 14, m.h - 4);
+      }
+    }
+
+    function drawSubplot(m, xOf) {
+      const top = m.subTop, h = m.subH;
+      ctx.strokeStyle = GRID; ctx.strokeRect(m.padL, top, m.w - m.padL - m.padR, h);
+      ctx.font = '10px sans-serif';
+      const label = { volume: '成交量', macd: 'MACD', kd: 'KD', rsi: 'RSI', insti: '法人買賣超（張）', holder: '大戶持股比率 %' }[subplot] || '';
+      ctx.fillStyle = TEXT; ctx.fillText(label, m.padL + 4, top + 11);
+      const vis = bars.slice(m.start, m.end);
+      if (subplot === 'volume') {
+        const maxV = Math.max(...vis.map(b => b.volumeShares), 1);
+        vis.forEach((b, i) => {
+          const gi = m.start + i;
+          const bh = b.volumeShares / maxV * (h - 16);
+          ctx.fillStyle = b.close >= b.open ? UP : DOWN;
+          const bw = Math.max(1, Math.min(10, m.slot * 0.62));
+          ctx.fillRect(xOf(gi) - bw / 2, top + h - bh, bw, bh);
+        });
+      } else if (subplot === 'macd') {
+        const closes = bars.map(b => b.close);
+        const mc = global.Indicators.macd(closes);
+        let mx = 0;
+        for (let i = m.start; i < m.end; i++) {
+          for (const v of [mc.dif[i], mc.signal[i], mc.hist[i]]) if (v != null) mx = Math.max(mx, Math.abs(v));
+        }
+        mx = mx || 1;
+        const yOf = v => top + h / 2 - v / mx * (h / 2 - 6);
+        ctx.strokeStyle = GRID; ctx.beginPath(); ctx.moveTo(m.padL, yOf(0)); ctx.lineTo(m.w - m.padR, yOf(0)); ctx.stroke();
+        for (let i = m.start; i < m.end; i++) {
+          if (mc.hist[i] == null) continue;
+          ctx.fillStyle = mc.hist[i] >= 0 ? UP : DOWN;
+          const bw = Math.max(1, Math.min(8, m.slot * 0.5));
+          ctx.fillRect(xOf(i) - bw / 2, Math.min(yOf(0), yOf(mc.hist[i])), bw, Math.abs(yOf(mc.hist[i]) - yOf(0)));
+        }
+        const line = (series, color) => {
+          ctx.strokeStyle = color; ctx.beginPath(); let st = false;
+          for (let i = m.start; i < m.end; i++) { if (series[i] == null) continue; const x = xOf(i), y = yOf(series[i]); if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); }
+          ctx.stroke();
+        };
+        line(mc.dif, '#58a6ff'); line(mc.signal, '#f0b429');
+      } else if (subplot === 'kd' || subplot === 'rsi') {
+        const closes = bars.map(b => b.close);
+        let s1, s2 = null, c1 = '#58a6ff', c2 = '#f0b429';
+        if (subplot === 'kd') { const r = global.Indicators.kd(bars); s1 = r.ks; s2 = r.ds; }
+        else s1 = global.Indicators.rsi(closes, 14);
+        const yOf = v => top + h - 4 - v / 100 * (h - 18);
+        for (const g of [20, 50, 80]) {
+          ctx.strokeStyle = GRID; ctx.beginPath(); ctx.moveTo(m.padL, yOf(g)); ctx.lineTo(m.w - m.padR, yOf(g)); ctx.stroke();
+          ctx.fillStyle = TEXT; ctx.fillText(String(g), m.w - m.padR + 4, yOf(g) + 3);
+        }
+        const line = (series, color) => {
+          ctx.strokeStyle = color; ctx.beginPath(); let st = false;
+          for (let i = m.start; i < m.end; i++) { if (series[i] == null) continue; const x = xOf(i), y = yOf(series[i]); if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); }
+          ctx.stroke();
+        };
+        line(s1, c1); if (s2) line(s2, c2);
+      } else if (subplot === 'insti') {
+        let mx = 1;
+        for (const b of vis) { const d = instiByDate[b.date]; if (d) mx = Math.max(mx, Math.abs(d.foreign || 0), Math.abs(d.trust || 0), Math.abs(d.dealer || 0)); }
+        const y0 = top + h / 2;
+        const yOf = v => y0 - v / mx * (h / 2 - 8);
+        ctx.strokeStyle = GRID; ctx.beginPath(); ctx.moveTo(m.padL, y0); ctx.lineTo(m.w - m.padR, y0); ctx.stroke();
+        vis.forEach((b, i) => {
+          const d = instiByDate[b.date];
+          if (!d) return;
+          const gi = m.start + i;
+          const bw = Math.max(1, Math.min(8, m.slot * 0.5));
+          const total = (d.foreign || 0) + (d.trust || 0) + (d.dealer || 0);
+          ctx.fillStyle = total >= 0 ? UP : DOWN;
+          ctx.fillRect(xOf(gi) - bw / 2, Math.min(y0, yOf(total)), bw, Math.max(1, Math.abs(yOf(total) - y0)));
+        });
+        ctx.fillStyle = TEXT; ctx.fillText('三大法人合計', m.padL + 60, top + 11);
+      } else if (subplot === 'holder') {
+        const pts = [];
+        for (let i = m.start; i < m.end; i++) {
+          const v = holderByDate[bars[i].date];
+          if (v != null) pts.push([i, v]);
+        }
+        if (!pts.length) { ctx.fillStyle = TEXT; ctx.fillText('大戶持股比率僅有週資料點（見大戶排行）', m.padL + 60, top + 11); return; }
+        let mn = Math.min(...pts.map(p => p[1])), mx = Math.max(...pts.map(p => p[1]));
+        if (mx - mn < 0.5) { mx += 0.25; mn -= 0.25; }
+        const yOf = v => top + h - 6 - (v - mn) / (mx - mn) * (h - 20);
+        ctx.strokeStyle = '#58a6ff'; ctx.beginPath();
+        pts.forEach(([i, v], j) => { const x = xOf(i), y = yOf(v); if (j === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+        ctx.stroke();
+        ctx.fillStyle = '#58a6ff';
+        for (const [i, v] of pts) { ctx.beginPath(); ctx.arc(xOf(i), yOf(v), 2.5, 0, Math.PI * 2); ctx.fill(); }
+      }
+    }
+
+    // ---- pointer interaction: drag pan/select, pinch zoom, wheel, dblclick reset ----
+    let pointers = new Map();
+    let lastPinchDist = null, dragStart = null, lastTap = 0;
+    canvas.addEventListener('pointerdown', e => {
+      canvas.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
+      if (pointers.size === 1) dragStart = { x: e.offsetX, end: viewEnd, moved: false };
+      lastPinchDist = null;
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
+      if (pointers.size === 2) {
+        const pts = [...pointers.values()];
+        const dist = Math.abs(pts[0].x - pts[1].x);
+        if (lastPinchDist != null && dist > 0) {
+          const m = metrics();
+          const centerIdx = m ? m.start + Math.floor(((pts[0].x + pts[1].x) / 2 - m.padL) / m.slot) : null;
+          zoom(lastPinchDist / dist, centerIdx);
+        }
+        lastPinchDist = dist;
+        if (dragStart) dragStart.moved = true;
+      } else if (dragStart) {
+        const m = metrics();
+        if (!m) return;
+        const dxBars = Math.round((dragStart.x - e.offsetX) / m.slot);
+        if (Math.abs(e.offsetX - dragStart.x) > 6) dragStart.moved = true;
+        viewEnd = dragStart.end + dxBars;
+        clampView(); draw();
+      }
+    });
+    function endPointer(e) {
+      const wasTap = dragStart && !dragStart.moved && pointers.size === 1;
+      pointers.delete(e.pointerId);
+      if (wasTap) {
+        const now = Date.now();
+        if (now - lastTap < 350) { resetView(); lastTap = 0; }
+        else { selectAt(e.offsetX); lastTap = now; }
+      }
+      if (pointers.size === 0) dragStart = null;
+      lastPinchDist = null;
+    }
+    canvas.addEventListener('pointerup', endPointer);
+    canvas.addEventListener('pointercancel', endPointer);
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault();
+      const m = metrics();
+      const centerIdx = m ? m.start + Math.floor((e.offsetX - m.padL) / m.slot) : null;
+      zoom(e.deltaY > 0 ? 1.15 : 0.87, centerIdx);
+    }, { passive: false });
+    canvas.style.touchAction = 'none';
+
+    return { setData, setSubplot, setLevels, resetView, draw, zoom, panBars };
+  }
+
+  // ---- intraday minute chart (price + VWAP + prevClose) ----
+  function drawMinutes(canvas, points, prevClose) {
+    const ctx = canvas.getContext('2d');
+    const dpr = global.devicePixelRatio || 1;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    if (!points || !points.length) {
+      ctx.fillStyle = TEXT; ctx.font = '13px sans-serif';
+      ctx.fillText('分時資料載入中或今日尚無交易', 12, 24);
+      return;
+    }
+    const padL = 4, padR = 46, padT = 8, padB = 16;
+    const start = global.TaipeiTime.sessionStartEpoch(points[points.length - 1].epochSec);
+    const totalMin = 270;
+    let hi = -Infinity, lo = Infinity;
+    let pv = 0, vol = 0;
+    const vwapPts = [];
+    for (const p of points) {
+      hi = Math.max(hi, p.high); lo = Math.min(lo, p.low);
+      if (p.volume > 0) { pv += p.close * p.volume; vol += p.volume; }
+      vwapPts.push(vol > 0 ? pv / vol : null);
+    }
+    if (prevClose) { hi = Math.max(hi, prevClose); lo = Math.min(lo, prevClose); }
+    const pad = (hi - lo) * 0.08 || 1; hi += pad; lo -= pad;
+    const xOf = epoch => padL + Math.min(1, Math.max(0, (epoch - start) / (totalMin * 60))) * (w - padL - padR);
+    const yOf = v => padT + (hi - v) / (hi - lo) * (h - padT - padB);
+    ctx.font = '10px sans-serif';
+    for (let g = 0; g <= 3; g++) {
+      const v = lo + (hi - lo) * g / 3;
+      ctx.strokeStyle = GRID; ctx.beginPath(); ctx.moveTo(padL, yOf(v)); ctx.lineTo(w - padR, yOf(v)); ctx.stroke();
+      ctx.fillStyle = TEXT; ctx.fillText(fmtP(v), w - padR + 4, yOf(v) + 3);
+    }
+    if (prevClose) {
+      ctx.strokeStyle = 'rgba(240,180,41,0.6)'; ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(padL, yOf(prevClose)); ctx.lineTo(w - padR, yOf(prevClose)); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#f0b429'; ctx.fillText('昨收', padL + 4, yOf(prevClose) - 3);
+    }
+    const last = points[points.length - 1].close;
+    ctx.strokeStyle = prevClose && last < prevClose ? DOWN : UP; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    points.forEach((p, i) => { const x = xOf(p.epochSec), y = yOf(p.close); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+    ctx.stroke();
+    ctx.strokeStyle = '#58a6ff'; ctx.lineWidth = 1.1; ctx.beginPath();
+    let st = false;
+    points.forEach((p, i) => { const v = vwapPts[i]; if (v == null) return; const x = xOf(p.epochSec), y = yOf(v); if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); });
+    ctx.stroke();
+    ctx.fillStyle = TEXT;
+    ctx.fillText('09:00', padL, h - 4);
+    ctx.fillText('13:30', w - padR - 30, h - 4);
+  }
+
+  global.KChart = { create, drawMinutes };
+})(window);

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head><meta charset="utf-8"><title>CORS probe</title></head>
+<body>
+<h1>CORS probe</h1>
+<pre id="out">running…</pre>
+<script>
+const now = Math.floor(Date.now()/1000);
+const ymd = d => d.toISOString().slice(0,10).replace(/-/g,'');
+const m1 = new Date(Date.now() + 8*3600*1000); m1.setDate(1);
+const tests = [
+  ['MIS quotes', 'https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=tse_2330.tw%7Ctse_t00.tw&json=1&delay=0'],
+  ['Cnyes TW quotes', 'https://ws.api.cnyes.com/ws/api/v1/quote/quotes/TSE:2330:STOCK,OTC:3105:STOCK,TSE:TSE01:INDEX'],
+  ['Cnyes charting minutes', `https://ws.api.cnyes.com/ws/api/v1/charting/history?symbol=TSE:2330:STOCK&resolution=1&from=${now-86400}&to=${now}`],
+  ['Cnyes TXF quote', 'https://ws.api.cnyes.com/ws/api/v1/quote/quotes/TWF:TXF:FUTURES'],
+  ['Cnyes US quote', 'https://ws.api.cnyes.com/ws/api/v1/quote/quotes/USS:NVDA:STOCK'],
+  ['TWSE STOCK_DAY', `https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=${ymd(m1)}&stockNo=2330&response=json`],
+  ['TWSE MI_5MINS_HIST', `https://www.twse.com.tw/indicesReport/MI_5MINS_HIST?response=json&date=${ymd(m1)}`],
+  ['TWSE FMTQIK', `https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?response=json&date=${ymd(m1)}`],
+  ['TWSE MI_INDEX MS', 'https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?response=json&type=MS'],
+  ['TWSE T86', `https://www.twse.com.tw/rwd/zh/fund/T86?date=20261218&selectType=ALLBUT0999&response=json`],
+  ['TWSE TWT44U', 'https://www.twse.com.tw/rwd/zh/fund/TWT44U?response=json&date=20261218'],
+  ['TWSE BFI82U', 'https://www.twse.com.tw/rwd/zh/fund/BFI82U?dayDate=20261218&type=day&response=json'],
+  ['TWSE MI_MARGN', 'https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?response=json&selectType=ALL'],
+  ['TWSE TWT93U SBL', 'https://www.twse.com.tw/exchangeReport/TWT93U?response=json&date=20261218'],
+  ['TWSE OpenAPI STOCK_DAY_ALL', 'https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL'],
+  ['TWSE OpenAPI t187ap03_L', 'https://openapi.twse.com.tw/v1/opendata/t187ap03_L'],
+  ['TWSE OpenAPI BWIBBU_ALL', 'https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL'],
+  ['TPEx quotes', 'https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes'],
+  ['TPEx margin', 'https://www.tpex.org.tw/openapi/v1/tpex_mainboard_margin_balance'],
+  ['TPEx tradingStock', 'https://www.tpex.org.tw/www/zh-tw/afterTrading/tradingStock?code=3105&date=2026/12/01&id=&response=json'],
+  ['TPEx insti dailyTrade', 'https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade?type=Daily&sect=EW&date=2026/12/18&id=&response=json'],
+  ['TAIFEX futContractsDateDown', 'https://www.taifex.com.tw/cht/3/futContractsDateDown?queryStartDate=2026/12/10&queryEndDate=2026/12/18&commodityId=TXF'],
+  ['TAIFEX OpenAPI DailyMarketReportFut', 'https://openapi.taifex.com.tw/v1/DailyMarketReportFut'],
+  ['TDCC OpenAPI 1-5', 'https://openapi.tdcc.com.tw/v1/opendata/1-5'],
+  ['Nasdaq info', 'https://api.nasdaq.com/api/quote/NVDA/info?assetclass=stocks'],
+  ['Nasdaq chart', 'https://api.nasdaq.com/api/quote/NVDA/chart?assetclass=stocks'],
+  ['Yahoo chart', 'https://query1.finance.yahoo.com/v8/finance/chart/NVDA?range=5d&interval=1d'],
+  ['Cnyes news headline', 'https://news.cnyes.com/api/v3/news/category/headline?limit=30'],
+  ['CNA RSS', 'https://feeds.feedburner.com/rsscna/finance'],
+  ['Yahoo TW RSS', 'https://tw.stock.yahoo.com/rss'],
+  ['UDN RSS', 'https://udn.com/rssfeed/news/2/6644'],
+  ['ForexFactory calendar', 'https://nfs.faireconomy.media/ff_calendar_thisweek.json'],
+  ['FinMind', 'https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id=2330&start_date=2026-12-01'],
+];
+async function one([name, url]) {
+  const t0 = performance.now();
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 25000);
+  try {
+    const r = await fetch(url, { signal: ctl.signal });
+    const ms = Math.round(performance.now() - t0);
+    let body = '';
+    try { body = (await r.text()).slice(0, 120).replace(/\s+/g, ' '); } catch (e) { body = '(body read failed)'; }
+    return `OK   ${name} | HTTP ${r.status} | ${ms}ms | ${body}`;
+  } catch (e) {
+    return `FAIL ${name} | ${e.name}: ${e.message}`;
+  } finally { clearTimeout(timer); }
+}
+(async () => {
+  const lines = new Array(tests.length).fill('…');
+  const render = () => { document.getElementById('out').textContent = lines.join('\n'); };
+  for (let i = 0; i < tests.length; i += 4) {
+    const chunk = tests.slice(i, i + 4);
+    const res = await Promise.all(chunk.map(one));
+    res.forEach((r, j) => { lines[i + j] = r; });
+    render();
+  }
+  lines.push('DONE');
+  render();
+  window.__probeDone = lines.join('\n');
+})();
+</script>
+</body>
+</html>
