@@ -1,10 +1,12 @@
 // Service worker: caches ONLY the static shell so the app opens instantly.
 // Live market data always goes to the network — never served stale as fresh.
-const CACHE = 'twstock-web-v8';
+// v9: network-first for HTML/CSS/JS so a deploy reaches returning visitors
+// on the very next load (no stale-CSS layout bugs); cache is offline fallback.
+const CACHE = 'twstock-web-v9';
 const SHELL = [
-  './', './index.html', './css/app.css',
-  './js/indicators.js', './js/score.js', './js/verdict.js', './js/livejudge.js', './js/intradaysignals.js',
-  './js/weeklypicks.js', './js/paper.js', './js/data.js', './js/chart.js', './js/app.js',
+  './', './index.html', './css/app.css?v=9',
+  './js/indicators.js?v=9', './js/score.js?v=9', './js/verdict.js?v=9', './js/livejudge.js?v=9', './js/intradaysignals.js?v=9',
+  './js/weeklypicks.js?v=9', './js/paper.js?v=9', './js/data.js?v=9', './js/chart.js?v=9', './js/app.js?v=9',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
   './data/sector_map.json', './data/tdcc-snapshot.json', './manifest.webmanifest'
 ];
@@ -19,6 +21,20 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (url.origin !== self.location.origin) return; // live data: network only
+  const isShellCode = /\.(html|css|js)$/.test(url.pathname) || url.pathname.endsWith('/');
+  if (isShellCode) {
+    // network-first: fresh code wins; cache only when offline
+    e.respondWith(
+      fetch(e.request).then(resp => {
+        if (resp && resp.ok) {
+          const copy = resp.clone();
+          caches.open(CACHE).then(c => c.put(e.request, copy));
+        }
+        return resp;
+      }).catch(() => caches.match(e.request, { ignoreSearch: true }))
+    );
+    return;
+  }
   e.respondWith(
     caches.match(e.request, { ignoreSearch: true }).then(hit => {
       const net = fetch(e.request).then(resp => {

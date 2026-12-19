@@ -3081,7 +3081,18 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
   // ---------- boot / timers ----------
   async function boot() {
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('sw.js').catch(() => {});
+      // auto-update: when a new SW takes control, reload once so fresh
+      // HTML/CSS/JS apply immediately instead of lingering stale layout.
+      let swReloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (swReloaded) return; swReloaded = true;
+        try {
+          if (sessionStorage.getItem('sw-reloaded-v9')) return;
+          sessionStorage.setItem('sw-reloaded-v9', '1');
+        } catch (e) {}
+        location.reload();
+      });
+      navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
     $('about-version').textContent = '網頁版 v1.1.0（2026-12-20）・與 App v1.5.6.43 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號）。';
     loadPaper();

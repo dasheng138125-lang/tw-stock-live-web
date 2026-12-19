@@ -16,8 +16,11 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text);
   font-family: -apple-system, "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
-  font-size: 15px; line-height: 1.45; max-width: 100%; overflow-x: hidden; }
+  font-size: 15px; line-height: 1.45; max-width: 100%; overflow-x: hidden; overflow-x: clip;
+  -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .hidden { display: none !important; }
+img, canvas, video { max-width: 100%; }
+.note, .summary-line, .err, .loading, .alert-banner, .stale-warn { overflow-wrap: anywhere; }
 .muted { color: var(--muted); font-size: 12px; }
 .note { color: var(--muted); font-size: 12px; margin-top: 8px; }
 .up { color: var(--up); } .down { color: var(--down); } .flat { color: var(--flat); }
@@ -47,7 +50,7 @@ html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text);
 #main { padding: 10px 12px calc(86px + env(safe-area-inset-bottom)); max-width: 560px; margin: 0 auto; }
 .view { display: block; }
 .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px;
-  padding: 12px; margin-bottom: 12px; min-width: 0; }
+  padding: 12px; margin-bottom: 12px; min-width: 0; overflow: hidden; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .card-head h2 { font-size: 16px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .card-head .mini-btn { flex-shrink: 0; }
@@ -190,7 +193,7 @@ canvas.minutes { width: 100%; height: 180px; display: block; }
 .book h4 { margin: 0 0 4px; font-size: 13px; color: var(--muted); }
 .book-row { display: flex; justify-content: space-between; padding: 2px 0; border-bottom: 1px dashed var(--border); }
 
-.kv-table { width: 100%; max-width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.kv-table { width: 100%; max-width: 100%; border-collapse: collapse; font-size: 13.5px; table-layout: fixed; }
 .kv-table td, .kv-table th { padding: 5px 4px; border-bottom: 1px dashed var(--border); text-align: right; overflow-wrap: anywhere; }
 .kv-table td:first-child, .kv-table th:first-child { text-align: left; }
 .insti-name { color: #fff; font-weight: 700; }
@@ -352,7 +355,7 @@ canvas.minutes { width: 100%; height: 180px; display: block; }
 .mb-bar { width: min(28px, 72%); border-radius: 4px 4px 0 0; background: var(--flat); }
 .mb-bar.up { background: var(--up); }
 .mb-bar.down { background: var(--down); }
-.mb-label { color: var(--muted); font-size: 10.5px; white-space: nowrap; }
+.mb-label { color: var(--muted); font-size: 10.5px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 
 .cal-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .cal-controls .period-tools { margin: 0; }
