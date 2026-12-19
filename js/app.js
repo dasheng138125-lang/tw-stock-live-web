@@ -206,6 +206,120 @@
     return signals;
   }
 
+  // ---------- mini intraday K-bars in list rows （當日15分K柱狀圖） ----------
+  // Each ranking row / watch tile carries a small canvas in its middle
+  // slot. Cache-first: MinuteStore paints instantly; Cnyes minutes are
+  // fetched lazily only for rows near the viewport (max 6 concurrent,
+  // paced), so list rendering and scoring never wait on mini charts.
+  // Weekend/off-hours shows the last trading day, same as detail 即時.
+  const MiniBars = (() => {
+    const MAX_CONCURRENT = 6;
+    const queue = [], queued = new Set(), inflight = new Set();
+    const lastFetchAt = new Map(), failedAt = new Map();
+    let running = 0, observer = null;
+
+    function candlesFor(code) {
+      const stored = MinuteStore.latest(code);
+      if (!stored) return null;
+      const sess = sessionWindow(stored.points);
+      if (!sess.points.length || sess.start == null) return null;
+      const candles = window.KChart.aggregateMiniCandles(sess.points, sess.start);
+      if (!candles.length) return null;
+      return { candles, dateIso: sess.dateIso, lastEpoch: sess.points[sess.points.length - 1].epochSec };
+    }
+    function needsFetch(code) {
+      const c = candlesFor(code);
+      if (!c) return true;
+      if (c.dateIso < D.expectedLastBarDate()) return true;
+      if (inSession()) {
+        if (c.dateIso !== D.todayIso()) return true;
+        if (D.nowSec() - c.lastEpoch > 150) return true;
+      }
+      return false;
+    }
+    function paintCanvas(cv) {
+      const code = cv.getAttribute('data-mini-code');
+      const c = candlesFor(code);
+      if (!c) return false;
+      const q = quoteOf(code);
+      const ok = window.KChart.drawMiniBars(cv, c.candles, q && q.prevClose > 0 ? q.prevClose : null);
+      if (ok) { cv.classList.add('drawn'); cv.setAttribute('data-mini-date', c.dateIso || ''); }
+      return ok;
+    }
+    function paintCode(code) {
+      document.querySelectorAll('canvas.mini-kbars[data-mini-code="' + code + '"]').forEach(paintCanvas);
+    }
+    function pump() {
+      while (running < MAX_CONCURRENT && queue.length) {
+        const job = queue.shift(); queued.delete(job.code);
+        running++;
+        run(job).finally(() => { running--; setTimeout(pump, 40); });
+      }
+    }
+    async function run(job) {
+      inflight.add(job.code);
+      try {
+        const q = quoteOf(job.code);
+        const m = await D.fetchTwMinutes(job.code, job.ex, q ? q.prevClose : null);
+        if (m && m.points && m.points.length) {
+          MinuteStore.save(job.code, m.points);
+          lastFetchAt.set(job.code, Date.now());
+          paintCode(job.code);
+        } else failedAt.set(job.code, Date.now());
+      } catch (e) { failedAt.set(job.code, Date.now()); }
+      inflight.delete(job.code);
+    }
+    function enqueue(code, ex) {
+      code = String(code);
+      if (queued.has(code) || inflight.has(code)) return;
+      const now = Date.now();
+      if (now - (lastFetchAt.get(code) || 0) < 45000) return;
+      if (now - (failedAt.get(code) || 0) < 120000) return;
+      if (!needsFetch(code)) return;
+      queued.add(code); queue.push({ code, ex: ex || 'tse' }); pump();
+    }
+    function handleVisible(cv) {
+      if (cv.getAttribute('data-mini-done')) return;
+      if (!cv.clientWidth) return; // hidden view (display:none): retry when shown
+      cv.setAttribute('data-mini-done', '1');
+      paintCanvas(cv); // cache-first instant paint
+      enqueue(cv.getAttribute('data-mini-code'), cv.getAttribute('data-mini-ex'));
+    }
+    // Visibility via IO where available, plus a rect scan on refresh/scroll
+    // (IO delivery can stall in backgrounded/headless rendering; the scan
+    // guarantees near-viewport rows always load).
+    function scanVisible() {
+      const vh = window.innerHeight || 800;
+      document.querySelectorAll('canvas.mini-kbars[data-mini-seen]:not([data-mini-done])').forEach(cv => {
+        const r = cv.getBoundingClientRect();
+        if (r.width > 0 && r.bottom > -240 && r.top < vh + 240) handleVisible(cv);
+      });
+    }
+    let scrollTimer = null;
+    window.addEventListener('scroll', () => {
+      if (scrollTimer) return;
+      scrollTimer = setTimeout(() => { scrollTimer = null; scanVisible(); }, 150);
+    }, { passive: true });
+    function observe(root) {
+      const cvs = (root || document).querySelectorAll('canvas.mini-kbars:not([data-mini-seen])');
+      if (cvs.length && 'IntersectionObserver' in window) {
+        if (!observer) observer = new IntersectionObserver(entries => {
+          for (const en of entries) if (en.isIntersecting) { observer.unobserve(en.target); handleVisible(en.target); }
+        }, { rootMargin: '240px 0px' });
+        cvs.forEach(cv => { cv.setAttribute('data-mini-seen', '1'); observer.observe(cv); });
+      } else cvs.forEach(cv => cv.setAttribute('data-mini-seen', '1'));
+      scanVisible();
+    }
+    function refresh(root) {
+      requestAnimationFrame(() => observe(root));
+      setTimeout(() => observe(root), 350);
+    }
+    return { observe, refresh, paintCode, candlesFor };
+  })();
+  function miniCanvasHtml(code, ex) {
+    return '<canvas class="mini-kbars" data-mini-code="' + esc(code) + '" data-mini-ex="' + esc(ex || 'tse') + '" aria-hidden="true"></canvas>';
+  }
+
   // ---------- persistent score cache (code + data date) ----------
   // Lets revisits paint ranking scores instantly; background recompute
   // (stale-while-revalidate) refreshes them with the identical score logic.
@@ -703,6 +817,7 @@
     return '<div class="stock-row" data-code="' + esc(code) + '" data-ex="' + esc(ex) + '">' +
       (rank != null ? '<div class="s-rank">' + rank + '</div>' : '') +
       '<div class="s-main"><div class="s-name">' + esc(name) + '</div><div class="s-code">' + esc(code) + (ex === 'otc' ? '・上櫃' : '') + '</div>' + trial + prevLabel + '</div>' +
+      '<div class="s-mini">' + miniCanvasHtml(code, ex) + '</div>' +
       '<div class="s-price"><div class="p ' + chgClass(chg) + '">' + Fmt.price(price) + '</div><div class="c ' + chgClass(chg) + '">' + Fmt.pct(pct) + '</div></div>' +
       '<div class="s-score">' + scoreHtml + '</div>' +
       (opts.deletable ? '<button class="s-del" data-del="' + esc(code) + '" aria-label="移除">✕</button>' : '') +
@@ -738,9 +853,10 @@
     if (!S.ranking.length) { el.innerHTML = '<div class="loading">排行載入中…</div>'; return; }
     el.innerHTML = S.ranking.map((r, i) => stockRowHtml(r.code, r.name, r.ex, i + 1)).join('');
     bindStockRows(el, S.ranking);
+    MiniBars.refresh(el);
     updateRankingProgress();
     $('ranking-note').textContent = (S.rankingNote ? S.rankingNote + '・' : '') +
-      '依即時累計成交值排序（' + sessionLabel() + '）。評分 0–100 為老王式線型/量能/籌碼/動能，虛擬參考。';
+      '依即時累計成交值排序（' + sessionLabel() + '）。列中間為當日 15 分 K（週末為最後交易日），黃虛線為昨收。評分 0–100 為老王式線型/量能/籌碼/動能，虛擬參考。';
   }
   function renderAlerts() {
     const card = $('home-alerts');
@@ -835,6 +951,7 @@
       '<div class="wt-code">' + esc(code) + (m.ex === 'otc' ? '・上櫃' : '') + '</div>' +
       '<div class="wt-price ' + chgClass(chg) + '">' + Fmt.price(price) + '</div>' +
       '<div class="wt-chg ' + chgClass(chg) + '">' + (chg == null ? '' : (chg >= 0 ? '▲' : '▼') + ' ' + Fmt.price(Math.abs(chg)) + '（' + Fmt.pct(pct) + '）') + '</div>' +
+      '<div class="wt-mini">' + miniCanvasHtml(code, m.ex) + '</div>' +
       '<div class="wt-meta">' + scoreBadgeHtml(code) + scoreDeltaHtml(code) + (metaBits.length ? '<span class="muted">' + esc(metaBits.join('・')) + '</span>' : '') + '</div></div>';
   }
   function renderWatch() {
@@ -871,7 +988,8 @@
         renderWatch();
       });
     });
-    $('watch-note').textContent = '評分與總覽共用同一套計算（同股同分）；★轉強＝站回轉強/強勢啟動。資料來源：' + (S.quoteSource || '載入中') + '・' + sessionLabel() + '。';
+    MiniBars.refresh(el);
+    $('watch-note').textContent = '評分與總覽共用同一套計算（同股同分）；★轉強＝站回轉強/強勢啟動；小圖為當日 15 分 K（週末為最後交易日）。資料來源：' + (S.quoteSource || '載入中') + '・' + sessionLabel() + '。';
     $('btn-watch-edit').textContent = watchEditing ? '完成' : '編輯';
   }
   function searchHits(q, limit) {
@@ -2261,6 +2379,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     $('tabbar').classList.toggle('hidden', name === 'detail');
     activeView = name;
     window.scrollTo(0, name === 'detail' ? 0 : (viewScroll[name] || 0));
+    MiniBars.refresh(document); // paint mini K-bars of the newly shown view
   }
   function ratingClass(level) { return level >= 1 ? 'rating-good' : level <= -1 ? 'rating-bad' : 'rating-mid'; }
   function combineLineHtml(v) {
@@ -2540,6 +2659,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       }
     }
     body.innerHTML = html;
+    MiniBars.refresh(body);
     // chart wiring
     const canvas = $('k-canvas');
     const instiByDate = {};
@@ -3097,14 +3217,14 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       navigator.serviceWorker.addEventListener('controllerchange', () => {
         if (swReloaded) return; swReloaded = true;
         try {
-          if (sessionStorage.getItem('sw-reloaded-v9')) return;
-          sessionStorage.setItem('sw-reloaded-v9', '1');
+          if (sessionStorage.getItem('sw-reloaded-v11')) return;
+          sessionStorage.setItem('sw-reloaded-v11', '1');
         } catch (e) {}
         location.reload();
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.1（2026-12-20）・與 App v1.5.6.44 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號）。';
+    $('about-version').textContent = '網頁版 v1.1.2（2026-12-20）・與 App v1.5.6.44 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日15分K小圖）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];

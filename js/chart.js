@@ -542,5 +542,65 @@
     }
   }
 
-  global.KChart = { create, drawMinutes };
+  // Aggregate 1-min points into 15-min candles anchored at session start.
+  // Returns [{slot, o,h,l,c}] with slot 0..17 (270-min TW session).
+  function aggregateMiniCandles(points, sessionStart, bucketMin, slots) {
+    bucketMin = bucketMin || 15; slots = slots || 18;
+    const bySlot = new Map();
+    const pts = (points || []).filter(p => p && p.close > 0 && isFinite(p.epochSec))
+      .slice().sort((a, b) => a.epochSec - b.epochSec);
+    for (const p of pts) {
+      let slot = Math.floor((p.epochSec - sessionStart) / (bucketMin * 60));
+      if (slot < 0) continue;
+      if (slot >= slots) slot = slots - 1; // 13:30 close tick folds into last bar
+      const o = p.open ?? p.close, h = p.high ?? p.close, l = p.low ?? p.close, c = p.close;
+      const cur = bySlot.get(slot);
+      if (!cur) bySlot.set(slot, { slot, o, h, l, c });
+      else { cur.h = Math.max(cur.h, h); cur.l = Math.min(cur.l, l); cur.c = c; }
+    }
+    return [...bySlot.values()].sort((a, b) => a.slot - b.slot);
+  }
+
+  // Mini intraday K-bars for list rows (Wantgoo-style 當日K線柱狀圖）:
+  // red up / green down 15-min candles with wicks + faint prev-close
+  // dashed baseline. No axes or labels; slot positions are time-true so
+  // an in-progress session shows bars only up to "now".
+  function drawMiniBars(canvas, candles, prevClose, slots) {
+    slots = slots || 18;
+    const ctx = canvas.getContext('2d');
+    const dpr = global.devicePixelRatio || 1;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return false;
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    candles = (candles || []).filter(c => c && c.c > 0 && isFinite(c.h) && isFinite(c.l));
+    if (!candles.length) return false;
+    let hi = -Infinity, lo = Infinity;
+    for (const c of candles) { hi = Math.max(hi, c.h); lo = Math.min(lo, c.l); }
+    if (prevClose > 0) { hi = Math.max(hi, prevClose); lo = Math.min(lo, prevClose); }
+    if (!isFinite(hi) || !isFinite(lo) || hi <= lo) {
+      const c0 = candles[candles.length - 1].c; hi = c0 * 1.005 + 0.01; lo = c0 * 0.995 - 0.01;
+    }
+    const pad = (hi - lo) * 0.07; hi += pad; lo -= pad;
+    const yOf = v => 1 + (hi - v) / (hi - lo) * (h - 2);
+    if (prevClose > 0) {
+      ctx.strokeStyle = 'rgba(240,180,41,0.45)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(0, yOf(prevClose)); ctx.lineTo(w, yOf(prevClose)); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    const slotW = w / slots;
+    const bodyW = Math.max(1.5, slotW * 0.62);
+    for (const c of candles) {
+      const x = c.slot * slotW + slotW / 2;
+      const col = c.c >= c.o ? UP : DOWN;
+      ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, yOf(c.h)); ctx.lineTo(x, yOf(c.l)); ctx.stroke();
+      const yO = yOf(c.o), yC = yOf(c.c);
+      ctx.fillRect(x - bodyW / 2, Math.min(yO, yC), bodyW, Math.max(1, Math.abs(yC - yO)));
+    }
+    return true;
+  }
+
+  global.KChart = { create, drawMinutes, aggregateMiniCandles, drawMiniBars };
 })(window);

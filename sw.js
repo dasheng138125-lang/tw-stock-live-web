@@ -2,14 +2,15 @@
 // Live market data always goes to the network — never served stale as fresh.
 // v9: network-first for HTML/CSS/JS so a deploy reaches returning visitors
 // on the very next load (no stale-CSS layout bugs); cache is offline fallback.
+// v11: mini intraday 15-min K-bars in ranking rows / watch tiles.
 // v10: OTC bars snapshot (data/otc-bars/) — index network-first, per-stock
 // files cache-first keyed by the exact ?g=<generatedAt> URL so a regenerated
 // snapshot never mixes a new date axis with stale per-stock arrays.
-const CACHE = 'twstock-web-v10';
+const CACHE = 'twstock-web-v11';
 const SHELL = [
-  './', './index.html', './css/app.css?v=10',
-  './js/indicators.js?v=10', './js/score.js?v=10', './js/verdict.js?v=10', './js/livejudge.js?v=10', './js/intradaysignals.js?v=10',
-  './js/weeklypicks.js?v=10', './js/paper.js?v=10', './js/data.js?v=10', './js/chart.js?v=10', './js/app.js?v=10',
+  './', './index.html', './css/app.css?v=11',
+  './js/indicators.js?v=11', './js/score.js?v=11', './js/verdict.js?v=11', './js/livejudge.js?v=11', './js/intradaysignals.js?v=11',
+  './js/weeklypicks.js?v=11', './js/paper.js?v=11', './js/data.js?v=11', './js/chart.js?v=11', './js/app.js?v=11',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
   './data/sector_map.json', './data/tdcc-snapshot.json', './manifest.webmanifest'
 ];
