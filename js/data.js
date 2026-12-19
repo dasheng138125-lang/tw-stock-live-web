@@ -293,43 +293,66 @@
     return entries;
   }
 
-  /** Turnover pool candidates: listed Top80 by MI_INDEX 成交金額 + OTC Top40 by Cnyes scan. Cached daily. */
+  /** Turnover pool: previous trading day's combined listed+OTC Top100 by
+   * turnover (APK TURNOVER_POOL_SIZE=100). Listed values come from MI_INDEX
+   * (last completed day); OTC values from FinMind bulk daily prices, falling
+   * back to a Cnyes turnover scan. Cached per basis date. */
   async function fetchTurnoverPool(onProgress) {
-    const cached = LS.get('pool', null);
-    if (cached && cached.date === todayIso() && cached.pool && cached.pool.length >= 80) return cached.pool;
-    const pool = [];
-    const seen = new Set();
     const entries = await fetchNameIndex();
+    const basisDate = (entries.find(e => e.date) || {}).date || expectedLastBarDate();
+    const cached = LS.get('pool', null);
+    if (cached && cached.date === basisDate && cached.pool && cached.pool.length >= 90) return cached.pool;
+    const candidates = [];
     const listed = entries.filter(e => e.ex === 'tse' && e.tradeValue > 0)
-      .sort((a, b) => b.tradeValue - a.tradeValue).slice(0, 80);
-    for (const e of listed) {
-      if (seen.has(e.code)) continue;
-      seen.add(e.code);
-      pool.push({ code: e.code, name: e.name, ex: 'tse', prevValue: e.tradeValue });
-    }
-    // OTC: scan sector universe quotes (Cnyes) and rank by turnover.
+      .sort((a, b) => b.tradeValue - a.tradeValue).slice(0, 130);
+    for (const e of listed) candidates.push({ code: e.code, name: e.name, ex: 'tse', prevValue: e.tradeValue });
+    // OTC previous-day turnover: FinMind bulk first, Cnyes scan fallback.
+    let otcRanked = [];
     try {
+      const rows = await finmindBulkPrices(basisDate);
       const universe = await sectorUniverse();
-      const otcCodes = Object.values(universe).filter(u => u.ex === 'otc').map(u => ({ code: u.code, ex: 'otc' }));
-      const quotes = {};
-      for (let i = 0; i < otcCodes.length; i += 60) {
-        const chunk = otcCodes.slice(i, i + 60);
-        try { Object.assign(quotes, await fetchCnyesQuotes(chunk)); } catch (e) { /* skip chunk */ }
-        if (onProgress) onProgress(Math.min(i + 60, otcCodes.length), otcCodes.length);
-        if (i + 60 < otcCodes.length) await sleep(200);
-      }
-      const ranked = Object.values(quotes)
-        .map(q => ({ code: q.code, name: q.name, ex: 'otc', prevValue: turnoverKey(q) }))
+      otcRanked = rows
+        .filter(r => universe[r.code] && universe[r.code].ex === 'otc')
+        .map(r => ({ code: r.code, name: universe[r.code].name, ex: 'otc', prevValue: r.money }))
         .filter(x => x.prevValue > 0)
-        .sort((a, b) => b.prevValue - a.prevValue).slice(0, 40);
-      for (const e of ranked) {
-        if (seen.has(e.code)) continue;
-        seen.add(e.code);
-        pool.push(e);
-      }
-    } catch (e) { /* listed-only pool */ }
-    if (pool.length >= 50) LS.set('pool', { date: todayIso(), pool });
+        .sort((a, b) => b.prevValue - a.prevValue).slice(0, 60);
+    } catch (e) { /* fall through to Cnyes scan */ }
+    if (otcRanked.length < 10) {
+      try {
+        const universe = await sectorUniverse();
+        const otcCodes = Object.values(universe).filter(u => u.ex === 'otc').map(u => ({ code: u.code, ex: 'otc' }));
+        const quotes = {};
+        for (let i = 0; i < otcCodes.length; i += 60) {
+          const chunk = otcCodes.slice(i, i + 60);
+          try { Object.assign(quotes, await fetchCnyesQuotes(chunk)); } catch (e) { /* skip chunk */ }
+          if (onProgress) onProgress(Math.min(i + 60, otcCodes.length), otcCodes.length);
+          if (i + 60 < otcCodes.length) await sleep(200);
+        }
+        otcRanked = Object.values(quotes)
+          .map(q => ({ code: q.code, name: q.name, ex: 'otc', prevValue: turnoverKey(q) }))
+          .filter(x => x.prevValue > 0)
+          .sort((a, b) => b.prevValue - a.prevValue).slice(0, 60);
+      } catch (e) { /* listed-only pool */ }
+    }
+    for (const e of otcRanked) candidates.push(e);
+    const seen = new Set();
+    const pool = candidates
+      .sort((a, b) => b.prevValue - a.prevValue)
+      .filter(x => { if (seen.has(x.code)) return false; seen.add(x.code); return true; })
+      .slice(0, 100);
+    if (pool.length >= 50) LS.set('pool', { date: basisDate, pool });
     return pool;
+  }
+
+  /** FinMind bulk daily prices for one date (all stocks). Throws when unavailable. */
+  async function finmindBulkPrices(dateIso) {
+    if (finmindUsable === false) throw new Error('FinMind unavailable');
+    const url = 'https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&start_date=' + dateIso + '&end_date=' + dateIso;
+    const json = await fetchJson(url, { timeoutMs: 25000 });
+    if (!json || json.status !== 200 || !Array.isArray(json.data) || !json.data.length) throw new Error('FinMind bulk empty');
+    finmindUsable = true;
+    return json.data.map(r => ({ code: String(r.stock_id || ''), money: longNum(r.Trading_money), close: num(r.close) }))
+      .filter(r => r.code);
   }
 
   // ---------- FinMind (fallback for OTC bars/chips, US bars, news, futures) ----------
@@ -609,6 +632,17 @@
   function fetchTwMinutes(code, ex, prevClose) {
     return fetchMinutes((ex === 'otc' ? 'OTC:' : 'TSE:') + code.toUpperCase() + ':STOCK', prevClose);
   }
+  /** OTC （櫃買） index daily bars via FinMind (TPEx is CORS-blocked). Cached. */
+  async function fetchOtcIndexBars() {
+    const cached = await IDB.get('bars_o00');
+    if (cached && cached.bars && cached.bars.length > 60 &&
+      cached.bars[cached.bars.length - 1].date >= expectedLastBarDate()) return cached.bars;
+    const start = addMonthsIso(monthStartIso(todayIso()), -13);
+    const rows = await finmind('TaiwanStockPrice', 'OTC', start);
+    const bars = parseFinmindBars(rows);
+    if (bars.length) IDB.set('bars_o00', { bars, savedDate: todayIso() });
+    return bars;
+  }
   function fetchTaiexMinutes(prevClose) { return fetchMinutes('TSE:TSE01:INDEX', prevClose); }
   function fetchOtcMinutes(prevClose) { return fetchMinutes('OTC:OTC01:INDEX', prevClose); }
   function fetchTxfMinutes(prevSettlement) { return fetchMinutes('TWF:TXF:FUTURES', prevSettlement); }
@@ -796,6 +830,36 @@
     }
     return { date: rocToIso(root.date) || String(root.date || ''), rows };
   }
+  /** BFI82U series for streaks/bars: probe back up to 25 calendar days. */
+  async function fetchBfiSeries(maxDays) {
+    const out = [];
+    let d = todayIso();
+    for (let i = 0; i < 25 && out.length < (maxDays || 15); i++) {
+      if (dowMon1(d) <= 5) {
+        try {
+          const day = parseBfi82u(await fetchJson('https://www.twse.com.tw/rwd/zh/fund/BFI82U?dayDate=' + ymdOf(d) + '&type=day&response=json', { timeoutMs: 8000 }));
+          if (day) out.push(day);
+        } catch (e) { /* skip */ }
+      }
+      d = addDaysIso(d, -1);
+    }
+    return out.sort((a, b) => a.date < b.date ? -1 : 1);
+  }
+  /** Market margin series (last ~6 trading days) for the 5-day bars. */
+  async function fetchMarginSeries() {
+    const out = [];
+    let d = todayIso();
+    for (let i = 0; i < 14 && out.length < 6; i++) {
+      if (dowMon1(d) <= 5) {
+        try {
+          const ms = parseMarginMarket(await fetchJson('https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?response=json&selectType=MS&date=' + ymdOf(d), { timeoutMs: 8000 }));
+          if (ms && ms.date === d) out.push(ms);
+        } catch (e) { /* skip */ }
+      }
+      d = addDaysIso(d, -1);
+    }
+    return out.sort((a, b) => a.date < b.date ? -1 : 1);
+  }
   async function fetchLatestTrust() {
     let d = todayIso();
     for (let i = 0; i < 8; i++) {
@@ -916,11 +980,19 @@
     const rows = {};
     const fields = root.fields || [];
     const iCode = fields.findIndex(f => String(f).includes('證券代號') || String(f) === '代號');
-    const iBal = fields.findIndex(f => String(f).includes('借券賣出餘額') || String(f).includes('餘額'));
+    const iBal = fields.findIndex(f => String(f).includes('當日餘額') || String(f).includes('借券賣出餘額'));
+    const iPrev = fields.findIndex(f => String(f).includes('前日餘額'));
+    const iSold = fields.findIndex(f => String(f).includes('賣出') && !String(f).includes('餘額'));
+    const iRet = fields.findIndex(f => String(f).includes('還券'));
+    const lotsOf = (r, i) => i >= 0 ? Math.trunc(longNum(r[i]) / 1000) : null;
     for (const r of (root.data || [])) {
       const code = String(r[iCode >= 0 ? iCode : 0] || '').trim();
       if (!code) continue;
-      rows[code] = { code, sblLots: Math.trunc(longNum(r[iBal >= 0 ? iBal : 8]) / 1000) };
+      const bal = lotsOf(r, iBal >= 0 ? iBal : 8);
+      const prevBal = lotsOf(r, iPrev);
+      rows[code] = { code, sblLots: bal, prevLots: prevBal,
+        changeLots: bal != null && prevBal != null ? bal - prevBal : null,
+        soldLots: lotsOf(r, iSold), returnedLots: lotsOf(r, iRet) };
     }
     return { date, rows };
   }
@@ -1133,6 +1205,25 @@
       else { prev = snapPrev; }
     }
     if (!latest || !prev) return null;
+    // Rolling weekly snapshots (APK keeps 4+ weeks): persist each fetched week
+    // so the comparison week stays the immediately-previous week over time,
+    // and detail 大戶 subplots can draw a multi-week line.
+    const snaps = LS.get('holder_snaps', {});
+    const saveSnap = (week) => {
+      if (!week || !week.date) return;
+      const m = {};
+      for (const [code, v] of Object.entries(week.map)) m[code] = [v.pct, v.shares];
+      snaps[week.date] = m;
+    };
+    saveSnap(latest); saveSnap(prev);
+    const snapWeeks = Object.keys(snaps).sort();
+    const nearerPrev = snapWeeks.filter(w => w < latest.date && w > prev.date).pop();
+    if (nearerPrev) {
+      prev = { date: nearerPrev, map: toMap(snaps[nearerPrev]) };
+      source += '・前週取自本機滾動快照';
+    }
+    while (snapWeeks.length > 12) delete snaps[snapWeeks.shift()];
+    LS.set('holder_snaps', snaps);
     const changes = {};
     const pctNow = {};
     let excludedCapitalChange = 0;
@@ -1185,13 +1276,15 @@
     const change = num(r['11']);
     if (prevClose == null || change == null) return null;
     return { symbol: symbol.toUpperCase(), price: prevClose + change, change,
-      changePct: num(r['56']), prevClose, volume: null,
+      changePct: num(r['56']), prevClose, volume: longNum(r['200013']) || longNum(r['800001']) || null,
+      open: num(r['12']) != null ? num(r['21']) + num(r['12']) : null,
       epochSec: num(r['200007']) ? Math.trunc(num(r['200007'])) : null, source: '鉅亨美股' };
   }
   async function fetchUsQuote(item) {
-    // item: {symbol, kind, yahooSymbol}
-    if (item.kind === 'STOCK') {
-      try { return await fetchUsQuoteCnyes(item.symbol); } catch (e) { return null; }
+    // item: {symbol, kind, yahooSymbol, fetchSymbol?} — index/futures entries
+    // carry an ETF fetchSymbol (SOXX/QQQ/GLD/USO) readable via Cnyes.
+    if (item.kind === 'STOCK' || item.fetchSymbol) {
+      try { return await fetchUsQuoteCnyes(item.fetchSymbol || item.symbol); } catch (e) { return null; }
     }
     // INDEX / FUTURES: Cnyes USS symbols are different instruments (e.g. CL=Colgate);
     // only FinMind may carry them — otherwise honestly unavailable.
@@ -1267,9 +1360,41 @@
     return Date.UTC(y, mo - 1, d, h + (isDst ? 4 : 5), mi) / 1000;
   }
   function embeddedEvents() {
+    const ev = (y, mo, d, h, mi, nameZh, ffTitle, stars) => ({ epochSec: etEpoch(y, mo, d, h, mi), nameZh, country: '美', stars: stars || 3, forecast: '', previous: '', actual: '', ffTitle });
     const events = [
-      { epochSec: etEpoch(2027, 1, 13, 8, 30), nameZh: '美國 CPI（12月）', country: '美', stars: 3, forecast: '', previous: '', actual: '', ffTitle: 'CPI m/m' },
-      { epochSec: etEpoch(2027, 1, 27, 14, 0), nameZh: 'FOMC 利率決議', country: '美', stars: 3, forecast: '', previous: '', actual: '', ffTitle: 'Federal Funds Rate' }
+      // CPI (BLS schedule, 08:30 ET) + PPI next day + FOMC 2027 (14:00 ET)
+      ev(2027, 1, 13, 8, 30, '美國 CPI（12月）', 'CPI m/m'),
+      ev(2027, 1, 14, 8, 30, '美國 PPI（12月）', 'PPI m/m', 2),
+      ev(2027, 1, 27, 14, 0, 'FOMC 利率決議', 'Federal Funds Rate'),
+      ev(2027, 2, 11, 8, 30, '美國 CPI（1月）', 'CPI m/m'),
+      ev(2027, 2, 12, 8, 30, '美國 PPI（1月）', 'PPI m/m', 2),
+      ev(2027, 3, 11, 8, 30, '美國 CPI（2月）', 'CPI m/m'),
+      ev(2027, 3, 12, 8, 30, '美國 PPI（2月）', 'PPI m/m', 2),
+      ev(2027, 3, 17, 14, 0, 'FOMC 利率決議', 'Federal Funds Rate'),
+      ev(2027, 4, 10, 8, 30, '美國 CPI（3月）', 'CPI m/m'),
+      ev(2027, 4, 13, 8, 30, '美國 PPI（3月）', 'PPI m/m', 2),
+      ev(2027, 4, 28, 14, 0, 'FOMC 利率決議', 'Federal Funds Rate'),
+      ev(2027, 5, 12, 8, 30, '美國 CPI（4月）', 'CPI m/m'),
+      ev(2027, 5, 13, 8, 30, '美國 PPI（4月）', 'PPI m/m', 2),
+      ev(2027, 6, 10, 8, 30, '美國 CPI（5月）', 'CPI m/m'),
+      ev(2027, 6, 11, 8, 30, '美國 PPI（5月）', 'PPI m/m', 2),
+      ev(2027, 6, 16, 14, 0, 'FOMC 利率決議', 'Federal Funds Rate'),
+      ev(2027, 7, 14, 8, 30, '美國 CPI（6月）', 'CPI m/m'),
+      ev(2027, 7, 15, 8, 30, '美國 PPI（6月）', 'PPI m/m', 2),
+      ev(2027, 7, 28, 14, 0, 'FOMC 利率決議', 'Federal Funds Rate'),
+      ev(2027, 8, 12, 8, 30, '美國 CPI（7月）', 'CPI m/m'),
+      ev(2027, 8, 13, 8, 30, '美國 PPI（7月）', 'PPI m/m', 2),
+      ev(2027, 9, 11, 8, 30, '美國 CPI（8月）', 'CPI m/m'),
+      ev(2027, 9, 14, 8, 30, '美國 PPI（8月）', 'PPI m/m', 2),
+      ev(2027, 9, 15, 14, 0, 'FOMC 利率決議', 'Federal Funds Rate'),
+      ev(2027, 10, 13, 8, 30, '美國 CPI（9月）', 'CPI m/m'),
+      ev(2027, 10, 14, 8, 30, '美國 PPI（9月）', 'PPI m/m', 2),
+      ev(2027, 10, 27, 14, 0, 'FOMC 利率決議', 'Federal Funds Rate'),
+      ev(2027, 11, 10, 8, 30, '美國 CPI（10月）', 'CPI m/m'),
+      ev(2027, 11, 12, 8, 30, '美國 PPI（10月）', 'PPI m/m', 2),
+      ev(2027, 12, 8, 14, 0, 'FOMC 利率決議', 'Federal Funds Rate'),
+      ev(2027, 12, 10, 8, 30, '美國 CPI（11月）', 'CPI m/m'),
+      ev(2027, 12, 11, 8, 30, '美國 PPI（11月）', 'PPI m/m', 2)
     ];
     // NFP: first Friday of the month, 08:30 ET (BLS convention; labeled as estimate).
     const today = todayIso();
@@ -1286,10 +1411,54 @@
     }
     return events;
   }
-  async function fetchCalendar() {
+  // BLS public API (CORS *): CPI/core CPI MoM + payroll change + unemployment.
+  async function fetchBlsSeries(seriesId) {
+    const y = +todayIso().slice(0, 4);
+    const url = 'https://api.bls.gov/publicAPI/v2/timeseries/data/' + seriesId +
+      '?startyear=' + (y - 1) + '&endyear=' + y;
+    const json = await fetchJson(url, { timeoutMs: 10000 });
+    const s = json && json.Results && json.Results.series && json.Results.series[0];
+    const rows = (s && s.data ? s.data : []).filter(r => /^M\d\d$/.test(r.period))
+      .map(r => ({ ym: r.year + '-' + r.period.slice(1), value: num(r.value) }))
+      .filter(r => r.value != null)
+      .sort((a, b) => a.ym < b.ym ? -1 : 1);
+    return rows;
+  }
+  async function applyBlsActuals(events) {
+    const now = nowSec();
+    const need = events.filter(e => e.epochSec < now && !e.actual &&
+      ['CPI m/m', 'Core CPI m/m', 'Non-Farm Employment Change', 'Unemployment Rate'].includes(e.ffTitle));
+    if (!need.length) return events;
+    const series = {};
+    try { series.cpi = await fetchBlsSeries('CUSR0000SA0'); } catch (e) { series.cpi = []; }
+    try { series.pay = await fetchBlsSeries('PAYEMS'); } catch (e) { series.pay = []; }
+    try { series.unr = await fetchBlsSeries('LNS14000000'); } catch (e) { series.unr = []; }
+    const mom = rows => rows.length >= 2 ? (rows[rows.length - 1].value / rows[rows.length - 2].value - 1) * 100 : null;
+    const fmtPct = v => (v >= 0 ? '+' : '') + v.toFixed(1) + '%';
+    for (const e of need) {
+      // Expected data month = month before the release (CPI/NFP report prior month).
+      const rel = new Date(e.epochSec * 1000);
+      const expYm = (() => { const d = new Date(Date.UTC(rel.getUTCFullYear(), rel.getUTCMonth() - 1, 1)); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0'); })();
+      const pick = rows => rows.length && rows[rows.length - 1].ym >= expYm;
+      if (e.ffTitle === 'CPI m/m' && pick(series.cpi)) {
+        const v = mom(series.cpi);
+        if (v != null) { e.actual = fmtPct(v); e.actualSource = 'BLS'; e.actualAt = now; }
+      } else if (e.ffTitle === 'Non-Farm Employment Change' && pick(series.pay)) {
+        const rows = series.pay;
+        const chg = rows[rows.length - 1].value - rows[rows.length - 2].value;
+        e.actual = (chg >= 0 ? '+' : '') + Math.round(chg) + 'K'; e.actualSource = 'BLS'; e.actualAt = now;
+      } else if (e.ffTitle === 'Unemployment Rate' && pick(series.unr)) {
+        e.actual = series.unr[series.unr.length - 1].value.toFixed(1) + '%'; e.actualSource = 'BLS'; e.actualAt = now;
+      }
+    }
+    return events;
+  }
+  async function fetchCalendar(force) {
     const cached = LS.get('calendar_cache_v1', null);
-    if (cached && cached.savedDate === todayIso() && cached.events) {
-      return { events: cached.events, ffOk: cached.ffOk };
+    if (!force && cached && cached.savedDate === todayIso() && cached.events) {
+      // Past releases without actuals must not wait for tomorrow's cache:
+      const staleActual = cached.events.some(e => e.epochSec < nowSec() - 120 && !e.actual && e.ffTitle);
+      if (!staleActual) return { events: cached.events, ffOk: cached.ffOk, checkedAt: cached.checkedAt || null };
     }
     let ff = [];
     try { ff = ff.concat(parseForexFactory(await fetchJson('https://nfs.faireconomy.media/ff_calendar_thisweek.json', { timeoutMs: 8000 }))); } catch (e) {}
@@ -1310,8 +1479,10 @@
     ff.forEach((f, i) => { if (!usedFf.has(i)) result.push(f); });
     const cutoff = nowSec() - 86400 * 2;
     const events = result.filter(e => e.epochSec >= cutoff).sort((a, b) => a.epochSec - b.epochSec);
-    LS.set('calendar_cache_v1', { savedDate: todayIso(), events, ffOk: ff.length > 0 });
-    return { events, ffOk: ff.length > 0 };
+    await applyBlsActuals(events);
+    const checkedAt = nowSec();
+    LS.set('calendar_cache_v1', { savedDate: todayIso(), events, ffOk: ff.length > 0, checkedAt });
+    return { events, ffOk: ff.length > 0, checkedAt };
   }
 
   // ---------- valuation ----------
@@ -1363,6 +1534,78 @@
     return null;
   }
 
+  // ---------- detail header chips data （可當沖/主力/獲利成長） ----------
+  async function fetchDayTradeEligible(code, ex) {
+    // Returns {eligible, suspended} or null when unknown (never guessed).
+    if (ex === 'otc') {
+      try {
+        const start = addDaysIso(todayIso(), -14);
+        const rows = await finmind('TaiwanStockDayTrading', code, start);
+        if (rows && rows.length) return { eligible: true, suspended: false, source: 'FinMind' };
+        return null;
+      } catch (e) { return null; }
+    }
+    const cached = LS.get('daytrade_set', null);
+    const expected = expectedLastBarDate();
+    let set = null;
+    if (cached && cached.date >= expected && cached.map) set = cached.map;
+    if (!set) {
+      let d = todayIso();
+      for (let i = 0; i < 8 && !set; i++) {
+        try {
+          const json = await fetchJson('https://www.twse.com.tw/exchangeReport/TWTB4U?response=json&date=' + ymdOf(d), { timeoutMs: 15000 });
+          const root = typeof json === 'string' ? JSON.parse(json) : json;
+          for (const t of (root.tables || [])) {
+            const fields = t.fields || [];
+            const iCode = fields.findIndex(f => String(f).includes('代號'));
+            if (iCode < 0) continue;
+            const iSusp = fields.findIndex(f => String(f).includes('暫停') || String(f).includes('Suspension'));
+            const map = {};
+            for (const r of (t.data || [])) {
+              const c = String(r[iCode] || '').trim();
+              if (c) map[c] = iSusp >= 0 ? String(r[iSusp] || '').trim().toUpperCase() === 'Y' : false;
+            }
+            if (Object.keys(map).length > 100) { set = map; LS.set('daytrade_set', { date: d, map }); }
+          }
+        } catch (e) { /* probe earlier day */ }
+        d = addDaysIso(d, -1);
+      }
+    }
+    if (!set) return null;
+    if (!(code in set)) return { eligible: false, suspended: false, source: '證交所 TWTB4U' };
+    return { eligible: true, suspended: !!set[code], source: '證交所 TWTB4U' };
+  }
+  async function fetchMainForce(code, ex) {
+    // Cnyes daily10mainForce （主力券商前十大， broker-level). ACAO:* verified.
+    const prefix = ex === 'otc' ? 'OTC' : 'TSE';
+    const json = await fetchJson('https://marketinfo.api.cnyes.com/mi/api/v1/chipsObserve/daily10mainForce/' + prefix + ':' + code + ':STOCK', { timeoutMs: 12000 });
+    const data = json && json.data;
+    if (!data) return null;
+    const side = key => (data[key] || []).map(o => ({
+      broker: String(o.name || o.brokerName || ''), buyLots: longNum(o.buyVolume), sellLots: longNum(o.sellVolume),
+      netLots: longNum(o.netBuySellVol ?? (longNum(o.buyVolume) - longNum(o.sellVolume)))
+    })).filter(x => x.broker);
+    const buys = side('netBuyTop'), sells = side('netSellTop');
+    if (!buys.length && !sells.length) return null;
+    return { date: rocToIso(data.date || ''), buys, sells, source: '鉅亨主力券商' };
+  }
+  async function fetchEpsYoy(code) {
+    // FinMind EPS: cumulative YTD vs same quarters last year (APK basis).
+    const year = +todayIso().slice(0, 4);
+    const rows = await finmind('TaiwanStockFinancialStatements', code, (year - 2) + '-01-01');
+    const eps = (rows || []).filter(r => String(r.type || '').toUpperCase() === 'EPS' || String(r.origin_name || '').includes('每股盈餘'))
+      .map(r => ({ date: rocToIso(r.date), value: num(r.value) })).filter(r => r.date && r.value != null)
+      .sort((a, b) => a.date < b.date ? -1 : 1);
+    if (eps.length < 5) return null;
+    const latest = eps[eps.length - 1];
+    const ly = +latest.date.slice(0, 4), lm = latest.date.slice(5, 7);
+    const cumCurrent = eps.filter(r => r.date.slice(0, 4) === String(ly) && r.date.slice(5, 7) <= lm).reduce((s, r) => s + r.value, 0);
+    const cumPrior = eps.filter(r => r.date.slice(0, 4) === String(ly - 1) && r.date.slice(5, 7) <= lm).reduce((s, r) => s + r.value, 0);
+    if (!cumPrior) return null;
+    const q = Math.ceil(+lm / 3);
+    return { period: ly + 'Q' + q, cumCurrent, cumPrior, yoyPct: (cumCurrent - cumPrior) / Math.abs(cumPrior) * 100 };
+  }
+
   // ---------- trading calendar helpers ----------
   function tradingDatesFromBars(bars, count, uptoIso) {
     return bars.filter(b => !uptoIso || b.date <= uptoIso).slice(-count).map(b => b.date);
@@ -1374,12 +1617,20 @@
     fetchQuotes, fetchCnyesQuotes, quoteChangePct, intradayAvgPrice, turnoverKey,
     fetchNameIndex, fetchTurnoverPool, loadSectors, sectorUniverse,
     fetchBars, fetchIndexBars, cachedIndexBars, mergeBars, expectedLastBarDate, expectedInstiDate,
-    fetchMinutes, fetchTwMinutes, fetchTaiexMinutes, fetchOtcMinutes, fetchTxfMinutes, fetchTxfQuote,
+    fetchMinutes, fetchTwMinutes, fetchTaiexMinutes, fetchOtcMinutes, fetchTxfMinutes, fetchTxfQuote, fetchOtcIndexBars,
     fetchInstiSeries, cachedInstiSeries, prefetchInstiForPool, fetchLatestInstiDay, fetchLatestTrust, fetchLatestBfi82u,
     fetchMarginSnapshot, fetchMarginStockFinmind, fetchLatestSbl, fetchBreadth,
     fetchFuturesLatest,
     fetchHolderChanges, computeBigHolderRankings, loadTdccSnapshot,
+    holderSeries(code) {
+      const snaps = LS.get('holder_snaps', {});
+      return Object.keys(snaps).sort()
+        .filter(w => snaps[w][code])
+        .map(w => ({ date: rocToIso(w), pct: snaps[w][code][0] }))
+        .filter(x => x.date);
+    },
     fetchUsQuote, fetchUsBars,
-    fetchCalendar, fetchValuation, tradingDatesFromBars
+    fetchCalendar, fetchValuation, tradingDatesFromBars,
+    fetchDayTradeEligible, fetchMainForce, fetchEpsYoy, fetchBfiSeries, fetchMarginSeries
   };
 })(window);

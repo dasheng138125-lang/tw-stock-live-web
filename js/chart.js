@@ -22,7 +22,7 @@
     let bars = [];
     let instiByDate = {};       // date -> {foreign, trust, dealer} lots
     let holderByDate = {};      // date -> pct (only known points)
-    let stopPrice = null, targetPrice = null;
+    let stopPrice = null, targetPrice = null, breakoutTargetPrice = null;
     let subplot = 'volume';
     let viewCount = 60;         // visible bars
     let viewEnd = 0;            // index (exclusive) of last visible bar
@@ -42,6 +42,7 @@
       holderByDate = extras.holderByDate || {};
       stopPrice = extras.stopPrice ?? null;
       targetPrice = extras.targetPrice ?? null;
+      breakoutTargetPrice = extras.breakoutTargetPrice ?? null;
       viewEnd = bars.length;
       viewCount = Math.min(60, bars.length || 60);
       selected = bars.length - 1;
@@ -120,8 +121,8 @@
         if (boll.upper[i] != null) hi = Math.max(hi, boll.upper[i]);
         if (boll.lower[i] != null) lo = Math.min(lo, boll.lower[i]);
       }
-      if (stopPrice != null) { hi = Math.max(hi, stopPrice); lo = Math.min(lo, stopPrice); }
-      if (targetPrice != null) { hi = Math.max(hi, targetPrice); lo = Math.min(lo, targetPrice); }
+      // APK AdviceLineLayout: advice lines never stretch the price range;
+      // they draw only when inside the visible range.
       const pad = (hi - lo) * 0.06 || 1;
       hi += pad; lo -= pad;
       const yOf = v => m.padT + (hi - v) / (hi - lo) * m.mainH;
@@ -174,19 +175,29 @@
         ctx.stroke();
       }
 
-      // stop / target amber lines
+      // stop / target amber lines (in-range only, labels de-overlapped)
       ctx.lineWidth = 1.2;
-      const levelLine = (v, label) => {
-        if (v == null) return;
-        const y = yOf(v);
+      const levels = [];
+      if (stopPrice != null && stopPrice >= lo && stopPrice <= hi) levels.push({ v: stopPrice, label: '止損' });
+      if (targetPrice != null && targetPrice >= lo && targetPrice <= hi) levels.push({ v: targetPrice, label: '停利' });
+      if (targetPrice != null && breakoutTargetPrice != null && breakoutTargetPrice >= lo && breakoutTargetPrice <= hi) levels.push({ v: breakoutTargetPrice, label: '停利2' });
+      const labelYs = [];
+      for (const lv of levels) {
+        const y = yOf(lv.v);
         ctx.strokeStyle = AMBER; ctx.setLineDash([5, 4]);
         ctx.beginPath(); ctx.moveTo(m.padL, y); ctx.lineTo(w - m.padR, y); ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = AMBER; ctx.font = '10px sans-serif';
-        ctx.fillText(label + ' ' + fmtP(v), m.padL + 4, y - 3);
-      };
-      levelLine(stopPrice, '止損');
-      levelLine(targetPrice, '停利');
+        let ly = y - 3;
+        for (const used of labelYs) if (Math.abs(ly - used) < 11) ly = used + 11;
+        labelYs.push(ly);
+        const text = lv.label + ' ' + fmtP(lv.v);
+        ctx.font = '10px sans-serif';
+        const tw = ctx.measureText(text).width;
+        ctx.fillStyle = 'rgba(13,17,23,0.78)';
+        ctx.fillRect(m.padL + 2, ly - 9, tw + 6, 12);
+        ctx.fillStyle = AMBER;
+        ctx.fillText(text, m.padL + 5, ly);
+      }
 
       // period high/low markers
       ctx.font = '10px sans-serif';
@@ -222,6 +233,9 @@
       const label = { volume: '成交量', macd: 'MACD', kd: 'KD', rsi: 'RSI', insti: '法人買賣超（張）', holder: '大戶持股比率 %' }[subplot] || '';
       ctx.fillStyle = TEXT; ctx.fillText(label, m.padL + 4, top + 11);
       const vis = bars.slice(m.start, m.end);
+      const sel = (selected >= 0 && selected < bars.length) ? selected : bars.length - 1;
+      const selBar = bars[sel];
+      const fmtLots = v => v == null ? '--' : Math.round(v).toLocaleString('en-US');
       if (subplot === 'volume') {
         const maxV = Math.max(...vis.map(b => b.volumeShares), 1);
         vis.forEach((b, i) => {
@@ -231,6 +245,21 @@
           const bw = Math.max(1, Math.min(10, m.slot * 0.62));
           ctx.fillRect(xOf(gi) - bw / 2, top + h - bh, bw, bh);
         });
+        // 5-day average volume line (APK volume pane)
+        const vols = bars.map(b => b.volumeShares);
+        const vma5 = global.Indicators.sma(vols, 5);
+        ctx.strokeStyle = '#f2cc60'; ctx.lineWidth = 1.2; ctx.beginPath();
+        let st = false;
+        for (let i = m.start; i < m.end; i++) {
+          if (vma5[i] == null) continue;
+          const x = xOf(i), y = top + h - vma5[i] / maxV * (h - 16);
+          if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        const monthAvg = vols.slice(Math.max(0, sel - 19), sel + 1).reduce((s, v) => s + v, 0) / Math.min(20, sel + 1);
+        const volState = selBar.volumeShares >= monthAvg * 1.5 ? '爆量' : selBar.volumeShares >= monthAvg * 1.1 ? '量增' : selBar.volumeShares <= monthAvg * 0.6 ? '量縮' : '量平';
+        ctx.fillStyle = TEXT;
+        ctx.fillText('量 ' + fmtLots(selBar.volumeShares / 1000) + ' 張・5日均 ' + fmtLots((vma5[sel] || 0) / 1000) + '・月均量狀態 ' + volState, m.padL + 52, top + 11);
       } else if (subplot === 'macd') {
         const closes = bars.map(b => b.close);
         const mc = global.Indicators.macd(closes);
@@ -253,6 +282,8 @@
           ctx.stroke();
         };
         line(mc.dif, '#58a6ff'); line(mc.signal, '#f0b429');
+        ctx.fillStyle = TEXT;
+        ctx.fillText('DIF ' + (mc.dif[sel] != null ? mc.dif[sel].toFixed(2) : '--') + '・MACD ' + (mc.signal[sel] != null ? mc.signal[sel].toFixed(2) : '--') + '・OSC ' + (mc.hist[sel] != null ? mc.hist[sel].toFixed(2) : '--'), m.padL + 40, top + 11);
       } else if (subplot === 'kd' || subplot === 'rsi') {
         const closes = bars.map(b => b.close);
         let s1, s2 = null, c1 = '#58a6ff', c2 = '#f0b429';
@@ -269,6 +300,10 @@
           ctx.stroke();
         };
         line(s1, c1); if (s2) line(s2, c2);
+        ctx.fillStyle = TEXT;
+        ctx.fillText(subplot === 'kd'
+          ? 'K ' + (s1[sel] != null ? s1[sel].toFixed(1) : '--') + '・D ' + (s2 && s2[sel] != null ? s2[sel].toFixed(1) : '--')
+          : 'RSI ' + (s1[sel] != null ? s1[sel].toFixed(1) : '--'), m.padL + 34, top + 11);
       } else if (subplot === 'insti') {
         let mx = 1;
         for (const b of vis) { const d = instiByDate[b.date]; if (d) mx = Math.max(mx, Math.abs(d.foreign || 0), Math.abs(d.trust || 0), Math.abs(d.dealer || 0)); }

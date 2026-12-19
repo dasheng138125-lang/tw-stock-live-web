@@ -75,10 +75,12 @@
   };
   const US_DEFAULTS = [
     ['AAPL', '蘋果', 'STOCK'], ['UMC', '聯電', 'STOCK'], ['SKHY', 'SK海力士', 'STOCK'],
+    ['SOXX', '費城半導體（SOXX）', 'INDEX'], ['QQQ', '那斯達克100（QQQ）', 'INDEX'],
     ['COHR', 'Coherent', 'STOCK'], ['MRVL', '邁威爾科技', 'STOCK'], ['MSFT', '微軟', 'STOCK'],
     ['ARM', 'Arm Holdings', 'STOCK'], ['GLW', '康寧', 'STOCK'], ['PLTR', 'Palantir', 'STOCK'],
     ['NOK', '諾基亞', 'STOCK'], ['NBIS', 'NEBIUS', 'STOCK'], ['IREN', 'IREN Ltd', 'STOCK'],
     ['AAOI', 'Applied Optoelectronics', 'STOCK'], ['GOOGL', '谷歌-A', 'STOCK'],
+    ['GLD', '黃金（GLD）', 'FUTURES'], ['USO', '原油（USO）', 'FUTURES'],
     ['SNDK', '閃迪', 'STOCK'], ['SMR', 'NuScale Power', 'STOCK'], ['ORCL', '甲骨文', 'STOCK'],
     ['TSM', '台積電', 'STOCK'], ['INTC', '英特爾', 'STOCK'], ['ASML', '阿斯麥', 'STOCK'],
     ['SMCI', '超微電腦', 'STOCK'], ['GOOG', '谷歌-C', 'STOCK'], ['AVGO', '博通', 'STOCK'],
@@ -86,8 +88,9 @@
     ['NVDA', '英偉達', 'STOCK']
   ].map(a => ({ symbol: a[0], name: a[1], kind: a[2], yahooSymbol: a[3] || a[0] }));
   if (!S.usWatchlist) S.usWatchlist = US_DEFAULTS.slice();
-  // Index/futures quotes have no browser-accessible source: drop them.
-  S.usWatchlist = S.usWatchlist.filter(x => x.kind === 'STOCK');
+  // Index/futures entries use liquid US ETFs via Cnyes (SOX→SOXX, NQ→QQQ,
+  // MGC→GLD, CL→USO): fetchUsQuote treats them as STOCK symbols.
+  for (const x of S.usWatchlist) if (x.kind !== 'STOCK') x.fetchSymbol = x.symbol;
 
   function metaOf(code) {
     const m = S.nameIndex.get(code) || S.nameIndex.get(String(code).toUpperCase());
@@ -96,6 +99,66 @@
     return { code, name: sec ? sec.name || code : code, ex: sec ? sec.ex : 'tse' };
   }
   function quoteOf(code) { return S.quotes[String(code).toLowerCase()] || null; }
+
+  // ---------- minute store (APK MinuteStore parity: last 3 trading days) ----------
+  const MinuteStore = {
+    key(code) { return 'minutes_' + String(code).toLowerCase(); },
+    load(code) { return LS.get(this.key(code), null); }, // {days: {iso: [[epoch,price,cumVol],...]}}
+    save(code, points) {
+      if (!points || !points.length) return;
+      const byDay = {};
+      for (const p of points) {
+        const iso = TT.taipeiDateIso(p.epochSec);
+        (byDay[iso] = byDay[iso] || []).push([p.epochSec, p.price, p.cumVolumeShares || 0]);
+      }
+      const prev = this.load(code);
+      const days = prev && prev.days ? prev.days : {};
+      for (const [iso, arr] of Object.entries(byDay)) {
+        if (arr.length >= 5) days[iso] = arr; // keep the fuller copy
+      }
+      const keys = Object.keys(days).sort();
+      while (keys.length > 3) delete days[keys.shift()];
+      LS.set(this.key(code), { days });
+    },
+    latest(code) {
+      const st = this.load(code);
+      if (!st || !st.days) return null;
+      const keys = Object.keys(st.days).sort();
+      if (!keys.length) return null;
+      const iso = keys[keys.length - 1];
+      const points = st.days[iso].map(a => ({ epochSec: a[0], price: a[1], cumVolumeShares: a[2] }));
+      return points.length >= 5 ? { points, dateIso: iso } : null;
+    }
+  };
+  function showSignalsPref() { return LS.get('show_signals', true) !== false; }
+
+  // Render a minute chart with 買/賣 (or 轉強/轉弱） markers + signal list.
+  function renderMinutesWithSignals(canvas, points, prevClose, opts) {
+    opts = opts || {};
+    const show = showSignalsPref();
+    let signals = [];
+    if (show && points && points.length >= 10 && window.IntradaySignals) {
+      signals = window.IntradaySignals.compute(points, prevClose, !!opts.indexMode);
+    }
+    window.KChart.drawMinutes(canvas, points || [], prevClose, {
+      markers: signals, indexMode: !!opts.indexMode, showMarkers: show,
+      onMarkerTap: s => toast(window.IntradaySignals.describe(s, !!opts.indexMode))
+    });
+    if (opts.listEl) {
+      if (!show) {
+        opts.listEl.innerHTML = '<div class="note">盤中訊號標記已關閉（虛擬參考・非投資建議）</div>';
+      } else if (!signals.length) {
+        opts.listEl.innerHTML = '<div class="note">今日盤中訊號：尚無確認訊號（5 分 K 確認、不重繪・虛擬參考）</div>';
+      } else {
+        opts.listEl.innerHTML = '<div class="sig-head">' + (opts.indexMode ? '今日轉強/轉弱訊號' : '今日盤中訊號') + '（' + signals.length + '）</div>' +
+          signals.map(s => '<div class="sig-row"><span class="sig-chip ' + (s.side === 'BUY' ? 'up' : 'down') + '">' +
+            (opts.indexMode ? (s.side === 'BUY' ? '轉強' : '轉弱') : (s.side === 'BUY' ? '買點' : '賣點')) + '</span>' +
+            '<span class="sig-desc">' + esc(window.IntradaySignals.describe(s, !!opts.indexMode)) + '</span></div>').join('') +
+          '<div class="note">盤中訊號標記・虛擬參考・非投資建議</div>';
+      }
+    }
+    return signals;
+  }
 
   // ---------- persistent score cache (code + data date) ----------
   // Lets revisits paint ranking scores instantly; background recompute
@@ -110,7 +173,14 @@
     set(code, dataDate, price, score) {
       if (!dataDate || !score) return;
       const m = this.load();
-      m[String(code).toUpperCase()] = { dataDate, price, score, savedAt: Date.now() };
+      const key = String(code).toUpperCase();
+      const old = m[key];
+      if (old && old.dataDate && old.dataDate < dataDate && old.score) {
+        const prev = LS.get('score_prev', {});
+        prev[key] = { date: old.dataDate, score: old.score.total };
+        LS.set('score_prev', prev);
+      }
+      m[key] = { dataDate, price, score, savedAt: Date.now() };
       const keys = Object.keys(m);
       if (keys.length > 320) {
         keys.sort((a, b) => (m[a].savedAt || 0) - (m[b].savedAt || 0));
@@ -320,27 +390,60 @@
       '<div class="t-chg ' + chgClass(chg) + '">' + (chg >= 0 ? '▲' : '▼') + ' ' + Fmt.price(Math.abs(chg)) + '（' + Fmt.pct(pct) + '）</div>' +
       (sub ? '<div class="t-sub">' + esc(sub) + '</div>' : '') + '</div>';
   }
+  function txfSession() {
+    const mins = taipeiNowMinutes();
+    if (mins >= 8 * 60 + 45 && mins < 13 * 60 + 45) return '日盤';
+    if (mins >= 15 * 60 || mins < 5 * 60) return '電子盤（夜盤）';
+    return '休市';
+  }
   function renderTiles() {
     const t00 = quoteOf('t00'), o00 = quoteOf('o00');
-    let txfHtml;
-    if (S.txf && S.txf.price != null) {
-      const basis = (t00 && t00.price != null) ? S.txf.price - t00.price : null;
-      txfHtml = '<div class="tile" data-open="txf"><div class="t-name">台指期（近月）</div>' +
+    const nowT = TT.hms(D.nowSec());
+    const sess = txfSession();
+    const basis = (S.txf && S.txf.price != null && t00 && t00.price != null) ? S.txf.price - t00.price : null;
+    const txfTile = (name, sub) => S.txf && S.txf.price != null
+      ? '<div class="tile" data-open="txf"><div class="t-name">' + name + '</div>' +
         '<div class="t-price ' + chgClass(S.txf.change) + '">' + Fmt.price(S.txf.price) + '</div>' +
-        '<div class="t-chg ' + chgClass(S.txf.change) + '">' + Fmt.pct(S.txf.changePct) + '</div>' +
-        '<div class="t-sub">' + (basis != null ? '基差 ' + (basis >= 0 ? '+' : '') + basis.toFixed(1) : '鉅亨期貨') + '</div></div>';
-    } else {
-      txfHtml = '<div class="tile" data-open="txf"><div class="t-name">台指期（近月）</div><div class="t-price">--</div><div class="t-chg muted">載入中</div></div>';
-    }
-    $('index-tiles').innerHTML = tileHtml('t00', '加權指數', t00, t00 && t00.date ? '資料日 ' + Fmt.mmdd(D.rocToIso(t00.date)) : '') +
-      tileHtml('o00', '櫃買指數', o00, '') + txfHtml;
+        '<div class="t-chg ' + chgClass(S.txf.change) + '">' + (S.txf.change >= 0 ? '▲' : '▼') + ' ' + Fmt.price(Math.abs(S.txf.change || 0)) + '（' + Fmt.pct(S.txf.changePct) + '）</div>' +
+        '<div class="t-sub">' + esc(sub) + '</div></div>'
+      : '<div class="tile" data-open="txf"><div class="t-name">' + name + '</div><div class="t-price">--</div><div class="t-chg muted">載入中</div></div>';
+    const usTile = (sym, name) => {
+      const q = S.usQuotes[sym];
+      if (!q) return '<div class="tile" data-open-us="' + sym + '"><div class="t-name">' + name + '</div><div class="t-price">--</div><div class="t-chg muted">載入中</div></div>';
+      return '<div class="tile" data-open-us="' + sym + '"><div class="t-name">' + name + '</div>' +
+        '<div class="t-price ' + chgClass(q.change) + '">' + Fmt.price(q.price) + '</div>' +
+        '<div class="t-chg ' + chgClass(q.change) + '">' + (q.change >= 0 ? '▲' : '▼') + ' ' + Fmt.price(Math.abs(q.change)) + '（' + Fmt.pct(q.changePct) + '）</div>' +
+        '<div class="t-sub">美股ETF・' + esc(usSessionInfo().label.replace('美股', '')) + '</div></div>';
+    };
+    $('index-tiles').innerHTML =
+      tileHtml('t00', '台灣加權指數', t00, (t00 && t00.date ? '資料日 ' + Fmt.mmdd(D.rocToIso(t00.date)) + '・' : '') + sessionLabel() + ' ' + nowT) +
+      tileHtml('o00', '櫃買指數', o00, sessionLabel() + ' ' + nowT) +
+      txfTile('台指期近月', (basis != null ? (sess === '日盤' ? '基差（期貨−現貨）' : '基差（期貨−收盤）') + ' ' + (basis >= 0 ? '+' : '') + basis.toFixed(1) + '・' : '') + sess + ' ' + nowT) +
+      txfTile('電子盤台指期', sess === '電子盤（夜盤）' ? '夜盤交易中・' + nowT : '夜盤 15:00–05:00・目前' + sess) +
+      usTile('QQQ', '美國那斯達克100') +
+      usTile('EWJ', '日本股市') +
+      usTile('EWY', '韓國股市');
     document.querySelectorAll('#index-tiles .tile').forEach(el => {
       el.addEventListener('click', () => {
+        const us = el.getAttribute('data-open-us');
+        if (us) {
+          const t = INTL_TILES.find(x => x.symbol === us);
+          openUsDetail({ symbol: us, name: t ? t.name : us, kind: 'INDEX', fetchSymbol: us, yahooSymbol: us });
+          return;
+        }
         const c = el.getAttribute('data-open');
         if (c === 'txf') openTxfDetail();
         else openIndexDetail(c);
       });
     });
+    // US tile quotes (QQQ/EWJ/EWY) load lazily, then re-render once.
+    for (const sym of ['QQQ', 'EWJ', 'EWY']) {
+      if (!S.usQuotes[sym]) {
+        D.fetchUsQuote({ symbol: sym, kind: 'INDEX', fetchSymbol: sym }).then(q => {
+          if (q) { S.usQuotes[sym] = q; if (!$('view-home').classList.contains('hidden')) renderTiles(); }
+        }).catch(() => {});
+      }
+    }
   }
   function scoreCardHtml(title, score, dataDate) {
     if (!score) return '<div class="loading">評分計算中…</div>';
@@ -414,6 +517,18 @@
     const b = breadthPctFromQuotes();
     if (b != null) { S.breadthPct = b; computeMarketScore(); }
   }
+  function marketOneLiner() {
+    // APK compact one-liner: 月線位置・漲跌家數傾向.
+    const bars = S.indexBars;
+    if (!bars || bars.length < 20) return '';
+    const live = window.LiveJudge.withLiveBarPaced(bars, quoteOf('t00'));
+    const ma20 = live.slice(-20).reduce((s, b) => s + b.close, 0) / 20;
+    const last = live[live.length - 1].close;
+    const pos = last >= ma20 ? '站上月線' : '跌破月線';
+    const b = S.breadthPct;
+    const breadthTxt = b == null ? '' : b >= 55 ? '・多數股票上漲' : b <= 45 ? '・多數股票下跌' : '・漲跌互見';
+    return pos + breadthTxt;
+  }
   function renderMarketScore() {
     const el = $('market-score-card');
     if (!S.marketScore) { el.innerHTML = '<div class="loading">大盤評分計算中…</div>'; return; }
@@ -422,7 +537,110 @@
       ? '技術分 ' + ms.baseTotal + ' ×80% ＋ 市場廣度 ' + ms.breadthPct.toFixed(0) + '% ×20%（與 App 版相同）。'
       : '市場廣度計算中，先以技術分顯示。';
     el.innerHTML = scoreCardHtml('大盤多空評分（0–100）', ms.score, ms.dataDate) +
-      '<div class="note">老王式評分：' + blendNote + (S.marketScoreFromCache ? '快取資料・背景更新中。' : '') + '虛擬參考，非投資建議。</div>';
+      '<div class="market-oneliner">' + esc(marketOneLiner()) + '</div>' +
+      '<div class="note">老王式評分：' + blendNote + (S.marketScoreFromCache ? '快取資料・背景更新中。' : '') + '點卡片看大盤詳情。虛擬參考，非投資建議。</div>';
+    el.onclick = e => { if (!e.target.closest('details')) openIndexDetail('t00'); };
+  }
+  // ---------- home market chart （即時/日/週/月 + breadth) ----------
+  let homePeriod = 'day';
+  let homeChart = null;
+  function aggregateBars(bars, period) {
+    if (period === 'day') return bars;
+    const keyOf = d => {
+      if (period === 'month') return d.slice(0, 7);
+      const dt = new Date(d + 'T00:00:00Z');
+      const dow = (dt.getUTCDay() + 6) % 7; // Mon=0
+      dt.setUTCDate(dt.getUTCDate() - dow);
+      return dt.toISOString().slice(0, 10);
+    };
+    const out = [];
+    let cur = null, curKey = null;
+    for (const b of bars) {
+      const k = keyOf(b.date);
+      if (k !== curKey) {
+        if (cur) out.push(cur);
+        cur = { date: b.date, open: b.open, high: b.high, low: b.low, close: b.close, volumeShares: b.volumeShares || 0, isLive: !!b.isLive };
+        curKey = k;
+      } else {
+        cur.date = b.date;
+        cur.high = Math.max(cur.high, b.high);
+        cur.low = Math.min(cur.low, b.low);
+        cur.close = b.close;
+        cur.volumeShares += b.volumeShares || 0;
+        cur.isLive = !!b.isLive;
+      }
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+  async function renderHomeChart() {
+    const status = $('home-chart-status');
+    const minCanvas = $('home-minutes-canvas');
+    const kCanvas = $('home-k-canvas');
+    if (!minCanvas) return;
+    const q = quoteOf('t00');
+    if (homePeriod === 'min') {
+      kCanvas.classList.add('hidden');
+      minCanvas.classList.remove('hidden');
+      $('home-ohlc').textContent = '';
+      const render = (points, dateIso) => {
+        const sigs = renderMinutesWithSignals(minCanvas, points, q ? q.prevClose : null, { indexMode: true });
+        const lastSig = sigs.length ? sigs[sigs.length - 1] : null;
+        const trend = lastSig ? (lastSig.side === 'BUY' ? '轉強' : '轉弱') : (q && q.prevClose && q.price >= q.prevClose ? '偏多' : '偏弱');
+        status.textContent = (dateIso === D.todayIso() ? '今日盤中' : Fmt.mmdd(dateIso) + ' 盤中走勢') +
+          '・趨勢 ' + trend + '・轉強/轉弱訊號 ' + sigs.length + ' 個・更新於 ' + TT.hms(D.nowSec());
+      };
+      const stored = MinuteStore.latest('t00');
+      if (stored) render(stored.points, stored.dateIso);
+      try {
+        const m = await D.fetchTaiexMinutes(q ? q.prevClose : null);
+        if (m && m.points.length) {
+          MinuteStore.save('t00', m.points);
+          const latest = MinuteStore.latest('t00');
+          if (latest && homePeriod === 'min') render(latest.points, latest.dateIso);
+        } else if (!stored) status.textContent = '尚無分時資料';
+      } catch (e) { if (!stored) status.textContent = '分時資料暫時無法取得'; }
+    } else {
+      minCanvas.classList.add('hidden');
+      kCanvas.classList.remove('hidden');
+      const bars = S.indexBars.length ? S.indexBars : await D.fetchIndexBars().catch(() => []);
+      if (!bars.length) { status.textContent = '日K資料載入中…'; return; }
+      S.indexBars = bars;
+      const live = window.LiveJudge.withLiveBarPaced(bars, q);
+      const agg = aggregateBars(live, homePeriod);
+      if (!homeChart) {
+        homeChart = window.KChart.create(kCanvas, {
+          onSelect: bar => {
+            const idx = agg.findIndex(b => b.date === bar.date);
+            const prev = idx > 0 ? agg[idx - 1] : null;
+            const chgPct = prev ? (bar.close / prev.close - 1) * 100 : null;
+            $('home-ohlc').innerHTML = '<b>' + Fmt.dateSlash(bar.date) + '</b> 開 <b>' + Fmt.price(bar.open) + '</b> 高 <b>' + Fmt.price(bar.high) + '</b> 低 <b>' + Fmt.price(bar.low) + '</b> 收 <b class="' + chgClass(chgPct) + '">' + Fmt.price(bar.close) + '（' + Fmt.pct(chgPct) + '）</b>';
+          }
+        });
+      }
+      homeChart.setData(agg, {});
+      status.textContent = '加權指數' + (homePeriod === 'day' ? '日K' : homePeriod === 'week' ? '週K' : '月K') +
+        '・資料日 ' + Fmt.dateSlash(live[live.length - 1].date) + '・更新於 ' + TT.hms(D.nowSec());
+    }
+    renderHomeBreadth();
+  }
+  async function renderHomeBreadth() {
+    const box = $('home-breadth');
+    if (!box) return;
+    try {
+      const b = await D.fetchBreadth();
+      if (!b) { box.innerHTML = ''; return; }
+      const total = (b.up || 0) + (b.down || 0) + (b.flat || 0);
+      const upPct = total ? (b.up / total * 100) : 0;
+      const bars = S.indexBars;
+      let volNote = '';
+      if (b.turnoverYuan) volNote = '・成交金額 ' + Fmt.money(b.turnoverYuan);
+      box.innerHTML = '<div class="breadth-row"><span class="up">上漲 ' + Fmt.int(b.up) + '（漲停 ' + Fmt.int(b.limitUp) + '）</span>' +
+        '<span class="flat">平盤 ' + Fmt.int(b.flat) + '</span>' +
+        '<span class="down">下跌 ' + Fmt.int(b.down) + '（跌停 ' + Fmt.int(b.limitDown) + '）</span></div>' +
+        '<div class="breadth-bar"><div class="breadth-up" style="width:' + upPct.toFixed(1) + '%"></div></div>' +
+        '<div class="note">市場廣度' + volNote + '・資料日 ' + Fmt.dateSlash(b.date) + '・證交所</div>';
+    } catch (e) { box.innerHTML = ''; }
   }
   function stockRowHtml(code, name, ex, rank, opts) {
     opts = opts || {};
@@ -492,18 +710,28 @@
       '（虛擬提醒，非投資建議）';
     banner.classList.remove('hidden');
     card.classList.remove('hidden');
-    card.innerHTML = '<div class="card-head"><h2>今日卡位提醒</h2><button class="mini-btn" id="btn-notify">開啟通知</button></div>' +
-      list.map(a => '<div class="trade-row" data-alert-code="' + esc(a.code) + '" data-alert-ex="' + esc(a.ex) + '">' +
+    const alertListCtx = list.map(a => ({ code: a.code, name: a.name, ex: a.ex }));
+    const rowsHtml = list.map(a => {
+      const q = quoteOf(a.code);
+      const sincePct = q && q.price != null && a.priceSeen ? (q.price / a.priceSeen - 1) * 100 : null;
+      return '<div class="trade-row" data-alert-code="' + esc(a.code) + '" data-alert-ex="' + esc(a.ex) + '">' +
         '<div class="t-head"><b>' + esc(a.name) + '（' + esc(a.code) + '）</b><span class="muted">' + esc(a.timeHhMm) + '</span>' +
         '<span class="amber">' + esc(a.pattern) + '</span></div>' +
         '<div class="t-reason">提醒價 ' + Fmt.price(a.priceSeen) + '（' + Fmt.pct(a.changePct) + '）・評分 ' + a.score +
         '・止損 ' + Fmt.price(a.stopPrice) + '・目標 ' + Fmt.price(a.targetPrice) + (a.targetKind ? '（' + esc(a.targetKind) + '）' : '') +
         '・風險報酬比 ' + (a.riskRewardRatio != null ? window.RiskReward.format(a.riskRewardRatio) : '--') +
-        (a.heldByPenguin ? '・企鵝已持有' : '') + (a.upgraded ? '・升級強勢啟動' : '') + '</div></div>').join('') +
+        (sincePct != null ? '・提醒後 <span class="' + chgClass(sincePct) + '">' + Fmt.pct(sincePct) + '</span>' : '') +
+        (a.heldByPenguin ? '・企鵝已持有' : '') + (a.upgraded ? '・升級強勢啟動' : '') + '</div></div>';
+    }).join('');
+    card.innerHTML = '<div class="card-head"><h2>今日卡位提醒</h2><button class="mini-btn" id="btn-notify">開啟通知</button></div>' + rowsHtml +
       '<div class="note">網頁版提醒只在頁面開啟時掃描（每 5 分鐘）；iPhone 需「加入主畫面」並允許通知才可能收到推播，頁面關閉時不會掃描。虛擬提醒，非投資建議。</div>';
-    card.querySelectorAll('[data-alert-code]').forEach(el => {
-      el.addEventListener('click', () => openDetail(el.getAttribute('data-alert-code'), el.getAttribute('data-alert-ex'), S.ranking));
+    const bindAlertRows = root => root.querySelectorAll('[data-alert-code]').forEach(el => {
+      el.addEventListener('click', () => openDetail(el.getAttribute('data-alert-code'), el.getAttribute('data-alert-ex'), alertListCtx));
     });
+    bindAlertRows(card);
+    const pbox = $('alerts-box');
+    if (pbox) { pbox.innerHTML = rowsHtml; bindAlertRows(pbox); }
+    renderSignalAlerts();
     const nb = $('btn-notify');
     if (nb) nb.addEventListener('click', async () => {
       if (!('Notification' in window)) { toast('此瀏覽器不支援通知'); return; }
@@ -512,39 +740,155 @@
     });
   }
 
+  function renderSignalAlerts() {
+    const box = $('signal-alerts-box');
+    if (!box) return;
+    const st = signalAlertsState();
+    if (!st.list.length) { box.innerHTML = '<div class="loading">今日尚無盤中訊號（頁面開啟時每 5 分鐘掃描自選＋精選＋持股）。</div>'; return; }
+    const ctx = st.list.map(a => ({ code: a.code, name: a.name, ex: metaOf(a.code).ex }));
+    box.innerHTML = st.list.slice().reverse().map(a =>
+      '<div class="trade-row" data-sig-code="' + esc(a.code) + '"><div class="t-head">' +
+      '<span class="sig-chip ' + (a.side === 'BUY' ? 'up' : 'down') + '">' + (a.side === 'BUY' ? '盤中轉強' : '盤中轉弱') + '</span>' +
+      '<b>' + esc(a.name) + '（' + esc(a.code) + '）</b><span class="muted">' + esc(a.time) + '</span></div>' +
+      '<div class="t-reason">' + esc(a.desc) +
+      (a.stop != null ? '・止損 ' + Fmt.price(a.stop) : '') + (a.target != null ? '・停利 ' + Fmt.price(a.target) : '') +
+      (a.rr != null ? '・風險報酬比 約 ' + a.rr.toFixed(1) + ':1' : '') + '</div></div>').join('');
+    box.querySelectorAll('[data-sig-code]').forEach(el => {
+      el.addEventListener('click', () => openDetail(el.getAttribute('data-sig-code'), metaOf(el.getAttribute('data-sig-code')).ex, ctx));
+    });
+  }
+
   // ---------- rendering: watchlist ----------
   let watchEditing = false;
+  function scoreDeltaHtml(code) {
+    const c = S.computed.get(String(code).toUpperCase());
+    if (!c || !c.score) return '';
+    const prev = LS.get('score_prev', {})[String(code).toUpperCase()];
+    if (!prev || prev.date >= c.dataDate) return '';
+    const d = c.score.total - prev.score;
+    if (!d) return '<span class="score-delta flat">±0</span>';
+    return '<span class="score-delta ' + chgClass(d) + '">' + (d > 0 ? '▲+' : '▼') + d + '</span>';
+  }
+  function watchTileHtml(code) {
+    const m = metaOf(code);
+    const q = quoteOf(code);
+    const c = S.computed.get(String(code).toUpperCase());
+    const price = q && q.price != null ? q.price : null;
+    const pct = q ? D.quoteChangePct(q) : null;
+    const chg = q && q.prevClose ? q.price - q.prevClose : null;
+    const turning = c && c.verdict && (c.verdict.pattern === '站回轉強（卡位）' || c.verdict.pattern === '強勢啟動');
+    const metaBits = [];
+    if (q && q.volumeShares) metaBits.push('量 ' + Fmt.lots(Math.round(q.volumeShares / 1000)));
+    if (q && q.livePrice == null && price != null) metaBits.push('昨收 ' + Fmt.mmdd(D.rocToIso(q.date || '')));
+    else if (q && q.date) metaBits.push(Fmt.mmdd(D.rocToIso(q.date)));
+    return '<div class="watch-tile' + (turning ? ' turning' : '') + '" data-code="' + esc(code) + '" data-ex="' + esc(m.ex) + '">' +
+      '<div class="wt-top"><span class="wt-name">' + esc(m.name) + '</span>' + (turning ? '<span class="turn-badge">★轉強</span>' : '') +
+      (watchEditing ? '<span class="wt-tools"><button data-move="-1" data-code="' + esc(code) + '" aria-label="上移">↑</button><button data-move="1" data-code="' + esc(code) + '" aria-label="下移">↓</button><button data-del="' + esc(code) + '" aria-label="移除">✕</button></span>' : '') + '</div>' +
+      '<div class="wt-code">' + esc(code) + (m.ex === 'otc' ? '・上櫃' : '') + '</div>' +
+      '<div class="wt-price ' + chgClass(chg) + '">' + Fmt.price(price) + '</div>' +
+      '<div class="wt-chg ' + chgClass(chg) + '">' + (chg == null ? '' : (chg >= 0 ? '▲' : '▼') + ' ' + Fmt.price(Math.abs(chg)) + '（' + Fmt.pct(pct) + '）') + '</div>' +
+      '<div class="wt-meta">' + scoreBadgeHtml(code) + scoreDeltaHtml(code) + (metaBits.length ? '<span class="muted">' + esc(metaBits.join('・')) + '</span>' : '') + '</div></div>';
+  }
   function renderWatch() {
     const el = $('watch-list');
-    el.innerHTML = S.watchlist.map(code => {
-      const m = metaOf(code);
-      return stockRowHtml(code, m.name, m.ex, null, { deletable: watchEditing });
-    }).join('') || '<div class="loading">自選清單是空的，用下方查詢加入。</div>';
-    bindStockRows(el, S.watchlist.map(c => ({ code: c, name: metaOf(c).name, ex: metaOf(c).ex })));
-    $('watch-note').textContent = '評分與總覽共用同一套計算（同股同分）。資料來源：' + (S.quoteSource || '載入中') + '・' + sessionLabel() + '。';
+    el.innerHTML = S.watchlist.map(watchTileHtml).join('') || '<div class="loading">自選清單是空的，用下方查詢加入。</div>';
+    const ctx = S.watchlist.map(c => ({ code: c, name: metaOf(c).name, ex: metaOf(c).ex }));
+    el.querySelectorAll('.watch-tile').forEach(tile => {
+      tile.addEventListener('click', e => {
+        if (e.target.closest('[data-del],[data-move]')) return;
+        openDetail(tile.getAttribute('data-code'), tile.getAttribute('data-ex'), ctx);
+      });
+    });
+    el.querySelectorAll('[data-del]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        const code = btn.getAttribute('data-del');
+        if (!confirm('從自選移除 ' + metaOf(code).name + '（' + code + '）？')) return;
+        S.watchlist = S.watchlist.filter(c => c !== code);
+        LS.set('watchlist', S.watchlist);
+        renderWatch();
+        toast('已移除 ' + code);
+      });
+    });
+    el.querySelectorAll('[data-move]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        const code = btn.getAttribute('data-code');
+        const dir = +btn.getAttribute('data-move');
+        const i = S.watchlist.indexOf(code);
+        const j = i + dir;
+        if (i < 0 || j < 0 || j >= S.watchlist.length) return;
+        [S.watchlist[i], S.watchlist[j]] = [S.watchlist[j], S.watchlist[i]];
+        LS.set('watchlist', S.watchlist);
+        renderWatch();
+      });
+    });
+    $('watch-note').textContent = '評分與總覽共用同一套計算（同股同分）；★轉強＝站回轉強/強勢啟動。資料來源：' + (S.quoteSource || '載入中') + '・' + sessionLabel() + '。';
     $('btn-watch-edit').textContent = watchEditing ? '完成' : '編輯';
   }
-  function doSearch() {
-    const q = $('search-input').value.trim();
-    const box = $('search-results');
-    if (!q) { box.innerHTML = ''; return; }
+  function searchHits(q, limit) {
     const ql = q.toLowerCase();
     const hits = [];
     for (const m of S.nameIndex.values()) {
-      if (m.code.toLowerCase().includes(ql) || m.name.includes(q)) hits.push(m);
-      if (hits.length >= 30) break;
+      if (m.code.toLowerCase().startsWith(ql) || m.name.includes(q) || m.code.toLowerCase().includes(ql)) hits.push(m);
+      if (hits.length >= limit) break;
     }
-    if (!hits.length) { box.innerHTML = '<div class="loading">找不到「' + esc(q) + '」，換個代號或名稱試試。</div>'; return; }
-    box.innerHTML = hits.map(m => stockRowHtml(m.code, m.name, m.ex, null)).join('');
-    bindStockRows(box, hits.map(m => ({ code: m.code, name: m.name, ex: m.ex })));
-    // fetch quotes for hits not yet loaded
-    const missing = hits.filter(m => !quoteOf(m.code)).map(m => ({ code: m.code, ex: m.ex }));
-    if (missing.length) {
-      D.fetchQuotes(missing).then(({ quotes }) => {
-        Object.assign(S.quotes, quotes);
-        box.innerHTML = hits.map(m => stockRowHtml(m.code, m.name, m.ex, null)).join('');
-        bindStockRows(box, hits.map(m => ({ code: m.code, name: m.name, ex: m.ex })));
-      }).catch(() => {});
+    return hits;
+  }
+  function searchRowHtml(m) {
+    const inWatch = S.watchlist.includes(m.code);
+    return '<div class="stock-row" data-code="' + esc(m.code) + '" data-ex="' + esc(m.ex) + '">' +
+      '<div class="s-main"><div class="s-name">' + esc(m.name) + '</div><div class="s-code">' + esc(m.code) + (m.ex === 'otc' ? '・上櫃' : '') + '</div></div>' +
+      (inWatch ? '<button class="mini-btn" disabled>已在自選</button>' : '<button class="mini-btn" data-add="' + esc(m.code) + '">＋自選</button>') +
+      '</div>';
+  }
+  function renderSearchResults(hits, q) {
+    const box = $('search-results');
+    if (!hits.length) {
+      box.innerHTML = '<div class="loading">找不到「' + esc(q) + '」。若是新上市/上櫃代號，稍後清單更新後再試；權證已移除不支援。</div>';
+      return;
+    }
+    box.innerHTML = hits.map(searchRowHtml).join('');
+    const ctx = hits.map(m => ({ code: m.code, name: m.name, ex: m.ex }));
+    box.querySelectorAll('.stock-row').forEach(row => {
+      row.addEventListener('click', e => {
+        if (e.target.closest('[data-add]')) return;
+        openDetail(row.getAttribute('data-code'), row.getAttribute('data-ex'), ctx);
+      });
+    });
+    box.querySelectorAll('[data-add]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        const code = btn.getAttribute('data-add');
+        if (!S.watchlist.includes(code)) {
+          S.watchlist.push(code);
+          LS.set('watchlist', S.watchlist);
+          refreshQuotes().then(() => { renderWatch(); computeWatchScores(); });
+          toast('已加入自選：' + metaOf(code).name + '（' + code + '）');
+        }
+        renderSearchResults(searchHits($('search-input').value.trim(), 30), $('search-input').value.trim());
+      });
+    });
+  }
+  function doSearch() {
+    const q = $('search-input').value.trim();
+    if (!q) { $('search-results').innerHTML = ''; return; }
+    renderSearchResults(searchHits(q, 30), q);
+  }
+  let suggestTimer = null;
+  function onSearchInput() {
+    clearTimeout(suggestTimer);
+    suggestTimer = setTimeout(() => {
+      const q = $('search-input').value.trim();
+      if (!q) { $('search-results').innerHTML = ''; return; }
+      renderSearchResults(searchHits(q, 8), q);
+    }, 150);
+  }
+  async function computeWatchScores() {
+    for (const code of S.watchlist) {
+      if (S.computed.has(code.toUpperCase()) || S.computing.has(code.toUpperCase())) continue;
+      try { await ensureComputed(code, metaOf(code).ex); } catch (e) { /* badge shows 資料不足 */ }
+      renderWatch();
     }
   }
 
@@ -553,14 +897,20 @@
     return window.WeeklyPicksEngine.mondayOf(basisDay) && addDays(window.WeeklyPicksEngine.mondayOf(basisDay), 4);
   }
   function addDays(iso, n) { return D.addDaysIso(iso, n); }
-  async function computePicks() {
+  async function computePicks(force) {
     const W = window.WeeklyPicksEngine;
     const basisDay = W.latestBasisDay(D.todayIso(), taipeiNowMinutes());
     const fridayIso = addDays(W.mondayOf(basisDay), 4);
     const existing = S.picksArchive.find(r => W.archiveDateOf(r) === basisDay);
-    // Past basis days are immutable; today's entry is final once computed.
-    if (existing && (existing.computedFor === D.todayIso() || basisDay < D.todayIso())) return existing;
-    if (!S.holder) S.holder = await D.fetchHolderChanges();
+    if (!S.holder || force) S.holder = await D.fetchHolderChanges(force);
+    const holderLatestIso = S.holder ? D.rocToIso(S.holder.latestWeek) : '';
+    // Past basis days are immutable; today's entry is final once computed —
+    // unless Saturday brings a newer 大戶 week (APK holderStale merge).
+    if (!force && existing && (existing.computedFor === D.todayIso() || basisDay < D.todayIso())) {
+      const holderStale = holderLatestIso && existing.holderLatestWeekIso && holderLatestIso > existing.holderLatestWeekIso;
+      const saturdayMerge = D.dowMon1(D.todayIso()) >= 6 && holderStale;
+      if (!saturdayMerge) return existing;
+    }
     const inputs = [];
     const poolCodes = S.pool.map(p => p.code);
     let done = 0;
@@ -575,7 +925,6 @@
         c.bars, c.series, holder, fridayIso);
       if (input) inputs.push(input);
     }
-    const holderLatestIso = S.holder ? D.rocToIso(S.holder.latestWeek) : '';
     const holderPrevIso = S.holder ? D.rocToIso(S.holder.prevWeek) : '';
     const result = W.rank(inputs, fridayIso, basisDay, Date.now(), S.pool.length, holderLatestIso, holderPrevIso);
     result.computedFor = D.todayIso();
@@ -614,6 +963,7 @@
       '<button class="nav-btn" id="pick-prev" ' + (prev ? '' : 'disabled') + '>‹ 前一天</button>' +
       '<input type="date" id="pick-date" value="' + esc(S.picksDate) + '">' +
       '<button class="nav-btn" id="pick-next" ' + (next ? '' : 'disabled') + '>後一天 ›</button>' +
+      '<button class="mini-btn" id="pick-recompute">更新</button>' +
       '<button class="mini-btn" id="pick-share">分享</button></div>';
     html += '<div class="note">' + esc(W.weekLabel(r)) + '・基準日 ' + Fmt.dateSlash(r.basisDate) +
       '・掃描 ' + r.universeCount + ' 檔（科技股 ' + r.techCount + '）・通過門檻 ' + r.eligibleCount + ' 檔' +
@@ -650,16 +1000,25 @@
       else toast('該日期沒有精選存檔（僅交易日盤後計算）');
     });
     if (sh) sh.addEventListener('click', () => sharePicks(r));
+    const rc = $('pick-recompute');
+    if (rc) rc.addEventListener('click', async () => {
+      rc.disabled = true; rc.textContent = '計算中…';
+      try { await computePicks(true); renderPicks(); toast('精選已更新'); }
+      catch (e) { toast('更新失敗：' + e.message); }
+    });
   }
   async function sharePicks(r) {
     const W = window.WeeklyPicksEngine;
-    let text = '🐧 下週精選 5 檔・科技股（虛擬）\n' + W.weekLabel(r) + '・基準日 ' + Fmt.dateSlash(r.basisDate) + '\n';
+    const lines = [];
     for (const p of r.picks) {
-      text += '\n' + p.rank + '. ' + p.name + '（' + p.code + '）' + Fmt.price(p.basisClose) + '・綜合 ' + p.composite.toFixed(1) +
-        '\n' + p.stopLine + '\n' + p.targetLine + '\n' + p.rrLine + '\n';
+      lines.push({ text: p.rank + '. ' + p.name + '（' + p.code + '）' + Fmt.price(p.basisClose) + '・綜合 ' + p.composite.toFixed(1), cls: 'head' });
+      lines.push({ text: p.stopLine, cls: 'amber' });
+      lines.push({ text: p.targetLine, cls: 'amber' });
+      lines.push({ text: p.rrLine, cls: 'normal' });
     }
-    text += '\n' + W.DISCIPLINE_LINE + '\n' + W.DISCLAIMER + '\n（台股即時看盤・網頁版）';
-    await shareText('下週精選（虛擬）', text);
+    if (!lines.length) lines.push({ text: '本週符合條件 0 檔，從缺不硬湊。', cls: 'normal' });
+    shareCardImage('下週精選 5 檔・科技股（虛擬）', W.weekLabel(r) + '・基準日 ' + Fmt.dateSlash(r.basisDate), lines,
+      W.DISCIPLINE_LINE + '・虛擬精選非投資建議');
   }
   async function shareText(title, text) {
     if (navigator.share) {
@@ -667,6 +1026,49 @@
     }
     try { await navigator.clipboard.writeText(text); toast('已複製分享文字'); }
     catch (e) { toast('分享失敗，請手動複製'); }
+  }
+  // Canvas share-card image (APK ShareCard parity): 1080px wide, preview modal,
+  // then system share (file) or download. lines: [{text, cls}] cls: up/down/amber/head/normal.
+  function shareCardImage(title, subtitle, lines, footer) {
+    const W = 1080, pad = 48, lineH = 44;
+    const H = 190 + lines.length * lineH + 110;
+    const canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#0d1117'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#161b22'; ctx.fillRect(24, 24, W - 48, H - 48);
+    ctx.strokeStyle = '#30363d'; ctx.strokeRect(24, 24, W - 48, H - 48);
+    ctx.fillStyle = '#e6edf3'; ctx.font = 'bold 44px sans-serif';
+    ctx.fillText('🐧 ' + title, pad, 96);
+    ctx.fillStyle = '#8b949e'; ctx.font = '28px sans-serif';
+    ctx.fillText(subtitle || '', pad, 140);
+    let y = 205;
+    for (const l of lines) {
+      ctx.font = (l.cls === 'head' ? 'bold 32px' : '30px') + ' sans-serif';
+      ctx.fillStyle = l.cls === 'up' ? '#f85149' : l.cls === 'down' ? '#3fb950' : l.cls === 'amber' ? '#e8c766' : l.cls === 'head' ? '#e6edf3' : '#c9d1d9';
+      ctx.fillText(l.text, pad, y);
+      y += lineH;
+    }
+    ctx.fillStyle = '#8b949e'; ctx.font = '24px sans-serif';
+    ctx.fillText(footer || '虛擬參考・非投資建議', pad, H - 56);
+    canvas.toBlob(blob => {
+      if (!blob) { toast('產圖失敗'); return; }
+      const url = URL.createObjectURL(blob);
+      const modal = document.createElement('div');
+      modal.className = 'share-modal';
+      modal.innerHTML = '<div class="share-modal-box"><img src="' + url + '" alt="分享卡預覽">' +
+        '<div class="share-modal-actions"><button class="mini-btn primary" id="sm-share">分享</button>' +
+        '<a class="mini-btn" href="' + url + '" download="share-card.png">下載圖片</a>' +
+        '<button class="mini-btn" id="sm-close">關閉</button></div></div>';
+      document.body.appendChild(modal);
+      modal.querySelector('#sm-close').addEventListener('click', () => { modal.remove(); URL.revokeObjectURL(url); });
+      modal.querySelector('#sm-share').addEventListener('click', async () => {
+        const file = new File([blob], 'share-card.png', { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          try { await navigator.share({ files: [file], title }); } catch (e) { /* user cancelled */ }
+        } else toast('此瀏覽器不支援檔案分享，請用「下載圖片」');
+      });
+    }, 'image/png');
   }
 
 // ---------- penguin paper trading ----------
@@ -700,12 +1102,111 @@ if (!log[today]) log[today] = {};
 const nowMin = taipeiNowMinutes();
 let changed = false;
 for (const slot of window.PaperScan.SLOTS_MIN) {
-if (nowMin > window.PaperScan.slotDeadline(slot) &&!log[today][window.PaperScan.slotLabel(slot)]) {
-log[today][window.PaperScan.slotLabel(slot)] = 'missed';
+const label = window.PaperScan.slotLabel(slot);
+const st = log[today][label];
+const status = typeof st === 'string' ? st : (st && st.st);
+if (nowMin > window.PaperScan.slotDeadline(slot) && (!status || status === 'running')) {
+log[today][label] = { st: 'missed', reason: status === 'running' ? '掃描中斷（頁面關閉）' : '頁面未開啟' };
 changed = true;
 }
 }
 if (changed) saveScanLog(log);
+}
+function scanStatusOf(entry) { return typeof entry === 'string' ? entry : (entry && entry.st) || ''; }
+function nextScanText() {
+const today = D.todayIso();
+const dow = D.dowMon1(today);
+if (dow >= 6) return '下次掃描：週一 09:30';
+const nowMin = taipeiNowMinutes();
+const log = (scanLog()[today]) || {};
+for (const slot of window.PaperScan.SLOTS_MIN) {
+if (nowMin <= window.PaperScan.slotDeadline(slot) && !scanStatusOf(log[window.PaperScan.slotLabel(slot)])) {
+return '下次掃描：' + window.PaperScan.slotLabel(slot);
+}
+}
+return '今日掃描已結束（下次：次一交易日 09:30）';
+}
+// ---------- intraday signal notifications (web in-page equivalent) ----------
+function signalAlertsState() {
+const st = LS.get('signal_alerts', null);
+if (!st || st.date !== D.todayIso()) return { date: D.todayIso(), list: [] };
+return st;
+}
+function signalNotifyOn() { return LS.get('signal_notify', true) !== false; }
+async function scanIntradaySignals(candidatesByCode) {
+if (!signalNotifyOn() || !window.IntradaySignals) return [];
+const today = D.todayIso();
+const watchSet = new Set(S.watchlist.map(c => String(c).toUpperCase()));
+const heldSet = new Set((S.paper ? S.paper.holdings : []).map(h => String(h.code).toUpperCase()));
+const pickSet = new Set();
+try {
+const W = window.WeeklyPicksEngine;
+const dates = W.archiveDates(S.picksArchive);
+const latestPicks = dates.length ? S.picksArchive.find(x => W.archiveDateOf(x) === dates[0]) : null;
+if (latestPicks && latestPicks.picks) {
+for (const p of latestPicks.picks) pickSet.add(String(p.code).toUpperCase());
+}
+} catch (e) { /* picks optional */ }
+const scope = new Map();
+for (const code of [...watchSet, ...pickSet, ...heldSet]) scope.set(code, metaOf(code));
+const st = signalAlertsState();
+const seen = new Set(st.list.map(a => a.code + '|' + a.side + '|' + a.type));
+const fresh = [];
+const now = D.nowSec();
+for (const [code, meta] of scope) {
+const q = quoteOf(code);
+if (!q || q.prevClose == null) continue;
+let points = null;
+const stored = MinuteStore.latest(code);
+try {
+const m = await D.fetchTwMinutes(code, meta.ex, q.prevClose);
+if (m && m.points.length) { MinuteStore.save(code, m.points); points = MinuteStore.latest(code).points; }
+} catch (e) { /* use stored */ }
+if (!points && stored) points = stored.points;
+if (!points || points.length < 10) continue;
+const upto = points.filter(p => p.epochSec <= now);
+const signals = window.IntradaySignals.compute(upto, q.prevClose, false);
+for (const s of signals) {
+const key = code + '|' + s.side + '|' + s.type;
+if (seen.has(key)) continue;
+if (s.side === 'SELL' && !watchSet.has(code) && !heldSet.has(code)) continue;
+seen.add(key);
+const cand = candidatesByCode ? candidatesByCode[code] : null;
+const rec = { code, name: meta.name || code, side: s.side, type: s.type,
+time: TT.hms(s.epochSec).slice(0, 5), price: s.price,
+desc: window.IntradaySignals.describe(s, false),
+stop: cand && cand.ma10Price != null ? window.TickSize.floor(cand.ma10Price) : null,
+target: cand && cand.rrTargetPrice != null ? window.TickSize.floor(cand.rrTargetPrice) : null,
+rr: cand ? cand.riskRewardRatio : null, seen: false };
+st.list.push(rec);
+fresh.push(rec);
+}
+await new Promise(r => setTimeout(r, 100));
+}
+if (fresh.length) {
+LS.set('signal_alerts', st);
+for (const a of fresh) {
+const title = (a.side === 'BUY' ? '盤中轉強：' : '盤中轉弱：') + a.name + '（' + a.code + '）';
+toast(title + '・' + a.desc + '（虛擬參考）');
+if ('Notification' in window && Notification.permission === 'granted') {
+try { new Notification(title, { body: a.desc + (a.rr != null ? '・風險報酬比 約 ' + a.rr.toFixed(1) + ':1' : '') + '・虛擬參考，非投資建議' }); } catch (e) {}
+}
+}
+updatePenguinBadge();
+}
+return fresh;
+}
+function updatePenguinBadge() {
+const st = signalAlertsState();
+const alerts = LS.get('alerts', { date: D.todayIso(), list: [] });
+const unseen = st.list.filter(a => !a.seen).length + ((alerts.date === D.todayIso() ? alerts.list.length : 0));
+const tab = document.querySelector('.tab-penguin');
+if (!tab) return;
+let badge = tab.querySelector('.tab-badge');
+if (unseen > 0) {
+if (!badge) { badge = document.createElement('span'); badge.className = 'tab-badge'; tab.appendChild(badge); }
+badge.textContent = unseen > 9 ? '9+' : String(unseen);
+} else if (badge) badge.remove();
 }
 async function buildCandidates(allowClose) {
 // Daily candidates from pool Top100 using cached bars + live quotes.
@@ -765,8 +1266,18 @@ for (const a of actions) {
 toast('🐧 企鵝' + (a.side === 'BUY'? '買進': '賣出') + ' ' + a.name + ' ' + (a.shares / 1000) + ' 張 @ ' + Fmt.price(a.price) + '（虛擬）');
 }
 }
-// 卡位提醒 on the same candidates
+// 卡位提醒 on the same candidates (toggle off = no alerts, APK parity)
 const heldCodes = new Set(S.paper.holdings.map(h => h.code));
+if (LS.get('alert_notify', true) === false) {
+let sigFresh2 = [];
+try { sigFresh2 = await scanIntradaySignals(candidates); } catch (e) { /* optional */ }
+const buys2 = actions.filter(a => a.side === 'BUY').length;
+log[today][slotLabel] = { st: 'done', at: timeHhMm, scanned: list.length,
+summary: '買 ' + buys2 + '・賣 ' + (actions.length - buys2) + '・卡位提醒 0（已關閉）・盤中訊號 ' + sigFresh2.length };
+saveScanLog(log);
+if (!$('view-penguin').classList.contains('hidden')) renderPenguin();
+return;
+}
 const exOf = {};
 for (const p of S.pool) exOf[p.code] = p.ex;
 const [todayAlerts, fresh] = window.PositionAlerts.evaluate(list, S.alertsToday, heldCodes, today, slotLabel, timeHhMm, exOf);
@@ -774,15 +1285,24 @@ S.alertsToday = todayAlerts;
 LS.set('alerts', { date: today, list: todayAlerts});
 if (fresh.length && 'Notification' in window && Notification.permission === 'granted') {
 for (const a of fresh) {
-try { new Notification('卡位提醒：' + a.name + '（' + a.code + '）', { body: a.pattern + '・現價 ' + Fmt.price(a.priceSeen) + '・虛擬提醒，非投資建議'});} catch (e) {}
+try { new Notification('卡位提醒：' + a.name + '（' + a.code + '）', { body: a.pattern + '・現價 ' + Fmt.price(a.priceSeen) +
+(a.stopPrice != null ? '・止損 ' + Fmt.price(a.stopPrice) : '') + (a.targetPrice != null ? '・停利 ' + Fmt.price(a.targetPrice) : '') +
+(a.rr != null ? '・風險報酬比 約 ' + a.rr.toFixed(1) + ':1' : '') + '・虛擬提醒，非投資建議'});} catch (e) {}
 }
 }
-log[today][slotLabel] = 'done';
+if (fresh.length) updatePenguinBadge();
+// Intraday signal notifications （自選＋精選＋持股） on the same scan pass.
+let sigFresh = [];
+try { sigFresh = await scanIntradaySignals(candidates); } catch (e) { /* signals optional */ }
+const buys = actions.filter(a => a.side === 'BUY').length;
+const sells = actions.length - buys;
+log[today][slotLabel] = { st: 'done', at: timeHhMm, scanned: list.length,
+summary: '買 ' + buys + '・賣 ' + sells + '・卡位提醒 ' + fresh.length + '・盤中訊號 ' + sigFresh.length };
 saveScanLog(log);
 renderAlerts();
 if (!$('view-penguin').classList.contains('hidden')) renderPenguin();
 } catch (e) {
-log[today][slotLabel] = 'missed';
+log[today][slotLabel] = { st: 'missed', reason: '網路/資料失敗' };
 saveScanLog(log);
 }
 }
@@ -814,11 +1334,59 @@ S.paper = E.applySettlement(S.paper, report);
 savePaper();
 }
 async function penguinPreview() {
-// 明日策略 preview: decide without intraday requirement on latest data. Not a trade.
+// 明日策略 preview (persisted, APK PaperPreview parity): decide without the
+// intraday requirement on latest data; near-miss watchlist included. Not a trade.
 const { candidates, list} = await buildCandidates(true);
 const E = window.PaperEngine;
 const actions = E.decide(S.paper, candidates, D.todayIso(), false);
-return { actions, list};
+const basisDate = S.indexBars.length ? S.indexBars[S.indexBars.length - 1].date : D.todayIso();
+const buys = actions.filter(a => a.side === 'BUY').map(a => {
+const c = candidates[a.code] || {};
+return { code: a.code, name: a.name, lots: a.shares / 1000, price: a.price,
+estCost: Math.round(a.price * a.shares * 1.001425), reason: a.reason,
+rrStop: c.ma10Price != null ? window.TickSize.floor(c.ma10Price) : null,
+rrTarget: c.rrTargetPrice != null ? window.TickSize.floor(c.rrTargetPrice) : null,
+rr: c.riskRewardRatio != null ? c.riskRewardRatio : null };
+});
+const sells = actions.filter(a => a.side === 'SELL').map(a => ({ code: a.code, name: a.name, lots: a.shares / 1000, price: a.price, reason: a.reason }));
+const buyCodes = new Set(buys.map(b => b.code));
+const watch = list.filter(c => !buyCodes.has(c.code) && c.score >= 50 && c.score <= 72 &&
+(c.verdictPattern === '站回轉強（卡位）' || c.verdictPattern === '強勢啟動' || c.verdictPattern === '強勢續抱區'))
+.slice(0, 8).map(c => ({ code: c.code, name: c.name, score: c.score,
+note: c.riskRewardRatio != null && c.riskRewardRatio < 2 ? '風險報酬比 ' + c.riskRewardRatio.toFixed(1) + ':1 不足，等回檔至約 ' + Fmt.price(c.rrEntryPrice) + ' 卡位'
+: (E.dailyQualifies(c) || E.qualityDailyQualifies(c)) ? '日線條件已備，等盤中站上均價線確認'
+: '接近門檻，條件未齊（評分 ' + c.score + '）' }));
+const preview = { basisDate, computedAt: Date.now(), buys, sells, watch };
+LS.set('paper_preview', preview);
+return { actions, list, preview };
+}
+function previewHtml(preview) {
+if (!preview) return '<div class="loading">以最新收盤資料試算明日可能的動作（預覽，不成交）。</div>';
+const today = D.todayIso();
+const tradedToday = new Set(S.paper.trades.filter(t => t.date === today).map(t => t.code + '|' + t.side));
+let html = '<div class="note">基準日 ' + Fmt.dateSlash(preview.basisDate) + '・' + new Date(preview.computedAt).toLocaleTimeString('zh-TW', { hour12: false }) + ' 計算（預覽，不成交；實際進場還要等盤中站上均價線確認）</div>';
+if (!preview.buys.length && !preview.sells.length) html += '<div class="loading">明日暫無符合條件的動作（卡位條件＋風險報酬比 2:1 都要過）。</div>';
+for (const b of preview.buys) {
+const done = tradedToday.has(b.code + '|BUY');
+html += '<div class="trade-row"><div class="t-head"><span class="side-buy">預計買進</span><b>' + esc(b.name) + '（' + esc(b.code) + '）</b><span>' + b.lots + ' 張・估計成本 ' + Fmt.money(b.estCost) + '</span>' +
+(done ? '<span class="amber">今日已執行</span>' : '') + '</div><div class="t-reason">' + esc(b.reason) +
+(b.rrStop != null ? '<br>止損 ' + Fmt.price(b.rrStop) + '・停利 ' + Fmt.price(b.rrTarget) + '・風險報酬比 約 ' + (b.rr != null ? b.rr.toFixed(1) : '--') + ':1' : '') + '</div></div>';
+}
+for (const s of preview.sells) {
+const done = tradedToday.has(s.code + '|SELL');
+html += '<div class="trade-row"><div class="t-head"><span class="side-sell">預計賣出</span><b>' + esc(s.name) + '（' + esc(s.code) + '）</b><span>' + s.lots + ' 張</span>' +
+(done ? '<span class="amber">今日已執行</span>' : '') + '</div><div class="t-reason">' + esc(s.reason) + '</div></div>';
+}
+if (preview.watch && preview.watch.length) {
+html += '<div class="sig-head">接近門檻觀察名單</div>' + preview.watch.map(w =>
+'<div class="trade-row"><div class="t-head"><b>' + esc(w.name) + '（' + esc(w.code) + '）</b><span>評分 ' + w.score + '</span></div><div class="t-reason">' + esc(w.note) + '</div></div>').join('');
+}
+const executedExtra = S.paper.trades.filter(t => t.date === today &&
+!preview.buys.some(b => b.code === t.code) && !preview.sells.some(s => s.code === t.code));
+if (executedExtra.length) {
+html += '<div class="note">與今日執行差異：今日另有 ' + executedExtra.map(t => (t.side === 'BUY' ? '買進 ' : '賣出 ') + t.name).join('、') + '（盤中條件觸發，預覽未列）。</div>';
+}
+return html;
 }
 function scanGridHtml() {
 const today = D.todayIso();
@@ -826,11 +1394,15 @@ const log = (scanLog()[today]) || {};
 const nowMin = taipeiNowMinutes();
 return '<div class="scan-grid">' + window.PaperScan.SLOTS_MIN.map(slot => {
 const label = window.PaperScan.slotLabel(slot);
-const st = log[label];
+const entry = log[label];
+const st = scanStatusOf(entry);
 const cls = st === 'done'? 'done': st === 'missed'? 'missed': (nowMin >= slot && nowMin <= window.PaperScan.slotDeadline(slot))? 'now': '';
 const mark = st === 'done'? '✓': st === 'missed'? '未執行': '';
-return '<span class="scan-cell ' + cls + '">' + label + (mark? ' ' + mark: '') + '</span>';
-}).join('') + '</div>';
+const title = entry && typeof entry === 'object'
+? (entry.summary ? '看過 ' + entry.scanned + ' 檔・' + entry.summary : (entry.reason || ''))
+: '';
+return '<span class="scan-cell ' + cls + '"' + (title ? ' title="' + esc(title) + '"' : '') + '>' + label + (mark? ' ' + mark: '') + '</span>';
+}).join('') + '</div><div class="note">' + esc(nextScanText()) + '・掃描格可點按查看摘要（看過檔數/買賣/提醒）</div>';
 }
 async function renderPenguin() {
 const root = $('penguin-root');
@@ -856,9 +1428,17 @@ const pnlPct = E.holdingPnlPct(h, price);
 const pnl = (price - h.avgCost) * h.shares;
 html += '<div class="trade-row" data-hold="' + esc(h.code) + '"><div class="t-head"><b>' + esc(h.name) + '（' + esc(h.code) + '）</b>' +
 '<span>' + (h.shares / 1000) + ' 張</span><span class="' + chgClass(pnlPct) + '">' + Fmt.pct1(pnlPct) + '（' + Fmt.money(pnl) + '）</span></div>' +
-'<div class="t-reason">成本 ' + Fmt.price(h.avgCost) + '・現價 ' + Fmt.price(price) + '・進場日 ' + Fmt.dateSlash(h.entryDate) + '・進場評分 ' + h.entryScore + '<br>' + esc(h.entryReason) + '</div></div>';
+'<div class="t-reason">成本 ' + Fmt.price(h.avgCost) + '・現價 ' + Fmt.price(price) + '・進場日 ' + Fmt.dateSlash(h.entryDate) + '・進場評分 ' + h.entryScore + '<span id="hold-score-' + esc(h.code) + '"></span><br>' + esc(h.entryReason) + '</div>' +
+'<div class="t-reason amber" id="hold-ref-' + esc(h.code) + '">止損/停利參考計算中…</div></div>';
 }
 html += '</div>';
+// alerts: 卡位提醒 + 盤中訊號通知 (in-page equivalents of APK notifications)
+html += '<div class="card"><div class="card-head"><h2>卡位提醒（虛擬）</h2>' +
+'<button class="mini-btn" id="alert-toggle">提醒：' + (LS.get('alert_notify', true) !== false ? '開' : '關') + '</button></div><div id="alerts-box"></div>' +
+'<div class="note">盤中掃描時符合卡位條件（站回轉強/強勢啟動＋風險報酬比 ≥2:1＋站上均價線）的股票會出現在這裡；每檔每日一次。虛擬提醒・非投資建議，買不買自己判斷。網頁版僅在頁面開啟時掃描。</div></div>';
+html += '<div class="card"><div class="card-head"><h2>盤中訊號通知（虛擬）</h2>' +
+'<button class="mini-btn" id="signal-toggle">通知：' + (signalNotifyOn() ? '開' : '關') + '</button></div><div id="signal-alerts-box"></div>' +
+'<div class="note">自選＋精選＋企鵝持股的盤中買/賣訊號（5 分 K 確認）：買訊全部通知、賣訊僅自選與持股；每（股，型態）每日一次。頁面開啟時才掃描。</div></div>';
 // scans
 html += '<div class="card"><div class="card-head"><h2>今日掃描（09:30–13:00）</h2></div>' + scanGridHtml() +
 '<div class="note">✓＝已執行；未執行＝頁面未開啟或掃描失敗，依公平規則不補單。</div></div>';
@@ -892,27 +1472,90 @@ html += '<div class="card"><div class="card-head"><h2>帳戶管理</h2></div>' +
 '<button class="mini-btn" id="btn-paper-reset">重置虛擬帳戶（回到 NT$1,500,000）</button>' +
 '<div class="note">重置會清除本機的虛擬持股與交易紀錄，無法復原。虛擬模擬・非投資建議。</div></div>';
 root.innerHTML = html;
+const holdCtx = S.paper.holdings.map(h => ({ code: h.code, name: h.name, ex: metaOf(h.code).ex }));
 root.querySelectorAll('[data-hold]').forEach(el => {
-el.addEventListener('click', () => openDetail(el.getAttribute('data-hold'), metaOf(el.getAttribute('data-hold')).ex, S.ranking));
+el.addEventListener('click', () => openDetail(el.getAttribute('data-hold'), metaOf(el.getAttribute('data-hold')).ex, holdCtx));
 });
+// Fill stop/take references + current score per holding (APK holding cards).
+for (const h of S.paper.holdings) {
+ensureComputed(h.code, metaOf(h.code).ex).then(c => {
+const refEl = $('hold-ref-' + h.code);
+const scoreEl = $('hold-score-' + h.code);
+if (!c) { if (refEl) refEl.textContent = '止損/停利參考：資料不足'; return; }
+const price = paperPrices()[h.code] ?? h.avgCost;
+const ma10 = c.ind && c.ind.ma10 ? c.ind.ma10[c.ind.ma10.length - 1] : null;
+const advice = c.verdict && c.verdict.priceAdvice ? c.verdict.priceAdvice : null;
+if (scoreEl) scoreEl.textContent = '・現評分 ' + c.score.total;
+if (refEl) {
+refEl.innerHTML = '止損參考：' + (ma10 != null ? '跌破十日線 ' + Fmt.price(ma10) + '（' + Fmt.pct1((ma10 / price - 1) * 100) + '）' : '--') +
+'・硬停損 ' + Fmt.price(h.avgCost * 0.94) +
+'・停利參考：' + (advice && advice.targetPrice != null ? Fmt.price(advice.targetPrice) + '（' + esc(advice.targetKind || '前高/壓力') + '），沿十日線續抱' : '沿十日線續抱，漲不動再走');
+}
+}).catch(() => { const r = $('hold-ref-' + h.code); if (r) r.textContent = '止損/停利參考：暫時無法計算'; });
+}
+renderAlerts();
+renderSignalAlerts();
+const at = $('alert-toggle');
+if (at) at.addEventListener('click', () => {
+const on = LS.get('alert_notify', true) !== false;
+LS.set('alert_notify', !on);
+at.textContent = '提醒：' + (!on ? '開' : '關');
+toast(!on ? '卡位提醒已開啟' : '卡位提醒已關閉');
+});
+const stg = $('signal-toggle');
+if (stg) stg.addEventListener('click', () => {
+LS.set('signal_notify', !signalNotifyOn());
+stg.textContent = '通知：' + (signalNotifyOn() ? '開' : '關');
+toast(signalNotifyOn() ? '盤中訊號通知已開啟' : '盤中訊號通知已關閉');
+});
+// Viewing the penguin page marks signal alerts seen.
+const sigSt = signalAlertsState();
+if (sigSt.list.some(a => !a.seen)) { sigSt.list.forEach(a => { a.seen = true; }); LS.set('signal_alerts', sigSt); }
+updatePenguinBadge();
+const savedPreview = LS.get('paper_preview', null);
+if (savedPreview) $('preview-box').innerHTML = previewHtml(savedPreview);
+const expectedPreviewBasis = (S.indexBars && S.indexBars.length ? S.indexBars[S.indexBars.length - 1].date : D.expectedLastBarDate());
+if (!savedPreview || !savedPreview.basisDate || savedPreview.basisDate < expectedPreviewBasis) {
+  const pbox = $('preview-box');
+  if (pbox) {
+    pbox.innerHTML = (savedPreview ? previewHtml(savedPreview) : '') + '<div class="loading">基準日已更新，自動重算明日策略…</div>';
+    penguinPreview().then(({ preview }) => {
+      const liveBox = $('preview-box');
+      if (liveBox) liveBox.innerHTML = previewHtml(preview);
+    }).catch(e => {
+      const liveBox = $('preview-box');
+      if (liveBox) liveBox.innerHTML = (savedPreview ? previewHtml(savedPreview) : '') + '<div class="err">自動重算失敗：' + esc(e.message) + '</div>';
+    });
+  }
+}
 $('btn-preview').addEventListener('click', async () => {
 const box = $('preview-box');
 box.innerHTML = '<div class="loading">計算中（掃描 Top100 日線條件）…</div>';
 try {
-const { actions} = await penguinPreview();
-if (!actions.length) box.innerHTML = '<div class="loading">以目前資料，明日暫無符合條件的動作（卡位條件＋風險報酬比 2:1 都要過）。</div>';
-else box.innerHTML = actions.map(a =>
-'<div class="trade-row"><div class="t-head"><span class="' + (a.side === 'BUY'? 'side-buy': 'side-sell') + '">' + (a.side === 'BUY'? '預覽買進': '預覽賣出') + '</span><b>' + esc(a.name) + '（' + esc(a.code) + '）</b><span>' + (a.shares / 1000) + ' 張 @ ' + Fmt.price(a.price) + '</span></div><div class="t-reason">' + esc(a.reason) + '</div></div>').join('') +
-'<div class="note">預覽以最新收盤試算，實際進場還要等盤中站上均價線確認；預覽不成交。</div>';
+const { preview } = await penguinPreview();
+box.innerHTML = previewHtml(preview);
 } catch (e) { box.innerHTML = '<div class="err">預覽計算失敗：' + esc(e.message) + '</div>';}
 });
 $('btn-paper-share').addEventListener('click', async () => {
 const assets2 = E.totalAssets(S.paper, paperPrices());
 const pct = (assets2 / E.START_CASH - 1) * 100;
-let text = '🐧 企鵝操盤戰績（虛擬模擬・非投資建議）\n總資產 ' + Fmt.money(assets2) + '（累計 ' + Fmt.pct1(pct) + '）\n持股：' +
-(S.paper.holdings.map(h => h.name + '（' + h.code + '）' + (h.shares / 1000) + '張').join('、') || '空手') +
-'\n規則：卡位買進＋風險報酬比 2:1＋跌破十日線出場（老王一條線）\n（台股即時看盤・網頁版，頁面開啟時才掃描）';
-await shareText('企鵝操盤戰績（虛擬）', text);
+const lines = [
+{ text: '總資產 ' + Fmt.money(assets2) + '（累計 ' + Fmt.pct1(pct) + '）', cls: pct >= 0 ? 'up' : 'down' },
+{ text: '現金 ' + Fmt.money(S.paper.cash) + '・持股 ' + S.paper.holdings.length + '/5', cls: 'normal' },
+{ text: '目前持股', cls: 'head' }
+];
+if (!S.paper.holdings.length) lines.push({ text: '空手，等待卡位機會', cls: 'normal' });
+for (const h of S.paper.holdings) {
+const price = paperPrices()[h.code] ?? h.avgCost;
+lines.push({ text: h.name + '（' + h.code + '）' + (h.shares / 1000) + ' 張・' + Fmt.pct1(E.holdingPnlPct(h, price)), cls: E.holdingPnlPct(h, price) >= 0 ? 'up' : 'down' });
+}
+lines.push({ text: '最近交易', cls: 'head' });
+for (const t of S.paper.trades.slice().reverse().slice(0, 5)) {
+lines.push({ text: Fmt.mmdd(t.date) + ' ' + (t.side === 'BUY' ? '買進' : '賣出') + ' ' + t.name + ' ' + (t.shares / 1000) + ' 張 @ ' + Fmt.price(t.price), cls: t.side === 'BUY' ? 'up' : 'down' });
+}
+lines.push({ text: '下單條件：卡位（評分54–67）＋風險報酬比≥2:1＋站上均價線', cls: 'normal' });
+lines.push({ text: '出場：跌破十日線／−6%硬停損／漲多量縮獲利了結', cls: 'normal' });
+shareCardImage('企鵝操盤戰績（虛擬）', '起始資金 NT$1,500,000・頁面開啟時才掃描', lines, '虛擬模擬・非投資建議・台股即時看盤網頁版');
 });
 $('btn-paper-reset').addEventListener('click', () => {
 if (confirm('確定要重置虛擬帳戶？持股與交易紀錄會清除，回到 NT$1,500,000。')) {
@@ -936,7 +1579,7 @@ return '<div class="card-head"><h2>' + esc(title) + '</h2></div><div class="two-
 }
 // After-hours cache with publish-time validity （盤後固定資料）: a section is
 // refetched only when a newer publish boundary has passed for it.
-const AFTER_PUBLISH = { trust: 14 * 60 + 50, bfi: 15 * 60, insti: 15 * 60, futures: 15 * 60, sbl: 16 * 60, breadth: 14 * 60, margin: 21 * 60 };
+const AFTER_PUBLISH = { trust: 14 * 60 + 50, bfi: 15 * 60, bfiSeries: 15 * 60, insti: 15 * 60, futures: 15 * 60, margin: 21 * 60, marginSeries: 21 * 60 };
 function afterExpectedDate(publishMin) {
 let d = D.todayIso();
 if (D.dowMon1(d) <= 5 && taipeiNowMinutes() < publishMin) d = D.addDaysIso(d, -1);
@@ -946,13 +1589,36 @@ return d;
 function afterSectionDate(key, val) {
 if (!val) return null;
 if (key === 'futures') return val.days && val.days.length ? val.days[val.days.length - 1].date.replace(/\//g, '-') : null;
+if (Array.isArray(val)) return val.length ? val[val.length - 1].date : null;
 return val.date || null;
+}
+function streakOf(values) {
+// values: chronological numbers; returns {dir: 1|-1|0, n} consecutive same-sign run at the end.
+let dir = 0, n = 0;
+for (let i = values.length - 1; i >= 0; i--) {
+const s = values[i] > 0 ? 1 : values[i] < 0 ? -1 : 0;
+if (!s) break;
+if (!dir) { dir = s; n = 1; }
+else if (s === dir) n++;
+else break;
+}
+return { dir, n };
+}
+function streakChip(values, buyWord, sellWord) {
+const s = streakOf(values);
+if (!s.dir || s.n < 2) return '';
+return '<span class="streak-chip ' + (s.dir > 0 ? 'up' : 'down') + '">' + (s.dir > 0 ? buyWord : sellWord) + s.n + '天</span>';
+}
+function miniBars(values, labels) {
+const max = Math.max(...values.map(v => Math.abs(v)), 1);
+return '<div class="mini-bars">' + values.map((v, i) =>
+'<div class="mb-col"><div class="mb-bar ' + chgClass(v) + '" style="height:' + Math.max(4, Math.abs(v) / max * 44) + 'px"></div><div class="mb-label">' + esc(labels[i] || '') + '</div></div>').join('') + '</div>';
 }
 async function loadAfterData() {
 const cache = LS.get('after_cache_v1', null);
 const data = cache && cache.data ? cache.data : {};
-const fetchers = { bfi: () => D.fetchLatestBfi82u(), insti: () => D.fetchLatestInstiDay(), trust: () => D.fetchLatestTrust(),
-margin: () => D.fetchMarginSnapshot(), sbl: () => D.fetchLatestSbl(), breadth: () => D.fetchBreadth(), futures: () => D.fetchFuturesLatest('TXF') };
+const fetchers = { bfi: () => D.fetchLatestBfi82u(), bfiSeries: () => D.fetchBfiSeries(15), insti: () => D.fetchLatestInstiDay(), trust: () => D.fetchLatestTrust(),
+margin: () => D.fetchMarginSnapshot(), marginSeries: () => D.fetchMarginSeries(), futures: () => D.fetchFuturesLatest('TXF') };
 const stale = Object.keys(fetchers).filter(k => {
 const sd = afterSectionDate(k, data[k]);
 return !sd || sd < afterExpectedDate(AFTER_PUBLISH[k]);
@@ -975,79 +1641,125 @@ renderAfterHtml(data, false);
 }
 function renderAfterHtml(data, fromCache) {
 const root = $('after-root');
-const { bfi, insti, trust, sbl, breadth, futures } = data;
+const { bfi, bfiSeries, insti, trust, futures } = data;
 const margin = data.margin || { market: null, stocks: [], date: null };
+const marginSeries = data.marginSeries || [];
 let html = fromCache ? '<div class="note">盤後固定資料（快取）・背景更新中…</div>' : '';
-// 三大法人金額
-html += '<div class="card"><div class="card-head"><h2>三大法人買賣金額（上市）</h2><span class="muted">' + (bfi? '資料日 ' + Fmt.dateSlash(bfi.date): '資料未取得') + '</span></div>';
+const shareBtn = kind => '<button class="mini-btn" data-share-after="' + kind + '">分享</button>';
+// ---- 三大法人買賣金額 (BFI82U series: summary + streaks + 5-day bars) ----
+html += '<div class="card"><div class="card-head"><h2>三大法人買賣金額（上市）</h2><span class="muted">' + (bfi ? '資料日 ' + Fmt.dateSlash(bfi.date) : '資料未取得') + '</span>' + shareBtn('bfi') + '</div>';
 if (bfi) {
-const row = (name, v) => '<tr><td class="insti-name">' + name + '</td><td class="' + chgClass(v) + '">' + (v > 0? '買超 ': v < 0? '賣超 ': '') + Fmt.money(Math.abs(v)) + '</td><td class="' + chgClass(v) + '">' + (v > 0? '▲': v < 0? '▼': '') + '</td></tr>';
-html += '<table class="kv-table">' + row('外資及陸資', bfi.foreign) + row('投信', bfi.trust) +
-row('自營商（自行買賣）', bfi.self) + row('自營商（避險）', bfi.hedge) + row('合計', bfi.total) + '</table>' +
-'<div class="note">來源：證交所 BFI82U（盤後約 15:00 公布）。</div>';
+const series = (bfiSeries && bfiSeries.length) ? bfiSeries : [bfi];
+const fStreak = streakOf(series.map(x => x.foreign));
+const tStreak = streakOf(series.map(x => x.trust));
+const summary = '外資' + (bfi.foreign > 0 ? '買超 ' : bfi.foreign < 0 ? '賣超 ' : '持平 ') + Fmt.money(Math.abs(bfi.foreign)) +
+(fStreak.n >= 2 ? '（連' + (fStreak.dir > 0 ? '買' : '賣') + fStreak.n + '天）' : '') +
+'、投信' + (bfi.trust > 0 ? '買超 ' : bfi.trust < 0 ? '賣超 ' : '持平 ') + Fmt.money(Math.abs(bfi.trust)) +
+(tStreak.n >= 2 ? '（連' + (tStreak.dir > 0 ? '買' : '賣') + tStreak.n + '天）' : '') +
+'，合計' + (bfi.total >= 0 ? '買超 ' : '賣超 ') + Fmt.money(Math.abs(bfi.total)) + '。';
+html += '<div class="summary-line">' + esc(summary) + '</div>';
+const row = (name, v, key) => '<tr><td class="insti-name">' + name + ' ' + streakChip(series.map(x => x[key]), '連買', '連賣') + '</td>' +
+'<td class="' + chgClass(v) + '">' + (v > 0 ? '買超 ' : v < 0 ? '賣超 ' : '') + Fmt.money(Math.abs(v)) + '</td>' +
+'<td class="' + chgClass(v) + '">' + (v > 0 ? '▲' : v < 0 ? '▼' : '') + '</td></tr>';
+html += '<table class="kv-table">' + row('外資及陸資', bfi.foreign, 'foreign') + row('投信', bfi.trust, 'trust') +
+row('自營商（自行買賣）', bfi.self, 'self') + row('自營商（避險）', bfi.hedge, 'hedge') + row('合計', bfi.total, 'total') + '</table>';
+if (series.length >= 3) {
+const last5 = series.slice(-5);
+html += '<div class="note">外資近 5 日買賣金額</div>' + miniBars(last5.map(x => x.foreign), last5.map(x => Fmt.mmdd(x.date)));
+html += '<div class="note">投信近 5 日買賣金額</div>' + miniBars(last5.map(x => x.trust), last5.map(x => Fmt.mmdd(x.date)));
+}
+html += '<div class="note">來源：證交所 BFI82U（盤後約 15:00 公布）・盤後固定資料。</div>';
 } else html += '<div class="err">法人金額資料暫時抓不到，稍後再試。</div>';
 html += '</div>';
-// breadth
-if (breadth) {
-html += '<div class="card"><div class="card-head"><h2>大盤漲跌家數（上市）</h2><span class="muted">資料日 ' + Fmt.dateSlash(breadth.date) + '</span></div>' +
-'<div class="score-row"><div><span class="up"><b>' + Fmt.int(breadth.up) + '</b> 上漲（漲停 ' + Fmt.int(breadth.limitUp || 0) + '）</span>・<span class="down"><b>' + Fmt.int(breadth.down) + '</b> 下跌（跌停 ' + Fmt.int(breadth.limitDown || 0) + '）</span>・持平 ' + Fmt.int(breadth.flat) + '</div></div>' +
-(breadth.turnoverYuan? '<div class="note">成交金額 ' + Fmt.money(breadth.turnoverYuan) + '（證交所 MI_INDEX）</div>': '') + '</div>';
+// ---- 融資融券 ----
+html += '<div class="card"><div class="card-head"><h2>融資融券（上市）</h2><span class="muted">' + (margin.date ? '資料日 ' + Fmt.dateSlash(margin.date) : '') + '</span>' + shareBtn('margin') + '</div>';
+if (margin.market) {
+const m = margin.market;
+const dAmt = m.marginAmountKToday - m.marginAmountKPrev;
+html += '<div class="summary-line">融資餘額 ' + Fmt.money(m.marginAmountKToday * 1000) + '（' + (dAmt >= 0 ? '增加 ' : '減少 ') + Fmt.money(Math.abs(dAmt) * 1000) + '），' +
+(dAmt > 0 ? '散戶融資偏積極；融資大增而指數不漲時要留意追高風險。' : '融資退場，籌碼相對乾淨。') + '</div>';
+html += '<table class="kv-table">' +
+'<tr><td>融資餘額</td><td>' + Fmt.lots(m.marginLotsToday) + '</td><td class="' + chgClass(m.marginLotsToday - m.marginLotsPrev) + '">' + Fmt.signedInt(m.marginLotsToday - m.marginLotsPrev) + ' 張</td></tr>' +
+'<tr><td>融資金額</td><td>' + Fmt.money(m.marginAmountKToday * 1000) + '</td><td class="' + chgClass(dAmt) + '">' + Fmt.money(dAmt * 1000) + '</td></tr>' +
+'<tr><td>融券餘額</td><td>' + Fmt.lots(m.shortLotsToday) + '</td><td class="' + chgClass(m.shortLotsToday - m.shortLotsPrev) + '">' + Fmt.signedInt(m.shortLotsToday - m.shortLotsPrev) + ' 張</td></tr></table>';
+if (marginSeries.length >= 3) {
+const last5 = marginSeries.slice(-5);
+html += '<div class="note">近 5 日融資餘額（億元）</div>' + miniBars(last5.map(x => x.marginAmountKToday * 1000 / 1e8), last5.map(x => Fmt.mmdd(x.date)));
 }
-// per-stock insti rankings
+}
+if (margin.stocks.length) {
+const inc = margin.stocks.map(s => Object.assign({ d: s.marginToday - s.marginPrev }, s)).sort((a, b) => b.d - a.d).slice(0, 10);
+const dec = margin.stocks.map(s => Object.assign({ d: s.marginToday - s.marginPrev }, s)).sort((a, b) => a.d - b.d).slice(0, 10);
+const colM = (list, label, cls) => '<div><h3>' + label + '</h3>' + list.map(r =>
+'<div class="rank-row" data-code="' + esc(r.code) + '"><span class="r-name">' + esc(r.name) + '</span><span class="r-sub">' + esc(r.code) + '・餘額 ' + Fmt.lots(r.marginToday) + (r.usagePct != null ? '・使用率 ' + r.usagePct.toFixed(1) + '%' : '') + '</span><span class="r-val ' + cls + '">' + Fmt.signedInt(r.d) + ' 張</span></div>').join('') + '</div>';
+html += '<div class="two-col">' + colM(inc, '融資增加 Top 10', 'up') + colM(dec, '融資減少 Top 10', 'down') + '</div>';
+const watchMargin = S.watchlist.map(code => margin.stocks.find(s => s.code === code)).filter(Boolean);
+if (watchMargin.length) {
+html += '<h3 class="sub-h">自選股融資</h3>' + watchMargin.map(r =>
+'<div class="rank-row" data-code="' + esc(r.code) + '"><span class="r-name">' + esc(r.name) + '</span><span class="r-sub">' + esc(r.code) + '・餘額 ' + Fmt.lots(r.marginToday) + (r.usagePct != null ? '・使用率 ' + r.usagePct.toFixed(1) + '%' : '') + '</span><span class="r-val ' + chgClass(r.marginToday - r.marginPrev) + '">' + Fmt.signedInt(r.marginToday - r.marginPrev) + ' 張</span></div>').join('');
+}
+}
+html += '<div class="note">證交所 MI_MARGN（約 20:30–21:00 公布，上市；上櫃融資來源未開放跨站讀取）。證交所未公布個股融資金額，無個股融資維持率。</div></div>';
+// ---- 台指期法人未平倉 ----
+html += '<div class="card"><div class="card-head"><h2>台指期法人未平倉</h2><span class="muted">' + esc((futures && futures.source) || '') + '</span>' + shareBtn('futures') + '<button class="mini-btn" id="futures-retry">重試</button></div>';
+if (futures && futures.days.length) {
+const lastDay = futures.days[futures.days.length - 1];
+const prevDay = futures.days.length >= 2 ? futures.days[futures.days.length - 2] : null;
+const lastIso = lastDay.date.replace(/\//g, '-');
+const expected = afterExpectedDate(AFTER_PUBLISH.futures);
+if (lastIso < expected) html += '<div class="stale-warn">今日未平倉尚未公布（約 15:00 後），先顯示 ' + Fmt.dateSlash(lastIso) + ' 資料與當日交易淨額。</div>';
+const fRow = lastDay.rows.find(r => String(r.party).includes('外資'));
+const fPrev = prevDay ? prevDay.rows.find(r => String(r.party).includes('外資')) : null;
+if (fRow) {
+const dOi = fPrev ? fRow.oiNet - fPrev.oiNet : null;
+html += '<div class="summary-line">外資台指期未平倉' + (fRow.oiNet >= 0 ? '淨多單 ' : '淨空單 ') + Fmt.int(Math.abs(fRow.oiNet)) + ' 口' +
+(dOi != null ? '（較前日' + (dOi >= 0 ? '增加 ' : '減少 ') + Fmt.int(Math.abs(dOi)) + ' 口）' : '') + '：' +
+(fRow.oiNet > 0 && (dOi == null || dOi >= 0) ? '外資期貨偏多，配合現貨買超時多頭較有底氣。' : fRow.oiNet < 0 ? '外資期貨偏空，留意避險賣壓。' : '外資期貨多空接近中性。') + '</div>';
+}
+const now = new Date();
+const isRolloverWeek = (() => { const d = new Date(now.getFullYear(), now.getMonth(), 1); let wed = 0; while (wed < 3) { if (d.getDay() === 3) wed++; if (wed < 3) d.setDate(d.getDate() + 1); } const diff = Math.abs(now - d) / 86400000; return diff <= 4; })();
+if (isRolloverWeek) html += '<div class="note">本週為台指期結算/轉倉週，未平倉變化含轉倉因素，判讀時留意。</div>';
+if (S.txf && S.txf.price != null) {
+html += '<div class="pick-line">台指期近月 <b>' + Fmt.price(S.txf.price) + '</b> <span class="' + chgClass(S.txf.change) + '">' + Fmt.pct(S.txf.changePct) + '</span>（鉅亨期貨）</div>';
+}
+html += '<table class="kv-table"><tr><th>身份別</th><th>交易淨額</th><th>未平倉淨額</th><th>較前日</th><th>多單</th><th>空單</th></tr>' +
+lastDay.rows.map(r => {
+const pr = prevDay ? prevDay.rows.find(x => x.party === r.party) : null;
+const dOi = pr ? r.oiNet - pr.oiNet : null;
+return '<tr><td class="insti-name">' + esc(r.party) + '</td><td>' + instiCell(r.tradeNet) + '</td><td>' + instiCell(r.oiNet) + '</td><td>' + (dOi != null ? instiCell(dOi) : '--') + '</td><td>' + Fmt.int(r.oiLong) + '</td><td>' + Fmt.int(r.oiShort) + '</td></tr>';
+}).join('') + '</table>';
+const totalOi = lastDay.rows.reduce((s, r) => s + (r.oiLong || 0), 0);
+html += '<div class="note">資料日 ' + esc(lastDay.date) + '・單位：口・法人多單合計 ' + Fmt.int(totalOi) + ' 口（全市場未平倉總量來源未開放）。</div>';
+} else {
+html += '<div class="err">期貨法人資料暫時抓不到（期交所來源未開放跨站讀取，備援亦無回應）。<button class="mini-btn" id="futures-retry2">重試</button></div>';
+}
+html += '</div>';
+// ---- 投信排行 (TWT44U with buy/sell detail + streaks filled async) ----
+if (trust && trust.rows.length) {
+const sorted = trust.rows.slice().sort((a, b) => b.netLots - a.netLots);
+const buys = sorted.filter(r => r.netLots > 0).slice(0, 10);
+const sells = sorted.filter(r => r.netLots < 0).sort((a, b) => a.netLots - b.netLots).slice(0, 10);
+const colT = (list, label, cls) => '<div><h3 class="' + cls + '">' + label + '</h3>' + list.map(r =>
+'<div class="rank-row" data-code="' + esc(r.code) + '"><span class="r-name">' + esc(r.name) + '</span><span class="r-sub">' + esc(r.code) + '・買 ' + Fmt.int(r.buyLots) + '／賣 ' + Fmt.int(r.sellLots) + ' <span data-streak="' + esc(r.code) + '"></span></span><span class="r-val ' + cls + '">' + Fmt.signedInt(r.netLots) + ' 張</span></div>').join('') + '</div>';
+html += '<div class="card"><div class="card-head"><h2>投信買賣超排行（上市）</h2>' + shareBtn('trust') + '</div><div class="two-col">' + colT(buys, '買超 Top 10', 'up') + colT(sells, '賣超 Top 10', 'down') + '</div>' +
+'<div class="note">資料日 ' + Fmt.dateSlash(trust.date) + '・證交所 TWT44U（約 14:50 公布）・連買/連賣以近 20 日法人序列計算。</div></div>';
+}
+// ---- 外資排行 (T86 with trust/dealer sub-lines + streaks) ----
 if (insti) {
 const rows = Object.values(insti.rows);
-html += '<div class="card">' + instiRankHtml(rows, 'foreignLots', '外資買賣超排行（上市）') +
+const sorted = rows.slice().sort((a, b) => b.foreignLots - a.foreignLots);
+const buys = sorted.filter(r => r.foreignLots > 0).slice(0, 10);
+const sells = sorted.filter(r => r.foreignLots < 0).sort((a, b) => a.foreignLots - b.foreignLots).slice(0, 10);
+const colF = (list, label, cls) => '<div><h3 class="' + cls + '">' + label + '</h3>' + list.map(r =>
+'<div class="rank-row" data-code="' + esc(r.code) + '"><span class="r-name">' + esc(r.name) + '</span><span class="r-sub">' + esc(r.code) + '・投信 ' + Fmt.signedInt(r.trustLots) + '・自營 ' + Fmt.signedInt(r.dealerLots) + ' <span data-streak="' + esc(r.code) + '"></span></span><span class="r-val ' + cls + '">' + Fmt.signedInt(r.foreignLots) + ' 張</span></div>').join('') + '</div>';
+html += '<div class="card"><div class="card-head"><h2>外資買賣超排行（上市）</h2>' + shareBtn('foreign') + '</div><div class="two-col">' + colF(buys, '買超 Top 10', 'up') + colF(sells, '賣超 Top 10', 'down') + '</div>' +
 '<div class="note">資料日 ' + Fmt.dateSlash(insti.date) + '・證交所 T86（上市）。</div></div>';
-html += '<div class="card">' + instiRankHtml(rows, 'trustLots', '投信買賣超排行（上市）') + '</div>';
-html += '<div class="card">' + instiRankHtml(rows, 'totalLots', '三大法人合計買賣超（上市）') + '</div>';
 } else {
 html += '<div class="card"><div class="err">法人買賣超排行暫時抓不到。</div></div>';
 }
-if (trust) {
-const rows = trust.rows.map(r => ({ code: r.code, name: r.name, netLots: r.netLots}));
-html += '<div class="card">' + instiRankHtml(rows, 'netLots', '投信買賣超彙總（TWT44U）') +
-'<div class="note">資料日 ' + Fmt.dateSlash(trust.date) + '・約 14:50 公布。</div></div>';
-}
-// margin
-html += '<div class="card"><div class="card-head"><h2>融資融券（上市）</h2><span class="muted">' + (margin.date? '資料日 ' + Fmt.dateSlash(margin.date): '') + '</span></div>';
-if (margin.market) {
-const m = margin.market;
-html += '<table class="kv-table">' +
-'<tr><td>融資餘額</td><td>' + Fmt.lots(m.marginLotsToday) + '</td><td class="' + chgClass(m.marginLotsToday - m.marginLotsPrev) + '">' + Fmt.signedInt(m.marginLotsToday - m.marginLotsPrev) + ' 張</td></tr>' +
-'<tr><td>融資金額</td><td>' + Fmt.money(m.marginAmountKToday * 1000) + '</td><td class="' + chgClass(m.marginAmountKToday - m.marginAmountKPrev) + '">' + Fmt.money((m.marginAmountKToday - m.marginAmountKPrev) * 1000) + '</td></tr>' +
-'<tr><td>融券餘額</td><td>' + Fmt.lots(m.shortLotsToday) + '</td><td class="' + chgClass(m.shortLotsToday - m.shortLotsPrev) + '">' + Fmt.signedInt(m.shortLotsToday - m.shortLotsPrev) + ' 張</td></tr></table>';
-}
-if (margin.stocks.length) {
-const inc = margin.stocks.map(s => Object.assign({ d: s.marginToday - s.marginPrev}, s)).sort((a, b) => b.d - a.d).slice(0, 10);
-const dec = margin.stocks.map(s => Object.assign({ d: s.marginToday - s.marginPrev}, s)).sort((a, b) => a.d - b.d).slice(0, 10);
-const usage = margin.stocks.filter(s => s.usagePct!= null).sort((a, b) => b.usagePct - a.usagePct).slice(0, 10);
-const colM = (list, label, valFn, cls) => '<div><h3>' + label + '</h3>' + list.map(r =>
-'<div class="rank-row" data-code="' + esc(r.code) + '"><span class="r-name">' + esc(r.name) + '</span><span class="r-sub">' + esc(r.code) + '</span><span class="r-val ' + cls + '">' + valFn(r) + '</span></div>').join('') + '</div>';
-html += '<div class="two-col">' + colM(inc, '融資增加 Top 10', r => Fmt.signedInt(r.d) + ' 張', 'up') +
-colM(dec, '融資減少 Top 10', r => Fmt.signedInt(r.d) + ' 張', 'down') + '</div>' +
-'<h3 style="font-size:13.5px;margin:10px 0 6px">融資使用率 Top 10</h3>' +
-usage.map(r => '<div class="rank-row" data-code="' + esc(r.code) + '"><span class="r-name">' + esc(r.name) + '</span><span class="r-sub">' + esc(r.code) + '・餘額 ' + Fmt.lots(r.marginToday) + '</span><span class="r-val">' + r.usagePct.toFixed(1) + '%</span></div>').join('');
-}
-html += '<div class="note">證交所 MI_MARGN（約 20:30–21:00 公布，上市）。證交所未公布個股融資金額，無個股融資維持率。</div></div>';
-// SBL
-if (sbl) {
-const top = Object.values(sbl.rows).sort((a, b) => b.sblLots - a.sblLots).slice(0, 10);
-html += '<div class="card"><div class="card-head"><h2>借券賣出餘額 Top 10（上市）</h2><span class="muted">資料日 ' + Fmt.dateSlash(sbl.date) + '</span></div>' +
-top.map(r => '<div class="rank-row" data-code="' + esc(r.code) + '"><span class="r-name">' + esc(metaOf(r.code).name) + '</span><span class="r-sub">' + esc(r.code) + '</span><span class="r-val">' + Fmt.lots(r.sblLots) + '</span></div>').join('') +
-'<div class="note">證交所 TWT93U。</div></div>';
-}
-// futures （法人未平倉無資料時不顯示空卡）
-if (futures && futures.days.length) {
-html += '<div class="card"><div class="card-head"><h2>台指期法人未平倉</h2><span class="muted">' + esc(futures.source || '') + '</span></div>';
-if (S.txf && S.txf.price!= null) {
-html += '<div class="pick-line">台指期近月 <b>' + Fmt.price(S.txf.price) + '</b> <span class="' + chgClass(S.txf.change) + '">' + Fmt.pct(S.txf.changePct) + '</span>（鉅亨期貨）</div>';
-}
-const lastDay = futures.days[futures.days.length - 1];
-html += '<table class="kv-table"><tr><th>身份別</th><th>交易淨額</th><th>未平倉淨額</th><th>多單</th><th>空單</th></tr>' +
-lastDay.rows.map(r => '<tr><td class="insti-name">' + esc(r.party) + '</td><td class="' + chgClass(r.tradeNet) + '">' + Fmt.signedInt(r.tradeNet) + '</td><td class="' + chgClass(r.oiNet) + '">' + Fmt.signedInt(r.oiNet) + '</td><td>' + Fmt.int(r.oiLong) + '</td><td>' + Fmt.int(r.oiShort) + '</td></tr>').join('') +
-'</table><div class="note">資料日 ' + esc(lastDay.date) + '・單位：口。外資未平倉淨多單增加通常偏多看待，仍須配合現貨籌碼。</div>';
-html += '</div>';
-}
+// ---- 自選股盤後籌碼 ----
+html += '<div class="card"><div class="card-head"><h2>自選股盤後籌碼</h2>' + shareBtn('chips') + '</div><div id="watch-chips"><div class="loading">自選籌碼載入中…</div></div>' +
+'<div class="note">法人買賣超（張）與連買/連賣；點開看近 5 日與主力券商。券商分點明細來源未開放跨站讀取，網頁版以鉅亨主力券商（券商層級）呈現。</div></div>';
 root.innerHTML = html;
 root.querySelectorAll('[data-code]').forEach(el => {
 el.addEventListener('click', () => {
@@ -1055,32 +1767,217 @@ const code = el.getAttribute('data-code');
 openDetail(code, metaOf(code).ex, S.ranking);
 });
 });
+root.querySelectorAll('[data-share-after]').forEach(btn => {
+btn.addEventListener('click', () => shareAfterCard(btn.getAttribute('data-share-after'), data));
+});
+const retry = () => { LS.set('after_cache_v1', null); renderAfter(); };
+const fr = $('futures-retry'), fr2 = $('futures-retry2');
+if (fr) fr.addEventListener('click', retry);
+if (fr2) fr2.addEventListener('click', retry);
+fillAfterStreaks(data);
+renderWatchChips(data);
+}
+async function fillAfterStreaks(data) {
+const codes = new Set();
+document.querySelectorAll('[data-streak]').forEach(el => codes.add(el.getAttribute('data-streak')));
+for (const code of codes) {
+try {
+const c = await ensureComputed(code, metaOf(code).ex);
+if (!c || !c.series) continue;
+document.querySelectorAll('[data-streak="' + code + '"]').forEach(el => {
+const inTrustCard = el.closest('.card') && el.closest('.card').querySelector('h2') && el.closest('.card').querySelector('h2').textContent.includes('投信');
+const key = inTrustCard ? 'trustLots' : 'foreignLots';
+el.innerHTML = streakChip(c.series.map(s => s[key]), '連買', '連賣');
+});
+} catch (e) { /* streak optional */ }
+}
+}
+async function renderWatchChips(data) {
+const box = $('watch-chips');
+if (!box) return;
+const instiRows = data.insti ? data.insti.rows : {};
+const trustRows = {};
+if (data.trust) for (const r of data.trust.rows) trustRows[r.code] = r;
+let html = '';
+for (const code of S.watchlist) {
+const m = metaOf(code);
+const r = instiRows[code];
+const tr = trustRows[code];
+html += '<div class="trade-row" data-wchip="' + esc(code) + '"><div class="t-head"><b>' + esc(m.name) + '（' + esc(code) + '）</b>';
+if (r) {
+html += '<span class="insti-name">外資</span>' + instiCell(r.foreignLots) + ' <span class="insti-name">投信</span>' + instiCell(r.trustLots) + ' <span class="insti-name">自營商</span>' + instiCell(r.dealerLots) + ' <span data-wstreak="' + esc(code) + '"></span>';
+} else if (tr) {
+html += '<span class="muted">三大法人尚未公布，先看投信</span> <span class="insti-name">投信</span>' + instiCell(tr.netLots);
+} else {
+html += '<span class="muted">盤後籌碼資料未取得</span>';
+}
+html += '</div><div class="t-reason hidden" data-wdetail="' + esc(code) + '"></div></div>';
+}
+box.innerHTML = html || '<div class="loading">自選清單是空的。</div>';
+box.querySelectorAll('[data-wchip]').forEach(el => {
+el.addEventListener('click', async () => {
+const code = el.getAttribute('data-wchip');
+const detail = box.querySelector('[data-wdetail="' + code + '"]');
+if (!detail.classList.contains('hidden')) { detail.classList.add('hidden'); return; }
+detail.classList.remove('hidden');
+detail.innerHTML = '載入中…';
+try {
+const c = await ensureComputed(code, metaOf(code).ex);
+let inner = '';
+if (c && c.series && c.series.length) {
+inner += '<table class="kv-table"><tr><th>日期</th><th class="insti-name">外資</th><th class="insti-name">投信</th><th class="insti-name">自營商</th></tr>' +
+c.series.slice(-5).reverse().map(s => '<tr><td>' + Fmt.mmdd(s.date) + '</td><td>' + instiCell(s.foreignLots) + '</td><td>' + instiCell(s.trustLots) + '</td><td>' + instiCell(s.dealerLots) + '</td></tr>').join('') + '</table>';
+}
+const mf = await D.fetchMainForce(code, metaOf(code).ex).catch(() => null);
+if (mf) {
+inner += '<div class="note">主力券商（' + Fmt.dateSlash(mf.date) + '）：買超 ' +
+mf.buys.slice(0, 3).map(x => esc(x.broker) + ' ' + Fmt.signedInt(x.netLots)).join('、') + '；賣超 ' +
+mf.sells.slice(0, 3).map(x => esc(x.broker) + ' ' + Fmt.signedInt(x.netLots)).join('、') + '（張）</div>';
+}
+inner += '<button class="mini-btn" data-wopen="' + esc(code) + '">看個股詳情</button>';
+detail.innerHTML = inner;
+const openBtn = detail.querySelector('[data-wopen]');
+if (openBtn) openBtn.addEventListener('click', e => { e.stopPropagation(); openDetail(code, metaOf(code).ex, S.watchlist.map(c2 => ({ code: c2, name: metaOf(c2).name, ex: metaOf(c2).ex }))); });
+} catch (e) { detail.innerHTML = '明細載入失敗'; }
+});
+});
+// streaks per watch stock
+for (const code of S.watchlist) {
+try {
+const c = await ensureComputed(code, metaOf(code).ex);
+const el = box.querySelector('[data-wstreak="' + code + '"]');
+if (el && c && c.series) {
+el.innerHTML = streakChip(c.series.map(s => s.trustLots), '投信連買', '投信連賣') + streakChip(c.series.map(s => s.foreignLots), '外資連買', '外資連賣');
+}
+} catch (e) { /* optional */ }
+}
+}
+function shareAfterCard(kind, data) {
+const lines = [];
+let title = '', subtitle = '';
+if (kind === 'bfi' && data.bfi) {
+title = '三大法人買賣金額'; subtitle = '資料日 ' + Fmt.dateSlash(data.bfi.date) + '・證交所 BFI82U';
+const b = data.bfi;
+lines.push({ text: '外資及陸資 ' + (b.foreign >= 0 ? '買超 ' : '賣超 ') + Fmt.money(Math.abs(b.foreign)), cls: b.foreign >= 0 ? 'up' : 'down' });
+lines.push({ text: '投信 ' + (b.trust >= 0 ? '買超 ' : '賣超 ') + Fmt.money(Math.abs(b.trust)), cls: b.trust >= 0 ? 'up' : 'down' });
+lines.push({ text: '自營商（自行）' + (b.self >= 0 ? '買超 ' : '賣超 ') + Fmt.money(Math.abs(b.self)), cls: b.self >= 0 ? 'up' : 'down' });
+lines.push({ text: '自營商（避險）' + (b.hedge >= 0 ? '買超 ' : '賣超 ') + Fmt.money(Math.abs(b.hedge)), cls: b.hedge >= 0 ? 'up' : 'down' });
+lines.push({ text: '合計 ' + (b.total >= 0 ? '買超 ' : '賣超 ') + Fmt.money(Math.abs(b.total)), cls: 'head' });
+} else if (kind === 'margin' && data.margin && data.margin.market) {
+const m = data.margin.market;
+title = '融資融券'; subtitle = '資料日 ' + Fmt.dateSlash(data.margin.date) + '・證交所 MI_MARGN';
+lines.push({ text: '融資餘額 ' + Fmt.lots(m.marginLotsToday) + '（' + Fmt.signedInt(m.marginLotsToday - m.marginLotsPrev) + ' 張）', cls: 'normal' });
+lines.push({ text: '融資金額 ' + Fmt.money(m.marginAmountKToday * 1000), cls: 'normal' });
+lines.push({ text: '融券餘額 ' + Fmt.lots(m.shortLotsToday) + '（' + Fmt.signedInt(m.shortLotsToday - m.shortLotsPrev) + ' 張）', cls: 'normal' });
+const inc = data.margin.stocks.map(s => Object.assign({ d: s.marginToday - s.marginPrev }, s)).sort((a, b) => b.d - a.d).slice(0, 5);
+lines.push({ text: '融資增加 Top 5', cls: 'head' });
+for (const r of inc) lines.push({ text: r.name + '（' + r.code + '）' + Fmt.signedInt(r.d) + ' 張', cls: 'up' });
+} else if (kind === 'futures' && data.futures && data.futures.days.length) {
+const lastDay = data.futures.days[data.futures.days.length - 1];
+title = '台指期法人未平倉'; subtitle = '資料日 ' + lastDay.date + '・單位：口';
+for (const r of lastDay.rows) lines.push({ text: r.party + ' 未平倉淨額 ' + Fmt.signedInt(r.oiNet) + '（交易 ' + Fmt.signedInt(r.tradeNet) + '）', cls: r.oiNet >= 0 ? 'up' : 'down' });
+} else if (kind === 'trust' && data.trust) {
+title = '投信買賣超排行'; subtitle = '資料日 ' + Fmt.dateSlash(data.trust.date) + '・TWT44U';
+const sorted = data.trust.rows.slice().sort((a, b) => b.netLots - a.netLots);
+lines.push({ text: '買超 Top 5', cls: 'head' });
+for (const r of sorted.filter(x => x.netLots > 0).slice(0, 5)) lines.push({ text: r.name + '（' + r.code + '）+' + Fmt.int(r.netLots) + ' 張', cls: 'up' });
+lines.push({ text: '賣超 Top 5', cls: 'head' });
+for (const r of sorted.filter(x => x.netLots < 0).sort((a, b) => a.netLots - b.netLots).slice(0, 5)) lines.push({ text: r.name + '（' + r.code + '）' + Fmt.signedInt(r.netLots) + ' 張', cls: 'down' });
+} else if (kind === 'foreign' && data.insti) {
+title = '外資買賣超排行'; subtitle = '資料日 ' + Fmt.dateSlash(data.insti.date) + '・T86';
+const sorted = Object.values(data.insti.rows).sort((a, b) => b.foreignLots - a.foreignLots);
+lines.push({ text: '買超 Top 5', cls: 'head' });
+for (const r of sorted.filter(x => x.foreignLots > 0).slice(0, 5)) lines.push({ text: r.name + '（' + r.code + '）+' + Fmt.int(r.foreignLots) + ' 張', cls: 'up' });
+lines.push({ text: '賣超 Top 5', cls: 'head' });
+for (const r of sorted.filter(x => x.foreignLots < 0).sort((a, b) => a.foreignLots - b.foreignLots).slice(0, 5)) lines.push({ text: r.name + '（' + r.code + '）' + Fmt.signedInt(r.foreignLots) + ' 張', cls: 'down' });
+} else if (kind === 'chips' && data.insti) {
+title = '自選股盤後籌碼'; subtitle = '資料日 ' + Fmt.dateSlash(data.insti.date) + '・單位：張';
+for (const code of S.watchlist) {
+const r = data.insti.rows[code];
+if (!r) continue;
+lines.push({ text: metaOf(code).name + '（' + code + '）外資 ' + Fmt.signedInt(r.foreignLots) + '・投信 ' + Fmt.signedInt(r.trustLots) + '・自營 ' + Fmt.signedInt(r.dealerLots), cls: r.totalLots >= 0 ? 'up' : 'down' });
+}
+}
+if (!lines.length) { toast('此卡資料尚未取得，無法分享'); return; }
+shareCardImage(title, subtitle, lines, '台股即時看盤・網頁版・虛擬參考非投資建議');
 }
 
 // ---------- international (US) ----------
 let usEditing = false;
+const INTL_TILES = [
+{ symbol: 'QQQ', name: '那斯達克100', kind: 'INDEX', fetchSymbol: 'QQQ' },
+{ symbol: 'SPY', name: '標普500', kind: 'INDEX', fetchSymbol: 'SPY' },
+{ symbol: 'DIA', name: '道瓊工業', kind: 'INDEX', fetchSymbol: 'DIA' },
+{ symbol: 'SOXX', name: '費城半導體', kind: 'INDEX', fetchSymbol: 'SOXX' },
+{ symbol: 'EWJ', name: '日本股市', kind: 'INDEX', fetchSymbol: 'EWJ' },
+{ symbol: 'EWY', name: '韓國股市', kind: 'INDEX', fetchSymbol: 'EWY' }
+];
+function usSessionInfo() {
+const now = new Date();
+const et = new Date(now.toLocaleString('en-US', { timeZone: 'America/New_York' }));
+const mins = et.getHours() * 60 + et.getMinutes();
+const dow = et.getDay();
+const fmt = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+if (dow === 0 || dow === 6) return { label: '美股休市（週末）', next: '下一個時段：週一盤前 04:00 ET' };
+if (mins < 240) return { label: '美股休市', next: '下一個時段：盤前 ' + fmt(240) + ' ET' };
+if (mins < 570) return { label: '美股盤前', next: '盤中 ' + fmt(570) + ' ET 開盤' };
+if (mins < 960) return { label: '美股盤中', next: '盤後 ' + fmt(960) + ' ET' };
+if (mins < 1200) return { label: '美股盤後', next: '下一個時段：盤前 ' + fmt(240) + ' ET' };
+return { label: '美股休市', next: '下一個時段：盤前 ' + fmt(240) + ' ET' };
+}
 async function renderIntl() {
 const el = $('us-list');
 el.innerHTML = '<div class="loading">美股報價載入中…</div>';
 await Promise.all(S.usWatchlist.map(async item => {
 try { S.usQuotes[item.symbol] = await D.fetchUsQuote(item);} catch (e) { S.usQuotes[item.symbol] = null;}
 }));
+async function renderIntlTiles() {
+const sess = usSessionInfo();
+$('intl-session').textContent = sess.label + '・' + sess.next;
+const box = $('intl-tiles');
+const quotes = {};
+await Promise.all(INTL_TILES.map(async t => {
+try { quotes[t.symbol] = await D.fetchUsQuote(t); } catch (e) { quotes[t.symbol] = null; }
+}));
+box.innerHTML = INTL_TILES.map(t => {
+const q = quotes[t.symbol];
+if (!q) return '<div class="tile" data-intl="' + t.symbol + '"><div class="t-name">' + esc(t.name) + '（' + t.symbol + '）</div><div class="t-price">--</div><div class="t-chg muted">載入中</div></div>';
+return '<div class="tile" data-intl="' + t.symbol + '"><div class="t-name">' + esc(t.name) + '（' + t.symbol + '）</div>' +
+'<div class="t-price ' + chgClass(q.change) + '">' + Fmt.price(q.price) + '</div>' +
+'<div class="t-chg ' + chgClass(q.change) + '">' + (q.change >= 0 ? '▲' : '▼') + ' ' + Fmt.price(Math.abs(q.change)) + '（' + Fmt.pct(q.changePct) + '）</div>' +
+'<div class="t-sub">' + esc(q.source) + (q.epochSec ? '・' + TT.hms(q.epochSec).slice(0, 5) : '') + '</div></div>';
+}).join('');
+box.querySelectorAll('[data-intl]').forEach(el => {
+el.addEventListener('click', () => {
+const t = INTL_TILES.find(x => x.symbol === el.getAttribute('data-intl'));
+if (t) openUsDetail({ symbol: t.symbol, name: t.name, kind: 'INDEX', fetchSymbol: t.fetchSymbol, yahooSymbol: t.symbol });
+});
+});
+}
+function usSortedList() {
+const mode = ($('us-sort') && $('us-sort').value) || 'custom';
+const list = S.usWatchlist.slice();
+if (mode === 'change') list.sort((a, b) => ((S.usQuotes[b.symbol] || {}).changePct ?? -999) - ((S.usQuotes[a.symbol] || {}).changePct ?? -999));
+else if (mode === 'volume') list.sort((a, b) => ((S.usQuotes[b.symbol] || {}).volume ?? -1) - ((S.usQuotes[a.symbol] || {}).volume ?? -1));
+return list;
+}
 const renderRows = () => {
-el.innerHTML = S.usWatchlist.map(item => {
+el.innerHTML = usSortedList().map(item => {
 const q = S.usQuotes[item.symbol];
 const c = S.usComputed.get(item.symbol);
-const scoreHtml = c? '<span class="score-badge ' + scoreBadgeClass(c.score.total) + '">' + c.score.total + '</span>'
+const scoreHtml = c ? '<span class="score-badge ' + scoreBadgeClass(c.score.total) + '">' + c.score.total + '</span>'
 : '<span class="score-badge pending">…</span>';
+const kindLabel = item.kind === 'INDEX' ? '・指數ETF' : item.kind === 'FUTURES' ? '・商品ETF' : '';
+const tools = usEditing ? '<span class="wt-tools"><button data-usmove="-1" data-sym="' + esc(item.symbol) + '" aria-label="上移">↑</button><button data-usmove="1" data-sym="' + esc(item.symbol) + '" aria-label="下移">↓</button><button data-usrename="' + esc(item.symbol) + '" aria-label="改名">✎</button><button data-usdel="' + esc(item.symbol) + '" aria-label="移除">✕</button></span>' : '';
 return '<div class="stock-row" data-us="' + esc(item.symbol) + '">' +
-'<div class="s-main"><div class="s-name">' + esc(item.name) + '</div><div class="s-code">' + esc(item.symbol) + (item.kind!== 'STOCK'? '・' + (item.kind === 'INDEX'? '指數': '期貨'): '') + '</div></div>' +
-'<div class="s-price"><div class="p ' + chgClass(q? q.change: null) + '">' + (q? Fmt.price(q.price): '--') + '</div>' +
-'<div class="c ' + chgClass(q? q.change: null) + '">' + (q? Fmt.pct(q.changePct): '--') + '</div></div>' +
-'<div class="s-score">' + scoreHtml + '</div>' +
-(usEditing? '<button class="s-del" data-usdel="' + esc(item.symbol) + '">✕</button>': '') + '</div>';
+'<div class="s-main"><div class="s-name">' + esc(item.name) + '</div><div class="s-code">' + esc(item.symbol) + kindLabel + (q && q.volume ? '・量 ' + Fmt.int(q.volume) : '') + (q && q.epochSec ? '・' + TT.hms(q.epochSec).slice(0, 5) : '') + '</div></div>' +
+'<div class="s-price"><div class="p ' + chgClass(q ? q.change : null) + '">' + (q ? Fmt.price(q.price) : '--') + '</div>' +
+'<div class="c ' + chgClass(q ? q.change : null) + '">' + (q ? Fmt.pct(q.changePct) : '--') + '</div></div>' +
+'<div class="s-score">' + scoreHtml + '</div>' + tools + '</div>';
 }).join('');
 el.querySelectorAll('[data-us]').forEach(row => {
 row.addEventListener('click', e => {
-if (e.target.classList.contains('s-del')) return;
+if (e.target.closest('[data-usdel],[data-usmove],[data-usrename]')) return;
 const item = S.usWatchlist.find(x => x.symbol === row.getAttribute('data-us'));
 if (item) openUsDetail(item);
 });
@@ -1088,15 +1985,40 @@ if (item) openUsDetail(item);
 el.querySelectorAll('[data-usdel]').forEach(btn => {
 btn.addEventListener('click', e => {
 e.stopPropagation();
-S.usWatchlist = S.usWatchlist.filter(x => x.symbol!== btn.getAttribute('data-usdel'));
+const sym = btn.getAttribute('data-usdel');
+if (!confirm('從美股自選移除 ' + sym + '？')) return;
+S.usWatchlist = S.usWatchlist.filter(x => x.symbol !== sym);
 LS.set('us_watchlist', S.usWatchlist);
 renderRows();
 });
 });
+el.querySelectorAll('[data-usmove]').forEach(btn => {
+btn.addEventListener('click', e => {
+e.stopPropagation();
+const sym = btn.getAttribute('data-sym');
+const dir = +btn.getAttribute('data-usmove');
+const i = S.usWatchlist.findIndex(x => x.symbol === sym);
+const j = i + dir;
+if (i < 0 || j < 0 || j >= S.usWatchlist.length) return;
+[S.usWatchlist[i], S.usWatchlist[j]] = [S.usWatchlist[j], S.usWatchlist[i]];
+LS.set('us_watchlist', S.usWatchlist);
+renderRows();
+});
+});
+el.querySelectorAll('[data-usrename]').forEach(btn => {
+btn.addEventListener('click', e => {
+e.stopPropagation();
+const sym = btn.getAttribute('data-usrename');
+const item = S.usWatchlist.find(x => x.symbol === sym);
+const name = prompt('中文名稱（' + sym + '）', item ? item.name : '');
+if (name && name.trim()) { item.name = name.trim(); LS.set('us_watchlist', S.usWatchlist); renderRows(); }
+});
+});
 };
 renderRows();
+renderIntlTiles().catch(() => {});
 $('us-note').textContent = '美股報價：鉅亨美股。評分以日K線型/量能/動能計算（美股無三大法人籌碼，籌碼以中性計）。虛擬參考，非投資建議。';
-$('btn-us-edit').textContent = usEditing? '完成': '編輯';
+$('btn-us-edit').textContent = usEditing ? '完成' : '編輯';
 // scores progressively
 for (const item of S.usWatchlist) {
 if (S.usComputed.has(item.symbol)) continue;
@@ -1105,29 +2027,107 @@ const bars = await D.fetchUsBars(item.symbol, item.kind, item.yahooSymbol);
 if (bars.length >= 25) {
 const ind = window.Indicators.compute(bars);
 const score = window.BullBear.score(bars, ind, null);
-S.usComputed.set(item.symbol, { bars, ind, score});
+S.usComputed.set(item.symbol, { bars, ind, score });
 renderRows();
 }
-} catch (e) { /* score unavailable */}
+} catch (e) { /* score unavailable */ }
 }
 }
-async function renderCalendar() {
-const el = $('calendar-list');
-if (!el.innerHTML) el.innerHTML = '<div class="loading">行事曆載入中…</div>';
-const { events, ffOk} = await D.fetchCalendar();
-const now = D.nowSec();
-const upcoming = events.filter(e => e.epochSec >= now - 86400).slice(0, 12);
-el.innerHTML = upcoming.map(e => {
-const p = TT.taipeiParts(e.epochSec);
-const when = String(p.mo).padStart(2, '0') + '/' + String(p.d).padStart(2, '0') + ' ' +
-String(p.h).padStart(2, '0') + ':' + String(p.mi).padStart(2, '0');
-const past = e.epochSec < now;
-return '<div class="cal-item"><div class="cal-when">' + when + '<br>台北時間</div>' +
-'<div><span class="cal-stars">' + '★'.repeat(e.stars) + '</span> ' + esc(e.nameZh) +
-(e.actual? ' <b class="amber">實際 ' + esc(e.actual) + '</b>': '') +
-'<div class="news-meta">' + (e.forecast? '預估 ' + esc(e.forecast) + '・': '') + (e.previous? '前值 ' + esc(e.previous): '') +
-(past &&!e.actual? '（已公布，實際值待補）': '') + '</div></div></div>';
-}).join('') + '<div class="note">' + (ffOk? '來源：ForexFactory（僅美國 High/Medium 事件）＋內建 CPI/FOMC。': '來源：內建 CPI/FOMC 與非農慣例日期（預估以官方公告為準）。') + '公布前 30 分鐘與公布後請留意波動。</div>';
+let calendarWeek = 'this';
+let calendarCache = null;
+const CAL_WHY = {
+  'CPI m/m': 'CPI 是聯準會看通膨最核心的月度指標：高於預期通常推升升息/延後降息預期，美債殖利率與美元走強、科技股承壓；低於預期則相反。',
+  'Core CPI m/m': '核心 CPI 剔除食物與能源，反映 underlying 通膨趨勢，聯準會特別重視黏著的服務通膨。',
+  'PPI m/m': 'PPI 是生產端價格，領先 CPI 數月：PPI 走高代表企業成本壓力上升，之後可能傳導到消費者物價與企業毛利。',
+  'Non-Farm Employment Change': '非農就業是美國勞動市場最重要指標：就業太強代表經濟過熱、降息延後；太弱則衰退疑慮升溫。公布當下美股與台股夜盤波動通常最大。',
+  'Unemployment Rate': '失業率上升代表勞動市場降溫，是聯準會轉向寬鬆的關鍵訊號之一。',
+  'Federal Funds Rate': 'FOMC 利率決議直接決定美元資金成本，影響美股估值、美元匯率與外資對台股的資金流向；聲明與記者會的語氣同樣重要。',
+  'Retail Sales m/m': '零售銷售反映美國消費者支出動能（占 GDP 約七成），太強代表需求旺盛、通膨壓力難降。',
+  'GDP q/q': 'GDP 季增率是經濟成長總成績單，連續負成長即技術性衰退，會改變市場對企業獲利的預期。',
+  'ISM Manufacturing PMI': 'ISM 製造業 PMI 高於 50 代表擴張，與半導體/電子供應鏈訂單高度相關。',
+  'ISM Services PMI': 'ISM 服務業 PMI 反映占美國經濟大宗的服務業景氣與價格壓力。',
+  'Unemployment Claims': '初領失業救濟金是每週即時的勞動市場溫度計，連續攀升常是景氣轉弱的早期訊號。',
+  'PCE Price Index m/m': 'PCE 是聯準會偏好的通膨指標（2% 目標即以 PCE 衡量），核心 PCE 的黏著程度決定降息節奏。',
+  'Core PCE Price Index m/m': '核心 PCE 是聯準會 2% 通膨目標的正式衡量指標，公布後常直接改變降息預期。'
+};
+function calNum(s) {
+  if (s == null) return null;
+  const m = String(s).replace(/,/g, '').match(/-?\d+(\.\d+)?/);
+  return m ? parseFloat(m[0]) : null;
+}
+function calWeekRange(offsetWeeks) {
+  const now = D.nowSec();
+  const p = TT.taipeiParts(now);
+  const dowMon = (p.dow + 6) % 7; // Mon=0 .. Sun=6 (p.dow: Mon=1..Sun=7)
+  const startDate = new Date(Date.UTC(p.y, p.mo - 1, p.d - dowMon + offsetWeeks * 7));
+  const startIso = startDate.toISOString().slice(0, 10);
+  const startEpoch = Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth(), startDate.getUTCDate(), -8) / 1000;
+  return { startEpoch, endEpoch: startEpoch + 7 * 86400, startIso };
+}
+async function renderCalendar(force) {
+  const el = $('calendar-list');
+  if (!el) return;
+  if (!el.innerHTML) el.innerHTML = '<div class="loading">行事曆載入中…</div>';
+  if (!calendarCache || force) {
+    const r = await D.fetchCalendar(!!force);
+    calendarCache = r;
+  }
+  const { events, ffOk, checkedAt } = calendarCache;
+  const now = D.nowSec();
+  const range = calWeekRange(calendarWeek === 'next' ? 1 : 0);
+  const inWeek = events.filter(e => e.epochSec >= range.startEpoch - 86400 && e.epochSec < range.endEpoch)
+    .sort((a, b) => a.epochSec - b.epochSec);
+  const nextEvent = events.filter(e => e.epochSec > now).sort((a, b) => a.epochSec - b.epochSec)[0];
+  const countdown = nextEvent ? (() => {
+    const diff = nextEvent.epochSec - now;
+    const d = Math.floor(diff / 86400), h = Math.floor(diff % 86400 / 3600), m = Math.floor(diff % 3600 / 60);
+    return '下一個大事：' + esc(nextEvent.nameZh) + '（' + (d > 0 ? d + ' 天 ' : '') + h + ' 小時 ' + m + ' 分後）';
+  })() : '近期無已排定的美國大事。';
+  const todayIso = D.todayIso();
+  const byDay = new Map();
+  for (const e of inWeek) {
+    const iso = TT.taipeiDateIso(e.epochSec);
+    if (!byDay.has(iso)) byDay.set(iso, []);
+    byDay.get(iso).push(e);
+  }
+  let html = '<div class="cal-controls"><div class="period-tools">' +
+    '<button data-cal-week="this" class="' + (calendarWeek === 'this' ? 'active' : '') + '">本週</button>' +
+    '<button data-cal-week="next" class="' + (calendarWeek === 'next' ? 'active' : '') + '">下週</button></div>' +
+    '<button class="mini-btn" id="cal-retry">更新實際值</button></div>' +
+    '<div class="cal-countdown">' + countdown + '</div>';
+  if (!inWeek.length) html += '<div class="loading">' + (calendarWeek === 'this' ? '本週' : '下週') + '尚無已排定的美國大事。</div>';
+  for (const [iso, dayEvents] of [...byDay.entries()].sort()) {
+    const isToday = iso === todayIso;
+    html += '<div class="cal-day' + (isToday ? ' today' : '') + '">' + Fmt.dateSlash(iso) + (isToday ? '・今天' : '') + '</div>';
+    for (const e of dayEvents) {
+      const p = TT.taipeiParts(e.epochSec);
+      const when = String(p.h).padStart(2, '0') + ':' + String(p.mi).padStart(2, '0');
+      const past = e.epochSec < now;
+      const aNum = calNum(e.actual), fNum = calNum(e.forecast);
+      let beat = '';
+      if (aNum != null && fNum != null) beat = aNum > fNum ? ' <span class="up">高於預期</span>' : aNum < fNum ? ' <span class="down">低於預期</span>' : ' <span class="flat">符合預期</span>';
+      const why = CAL_WHY[e.ffTitle] || '美國重要經濟數據，會影響聯準會利率預期、美元與美股走勢，進而牽動台股外資動向。';
+      html += '<div class="cal-item"><div class="cal-when">' + when + '<br>台北時間</div>' +
+        '<div class="cal-main"><span class="cal-stars">' + '★'.repeat(e.stars || 2) + '</span> ' + esc(e.nameZh) +
+        (e.actual ? ' <b class="amber">實際 ' + esc(e.actual) + '</b>' + beat : '') +
+        '<div class="news-meta">' + (e.forecast ? '預估 ' + esc(e.forecast) + '・' : '') + (e.previous ? '前值 ' + esc(e.previous) : '') +
+        (past && !e.actual ? '（已公布，實際值待補）' : '') +
+        (e.actual ? '・實際值來源 ' + esc(e.actualSource || 'ForexFactory') + (e.actualAt ? '・取得於 ' + TT.hms(e.actualAt) : '') : '') + '</div>' +
+        '<details class="cal-why"><summary>為什麼重要</summary><div class="note">' + esc(why) + '</div></details></div></div>';
+    }
+  }
+  html += '<div class="note">' + (ffOk ? '來源：ForexFactory（僅美國 High/Medium 事件）＋內建 CPI/PPI/FOMC/非農官方排程；實際值優先 BLS 官方 API。' : '來源：內建 CPI/PPI/FOMC 官方排程與非農慣例日期；實際值由 BLS 官方 API 補上。') +
+    (checkedAt ? '上次檢查 ' + TT.hms(checkedAt) + '。' : '') + '公布前 30 分鐘與公布後請留意波動。</div>';
+  el.innerHTML = html;
+  el.querySelectorAll('[data-cal-week]').forEach(btn => {
+    btn.addEventListener('click', () => { calendarWeek = btn.getAttribute('data-cal-week'); renderCalendar(); });
+  });
+  const retry = $('cal-retry');
+  if (retry) retry.addEventListener('click', async () => {
+    retry.disabled = true; retry.textContent = '更新中…';
+    calendarCache = null;
+    await renderCalendar(true);
+  });
 }
 
 // ---------- info: calendar + holder ranking ----------
@@ -1168,7 +2168,7 @@ await fillNames(stillNameless);
 }
 const n = holderExpanded? 30: 10;
 const col = (list, label, cls) => '<div><h3 class="' + cls + '">' + label + '</h3>' +
-list.slice(0, n).map(r => '<div class="rank-row" data-code="' + esc(r.code) + '" data-ex="' + esc(r.ex) + '"><span class="r-name">' + esc(r.name) + '</span><span class="r-sub">' + esc(r.code) + '</span><span class="r-val ' + cls + '">' + (r.dPp >= 0? '+': '') + r.dPp.toFixed(2) + 'pp</span></div>').join('') + '</div>';
+list.slice(0, n).map(r => '<div class="rank-row" data-code="' + esc(r.code) + '" data-ex="' + esc(r.ex) + '"><span class="r-name">' + esc(r.name) + '</span><span class="r-sub">' + esc(r.code) + '・大戶比率 ' + r.pctNow.toFixed(2) + '%（上週 ' + r.pctPrev.toFixed(2) + '%）・' + Fmt.signedInt(r.dLots) + ' 張</span><span class="r-val ' + cls + '">' + (r.dPp >= 0? '+': '') + r.dPp.toFixed(2) + 'pp</span></div>').join('') + '</div>';
 el.innerHTML = '<div class="two-col">' + col(up, '大戶持股增加', 'up') + col(down, '大戶持股減少', 'down') + '</div>' +
 '<div class="note">大戶＝持股 400 張以上（集保分級 12–15 級合計）。比較 ' + Fmt.dateSlash(D.rocToIso(S.holder.prevWeek)) + ' → ' + Fmt.dateSlash(D.rocToIso(S.holder.latestWeek)) +
 '・成交值前100＋自選・共比對 ' + compared + ' 檔' +
@@ -1177,50 +2177,87 @@ el.innerHTML = '<div class="two-col">' + col(up, '大戶持股增加', 'up') + c
 '<div style="display:flex;gap:8px;margin-top:8px"><button class="mini-btn" id="holder-more">' + (holderExpanded? '收合': '更多（Top 30）') + '</button>' +
 '<button class="mini-btn" id="holder-share">分享排行</button></div>';
 el.querySelectorAll('[data-code]').forEach(row => {
-row.addEventListener('click', () => openDetail(row.getAttribute('data-code'), row.getAttribute('data-ex'), S.ranking));
+row.addEventListener('click', () => {
+const code = row.getAttribute('data-code');
+const inUp = up.some(r => r.code === code);
+const ctx = (inUp ? up : down).slice(0, n).map(r => ({ code: r.code, name: r.name, ex: r.ex }));
+openDetail(code, row.getAttribute('data-ex'), ctx, 'info', inUp ? '大戶增加' : '大戶減少');
+});
 });
 $('holder-more').addEventListener('click', () => { holderExpanded =!holderExpanded; renderHolder();});
 $('holder-share').addEventListener('click', async () => {
-let text = '🐧 本週大戶持股增減排行（400張以上）\n' + Fmt.dateSlash(D.rocToIso(S.holder.prevWeek)) + ' → ' + Fmt.dateSlash(D.rocToIso(S.holder.latestWeek)) + '\n\n\n';
-text += up.slice(0, 10).map((r, i) => (i + 1) + '. ' + r.name + '（' + r.code + '）+' + r.dPp.toFixed(2) + 'pp').join('\n');
-text += '\n\n\n' + down.slice(0, 10).map((r, i) => (i + 1) + '. ' + r.name + '（' + r.code + '）' + r.dPp.toFixed(2) + 'pp').join('\n');
-text += '\n\n資料來源：集保結算所（TDCC）・虛擬參考，非投資建議\n（台股即時看盤・網頁版）';
-await shareText('大戶持股增減排行', text);
+const lines = [{ text: '大戶持股增加 Top 10', cls: 'head' }];
+up.slice(0, 10).forEach((r, i) => lines.push({ text: (i + 1) + '. ' + r.name + '（' + r.code + '）+' + r.dPp.toFixed(2) + 'pp・' + r.pctNow.toFixed(2) + '%', cls: 'up' }));
+lines.push({ text: '大戶持股減少 Top 10', cls: 'head' });
+down.slice(0, 10).forEach((r, i) => lines.push({ text: (i + 1) + '. ' + r.name + '（' + r.code + '）' + r.dPp.toFixed(2) + 'pp・' + r.pctNow.toFixed(2) + '%', cls: 'down' }));
+shareCardImage('本週大戶持股增減排行', Fmt.dateSlash(D.rocToIso(S.holder.prevWeek)) + ' → ' + Fmt.dateSlash(D.rocToIso(S.holder.latestWeek)) + '・400張以上・成交值前100＋自選',
+lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參考非投資建議');
 });
 }
 
   // ---------- detail ----------
+  const viewScroll = {};
+  let activeView = 'home';
   function showView(name) {
+    viewScroll[activeView] = window.scrollY;
     for (const v of ['home', 'watch', 'penguin', 'after', 'intl', 'info', 'detail']) {
       $('view-' + v).classList.toggle('hidden', v !== name);
     }
     document.querySelectorAll('#tabbar .tab').forEach(t => {
       t.classList.toggle('active', t.getAttribute('data-view') === name);
     });
-    window.scrollTo(0, 0);
+    // Detail is its own screen (APK DetailActivity): no tab bar.
+    $('tabbar').classList.toggle('hidden', name === 'detail');
+    activeView = name;
+    window.scrollTo(0, name === 'detail' ? 0 : (viewScroll[name] || 0));
   }
   function ratingClass(level) { return level >= 1 ? 'rating-good' : level <= -1 ? 'rating-bad' : 'rating-mid'; }
+  function combineLineHtml(v) {
+    // Colorize 籌碼/量能 segments (APK combineLine spans).
+    let line = esc(v.combineLine || '');
+    if (v.chipsPhrase) {
+      const buy = /認養|進駐|低接/.test(v.chipsPhrase);
+      const sell = /賣壓/.test(v.chipsPhrase);
+      line = line.replace(esc(v.chipsPhrase), '<span class="' + (buy ? 'up' : sell ? 'down' : 'flat') + '">' + esc(v.chipsPhrase) + '</span>');
+    }
+    if (v.volumePhrase) {
+      const good = /價漲量增|爆量上攻/.test(v.volumePhrase);
+      const bad = /爆量下殺|量價背離|量能窒息/.test(v.volumePhrase);
+      line = line.replace(esc(v.volumePhrase), '<span class="' + (good ? 'up' : bad ? 'down' : 'flat') + '">' + esc(v.volumePhrase) + '</span>');
+    }
+    return line;
+  }
   function verdictHtml(v) {
     if (!v) return '<div class="loading">線型評比計算中…</div>';
+    // APK 簡潔 default: two clean lines + advice; detail behind a tap.
     let html = '<div class="verdict-head">' + esc(v.pattern) + '<span class="rating ' + ratingClass(v.ratingLevel) + '">' + esc(v.rating) + '</span></div>';
     html += '<div class="combine-line">' + esc(v.lineOpportunity) + '</div>';
-    html += '<div class="combine-line">' + esc(v.combineLine) + '</div>';
+    html += '<div class="combine-line">' + combineLineHtml(v) + '</div>';
     const a = v.priceAdvice;
     if (a) {
-      html += '<div class="advice-box"><div class="a-sug">價位建議（虛擬）：' + esc(a.suggestion) + '</div>';
+      const sugCls = (a.category === 'BUY' || a.category === 'POSITION') ? 'up' : (a.category === 'WAIT' ? 'flat' : 'down');
+      const rrPass = a.riskRewardRatio != null && a.riskRewardRatio >= 2 && (a.category === 'BUY' || a.category === 'POSITION');
+      html += '<div class="advice-box"><div class="a-sug ' + sugCls + '">價位建議（虛擬）：' + esc(a.suggestion) + '</div>';
       if (a.stopLine) html += '<div class="a-line amber">' + esc(a.stopLine) + '</div>';
       if (a.targetLine) html += '<div class="a-line amber">' + esc(a.targetLine) + '</div>';
-      if (a.riskRewardLine) html += '<div class="a-line">' + esc(a.riskRewardLine) + '</div>';
-      html += '<div class="note">' + esc(a.basis) + '</div></div>';
+      if (a.riskRewardLine) html += '<div class="a-line ' + (rrPass ? 'up' : 'down') + '">' + esc(a.riskRewardLine) + '</div>';
+      html += '</div>';
     }
+    html += '<details class="verdict-detail"><summary>評比依據（點開看線型/籌碼/量能細節）</summary>';
+    if (a && a.basis) html += '<div class="note">' + esc(a.basis) + '</div>';
     for (const s of v.sections) {
       html += '<div class="section-block"><h3>' + esc(s.title) + '</h3><div class="section-basis">' + esc(s.basis) + '</div>' +
         s.notes.map(n => '<div class="note-item"><span class="n-name">' + esc(n.name) + '</span> <span class="n-detail">' + esc(n.detail) + '</span></div>').join('') + '</div>';
     }
+    html += '</details>';
     return html;
   }
   function judgePanelHtml() {
     if (!S.judge) return '';
+    if (S.judge.error) {
+      return '<div class="judge-panel" id="judge-panel"><div class="judge-error">即時判斷失敗：' + esc(S.judge.error) +
+        '。請確認網路後重試。</div><div class="judge-actions"><button class="mini-btn primary" id="judge-retry">重試</button><button class="mini-btn" id="judge-close">關閉</button></div></div>';
+    }
     const lines = window.LiveJudge.lines(S.judge.result);
     let html = '<div class="judge-panel" id="judge-panel">' +
       lines.map(l => '<div class="judge-line ' + l.kind + '">' + esc(l.text) + '</div>').join('');
@@ -1242,16 +2279,25 @@ await shareText('大戶持股增減排行', text);
       const quote = quoteOf(d.code);
       const c = await ensureComputed(d.code, d.ex, { full: true, force: true });
       let minutes = [];
-      if (inSession()) {
+      try {
         const m = await D.fetchTwMinutes(d.code, d.ex, quote ? quote.prevClose : null);
-        minutes = m ? m.points : [];
+        if (m && m.points && m.points.length) {
+          minutes = m.points;
+          MinuteStore.save(d.code, m.points);
+        }
+      } catch (_) {}
+      if (!minutes.length) {
+        const stored = MinuteStore.latest(d.code);
+        if (stored && stored.points) minutes = stored.points;
       }
       const result = window.LiveJudge.judge(c.bars, quote, minutes, c.series, D.nowSec(), S.quoteSource || '即時');
       S.judge = { result, price: result.price };
       renderDetailHead();
       renderDetailBody(false);
     } catch (e) {
-      toast('即時判斷失敗：' + e.message);
+      S.judge = { error: e && e.message ? e.message : String(e) };
+      renderDetailHead();
+      toast('即時判斷失敗：' + S.judge.error);
     } finally {
       const b2 = $('btn-judge');
       if (b2) { b2.disabled = false; b2.textContent = '即時判斷'; }
@@ -1274,31 +2320,76 @@ await shareText('大戶持股增減排行', text);
       ['資料日', q && q.date ? Fmt.mmdd(D.rocToIso(q.date)) : (c ? Fmt.mmdd(c.dataDate) : '--')],
       ['來源', S.quoteSource || '--']
     ].map(([k, v]) => '<div><span class="k">' + k + '</span> <span class="v">' + esc(v) + '</span></div>').join('');
+    const navLabel = d.list.length > 1 ? '<span class="nav-pos">' + esc(d.sourceLabel || '清單') + ' ' + (d.index + 1) + '/' + d.list.length + '</span>' : '';
+    const staleWarn = c && c.dataDate && c.dataDate < D.expectedLastBarDate()
+      ? '<div class="stale-warn">⚠ 非今日資料：日K最新為 ' + Fmt.dateSlash(c.dataDate) + '（資料源延遲或休市），評分以該日計算。</div>' : '';
     return '<div class="detail-nav">' +
       '<button class="nav-btn" id="d-back">‹ 返回</button>' +
-      '<button class="nav-btn" id="d-prev" ' + (d.index > 0 ? '' : 'disabled') + '>上一檔</button>' +
-      '<button class="nav-btn" id="d-next" ' + (d.index < d.list.length - 1 ? '' : 'disabled') + '>下一檔</button>' +
+      (d.list.length > 1 ? '<button class="nav-btn" id="d-prev">‹ 上一檔</button>' + navLabel + '<button class="nav-btn" id="d-next">下一檔 ›</button>' : '') +
       '<span class="spacer"></span>' +
-      '<button class="mini-btn" id="d-watch">' + (inWatch ? '★ 已在自選' : '☆ 加入自選') + '</button></div>' +
+      '<button class="mini-btn" id="d-watch">' + (inWatch ? '★ 已在自選' : '☆ 加入自選') + '</button></div>' + staleWarn +
       '<div class="detail-head"><div class="dh-top"><span class="dh-name">' + esc(m.name) + '</span><span class="muted">' + esc(d.code) + (d.ex === 'otc' ? '・上櫃' : '・上市') + '</span>' +
       '<span class="dh-price ' + chgClass(chg) + '">' + Fmt.price(price) + '</span>' +
       '<span class="dh-chg ' + chgClass(chg) + '">' + (chg != null ? (chg >= 0 ? '▲' : '▼') + ' ' + Fmt.price(Math.abs(chg)) + '（' + Fmt.pct(pct) + '）' : '') + '</span>' +
       (c ? '<span class="score-badge ' + scoreBadgeClass(c.score.total) + '">' + c.score.total + '</span><span class="muted">' + esc(c.score.label) + '</span>' : '') +
       '<span class="spacer" style="flex:1"></span><button class="judge-btn" id="btn-judge">即時判斷</button></div>' +
-      '<div class="dh-grid">' + grid + '</div>' + judgePanelHtml() + '</div>';
+      '<div class="dh-grid">' + grid + '</div>' +
+      '<div class="dh-chips" id="dh-chips"></div><div class="dh-sector" id="dh-sector"></div>' + judgePanelHtml() + '</div>';
   }
   function renderDetailHead() {
     const head = $('detail-head-wrap');
     if (!head) return;
     head.innerHTML = detailHeadHtml();
     bindDetailHead();
+    renderStickyBar();
+  }
+  function renderStickyBar() {
+    const bar = $('sticky-bar');
+    const d = S.detail;
+    if (!bar || !d || d.kind !== 'tw') return;
+    const m = metaOf(d.code);
+    const q = quoteOf(d.code);
+    const c = S.computed.get(d.code.toUpperCase());
+    const price = q && q.price != null ? q.price : (c && c.liveBars.length ? c.liveBars[c.liveBars.length - 1].close : null);
+    const pct = q ? D.quoteChangePct(q) : null;
+    const inWatch = S.watchlist.includes(d.code);
+    bar.innerHTML = '<button class="nav-btn" id="sb-back">‹</button>' +
+      '<span class="sb-name">' + esc(m.name) + '</span><span class="muted">' + esc(d.code) + '</span>' +
+      '<span class="sb-price ' + chgClass(pct) + '">' + Fmt.price(price) + '</span>' +
+      '<span class="' + chgClass(pct) + '">' + Fmt.pct(pct) + '</span>' +
+      '<span class="spacer"></span>' +
+      (d.list.length > 1 ? '<button class="nav-btn" id="sb-prev">‹</button><button class="nav-btn" id="sb-next">›</button>' : '') +
+      '<button class="nav-btn" id="sb-watch">' + (inWatch ? '★' : '☆') + '</button>' +
+      '<button class="nav-btn" id="sb-refresh">↻</button>';
+    $('sb-back').addEventListener('click', () => { S.judge = null; showView(d.returnView || 'home'); });
+    const pv = $('sb-prev'), nx = $('sb-next');
+    if (pv) pv.addEventListener('click', () => navDetail(-1));
+    if (nx) nx.addEventListener('click', () => navDetail(1));
+    $('sb-watch').addEventListener('click', () => $('d-watch') && $('d-watch').click());
+    $('sb-refresh').addEventListener('click', manualRefresh);
+  }
+  window.addEventListener('scroll', () => {
+    const bar = $('sticky-bar');
+    if (!bar) return;
+    bar.classList.toggle('hidden', !(S.detail && S.detail.kind === 'tw' && window.scrollY > 240));
+  }, { passive: true });
+  // Rapid-tap gate (APK DetailNavGate): taps queue the latest target index.
+  let navPending = null;
+  function navDetail(delta) {
+    const d = S.detail;
+    if (!d || d.list.length < 2) return;
+    const base = navPending != null ? navPending : d.index;
+    const target = ((base + delta) % d.list.length + d.list.length) % d.list.length; // wrap both ends
+    navPending = target;
+    const t = d.list[target];
+    openDetail(t.code, t.ex, d.list, d.returnView, d.sourceLabel);
   }
   function bindDetailHead() {
     const d = S.detail;
     $('d-back').addEventListener('click', () => { S.judge = null; showView(d.returnView || 'home'); });
     const pv = $('d-prev'), nx = $('d-next');
-    if (pv) pv.addEventListener('click', () => { if (d.index > 0) { const t = d.list[d.index - 1]; openDetail(t.code, t.ex, d.list, d.returnView); } });
-    if (nx) nx.addEventListener('click', () => { if (d.index < d.list.length - 1) { const t = d.list[d.index + 1]; openDetail(t.code, t.ex, d.list, d.returnView); } });
+    if (pv) pv.addEventListener('click', () => navDetail(-1));
+    if (nx) nx.addEventListener('click', () => navDetail(1));
     $('d-watch').addEventListener('click', () => {
       if (S.watchlist.includes(d.code)) { S.watchlist = S.watchlist.filter(c => c !== d.code); toast('已移出自選'); }
       else { S.watchlist.push(d.code); toast('已加入自選'); }
@@ -1306,19 +2397,22 @@ await shareText('大戶持股增減排行', text);
       renderDetailHead(); renderWatch();
     });
     $('btn-judge').addEventListener('click', runJudge);
-    const rr = $('judge-rerun'), jc = $('judge-close');
+    const rr = $('judge-rerun'), jc = $('judge-close'), jr = $('judge-retry');
     if (rr) rr.addEventListener('click', runJudge);
+    if (jr) jr.addEventListener('click', runJudge);
     if (jc) jc.addEventListener('click', () => { S.judge = null; renderDetailHead(); });
   }
-  async function openDetail(code, ex, list, returnView) {
+  async function openDetail(code, ex, list, returnView, sourceLabel) {
     const listCtx = (list && list.length ? list : [{ code, name: metaOf(code).name, ex }])
       .map(x => ({ code: x.code, name: x.name || metaOf(x.code).name, ex: x.ex || metaOf(x.code).ex }));
     let index = listCtx.findIndex(x => x.code === code);
     if (index < 0) { listCtx.push({ code, name: metaOf(code).name, ex }); index = listCtx.length - 1; }
-    S.detail = { code, ex, list: listCtx, index, kind: 'tw', returnView: returnView || currentView() };
+    navPending = index;
+    S.detail = { code, ex, list: listCtx, index, kind: 'tw', returnView: returnView || currentView(),
+      sourceLabel: sourceLabel || (listCtx === S.ranking || (list && list === S.ranking) ? '排行' : '清單') };
     S.judge = null;
     showView('detail');
-    $('view-detail').innerHTML = '<div id="detail-head-wrap"></div><div id="detail-body"><div class="card"><div class="loading">個股資料載入中…</div></div></div>';
+    $('view-detail').innerHTML = '<div id="sticky-bar" class="sticky-bar hidden"></div><div id="detail-head-wrap"></div><div id="detail-body"><div class="card"><div class="loading">個股資料載入中…</div></div></div>';
     renderDetailHead();
     await refreshQuotes([{ code, ex }]);
     renderDetailHead();
@@ -1348,17 +2442,23 @@ await shareText('大戶持股增減排行', text);
     const advice = c.verdict ? c.verdict.priceAdvice : null;
     let html = '';
     // minutes
-    html += '<div class="card"><div class="card-head"><h2>分時走勢</h2><span class="muted" id="minutes-note"></span></div><canvas class="minutes" id="minutes-canvas"></canvas></div>';
+    html += '<div class="card"><div class="card-head"><h2>分時走勢</h2><span class="muted" id="minutes-note"></span>' +
+      '<button class="mini-btn" id="sig-toggle">訊號：' + (showSignalsPref() ? '開' : '關') + '</button></div>' +
+      '<canvas class="minutes" id="minutes-canvas"></canvas><div id="sig-list"></div></div>';
     // K chart
-    html += '<div class="card"><div class="card-head"><h2>技術線型評比</h2><span class="muted">資料日 ' + Fmt.dateSlash(c.dataDate) + '</span></div>' +
-      '<div class="ma-legend"><span><span class="sw" style="background:#f0b429"></span>MA5</span><span><span class="sw" style="background:#58a6ff"></span>MA10（十日線）</span><span><span class="sw" style="background:#bc8cff"></span>MA20（月線）</span><span><span class="sw" style="background:#8b949e"></span>MA60（季線）</span><span>布林通道（20,2σ）</span><span class="amber">┄ 止損/停利（虛擬）</span></div>' +
+    const savedSub = LS.get('detail_subplot', 'volume');
+    html += '<div class="card" id="k-card"><div class="card-head"><h2>技術線型評比</h2><span class="muted">資料日 ' + Fmt.dateSlash(c.dataDate) + '</span>' +
+      '<button class="mini-btn" id="chart-full">全螢幕</button></div>' +
+      '<div class="period-tools" id="k-period-tools">' +
+      '<button data-kp="min">即時</button><button data-kp="day" class="active">日</button><button data-kp="week">週</button><button data-kp="month">月</button></div>' +
+      '<div class="ma-legend"><span><span class="sw" style="background:#f2cc60"></span>MA5</span><span><span class="sw" style="background:#58a6ff"></span>MA10（十日線）</span><span><span class="sw" style="background:#bc8cff"></span>MA20（月線）</span><span><span class="sw" style="background:#8b949e"></span>MA60（季線）</span><span><span class="sw" style="background:#22d3ee"></span>布林通道（20,2σ）</span><span class="amber">┄ 止損/停利（虛擬）</span></div>' +
       '<canvas class="chart" id="k-canvas"></canvas>' +
       '<div class="ohlc-readout" id="ohlc-readout"></div>' +
       '<div class="chart-tools" id="subplot-tools">' +
       [['volume', '成交量'], ['macd', 'MACD'], ['kd', 'KD'], ['rsi', 'RSI'], ['insti', '法人'], ['holder', '大戶比率']].map(([k, label]) =>
-        '<button class="chip-btn' + (k === 'volume' ? ' active' : '') + '" data-sub="' + k + '">' + label + '</button>').join('') +
+        '<button class="chip-btn' + (k === savedSub ? ' active' : '') + '" data-sub="' + k + '">' + label + '</button>').join('') +
       '<button class="chip-btn" id="chart-reset">重置縮放</button></div>' +
-      '<div class="note">預設顯示約 60 根日K（3 個月）；雙指縮放、拖曳平移、點選看 OHLC、雙擊重置。紅漲綠跌（台股慣例）。</div></div>';
+      '<div class="note">預設顯示約 60 根日K（3 個月）；雙指縮放、拖曳平移、點選看 OHLC、雙擊重置。紅漲綠跌（台股慣例）。止損/停利虛線僅在價格範圍內顯示。</div></div>';
     // verdict + score
     html += '<div class="card"><div class="card-head"><h2>老王線型評比</h2><span class="muted">十日線一條線判讀</span></div>' + verdictHtml(c.verdict) + '</div>';
     html += '<div class="card">' + scoreCardHtml('多空評分（0–100）', c.score, c.dataDate) +
@@ -1369,6 +2469,7 @@ await shareText('大戶持股增減排行', text);
     }
     // margin / sbl / valuation / holder
     html += '<div class="card"><div class="card-head"><h2>融資融券・借券・估值・大戶</h2></div><div id="extra-box"><div class="loading">載入中…</div></div></div>';
+    html += '<div class="card"><div class="card-head"><h2>主力券商進出</h2></div><div id="mainforce-box"><div class="loading">載入中…</div></div></div>';
     // sector peers
     const sec = S.sectorInfo.get(d.code);
     if (sec) {
@@ -1384,57 +2485,191 @@ await shareText('大戶持股增減排行', text);
     const instiByDate = {};
     if (c.series) for (const s of c.series) instiByDate[s.date] = { foreign: s.foreignLots, trust: s.trustLots, dealer: s.dealerLots };
     const holderByDate = {};
+    for (const pt of D.holderSeries(d.code)) holderByDate[pt.date] = pt.pct;
     if (S.holder && S.holder.changes[d.code]) {
       const ch = S.holder.changes[d.code];
       const prevIso = D.rocToIso(S.holder.prevWeek), latestIso = D.rocToIso(S.holder.latestWeek);
-      if (prevIso) holderByDate[prevIso] = ch.pctPrev;
+      if (prevIso && holderByDate[prevIso] == null) holderByDate[prevIso] = ch.pctPrev;
       if (latestIso) holderByDate[latestIso] = ch.pctNow;
     }
-    S.chart = window.KChart.create(canvas, {
-      onSelect: (bar) => {
-        const el = $('ohlc-readout');
-        if (!el) return;
-        const idx = c.liveBars.findIndex(b => b.date === bar.date);
-        const prev = idx > 0 ? c.liveBars[idx - 1] : null;
-        const chgPct = prev ? (bar.close / prev.close - 1) * 100 : null;
-        el.innerHTML = '<b>' + Fmt.dateSlash(bar.date) + '</b> 開 <b>' + Fmt.price(bar.open) + '</b> 高 <b>' + Fmt.price(bar.high) + '</b> 低 <b>' + Fmt.price(bar.low) + '</b> 收 <b class="' + chgClass(chgPct) + '">' + Fmt.price(bar.close) + '（' + Fmt.pct(chgPct) + '）</b> 量 <b>' + Fmt.lots(Math.round(bar.volumeShares / 1000)) + '</b>' + (bar.isLive ? '・盤中即時' : '');
-      }
+    let kBars = c.liveBars;
+    const readoutFor = (bar) => {
+      const el = $('ohlc-readout');
+      if (!el) return;
+      const idx = kBars.findIndex(b => b.date === bar.date);
+      const prev = idx > 0 ? kBars[idx - 1] : null;
+      const chgPct = prev ? (bar.close / prev.close - 1) * 100 : null;
+      const closes = kBars.map(b => b.close);
+      const ma = n => { const s = window.Indicators.sma(closes, n); return s[idx] != null ? Fmt.price(s[idx]) : '--'; };
+      el.innerHTML = '<b>' + Fmt.dateSlash(bar.date) + '</b> 開 <b>' + Fmt.price(bar.open) + '</b> 高 <b>' + Fmt.price(bar.high) + '</b> 低 <b>' + Fmt.price(bar.low) + '</b> 收 <b class="' + chgClass(chgPct) + '">' + Fmt.price(bar.close) + '（' + Fmt.pct(chgPct) + '）</b> 量 <b>' + Fmt.lots(Math.round(bar.volumeShares / 1000)) + '</b>' + (bar.isLive ? '・盤中即時' : '') +
+        '<br><span class="muted">MA5 ' + ma(5) + '・MA10 ' + ma(10) + '・MA20 ' + ma(20) + '・MA60 ' + ma(60) + '</span>';
+    };
+    S.chart = window.KChart.create(canvas, { onSelect: readoutFor });
+    const applyKData = () => {
+      S.chart.setData(kBars, { instiByDate, holderByDate,
+        stopPrice: advice ? advice.stopPrice : null, targetPrice: advice ? advice.targetPrice : null,
+        breakoutTargetPrice: advice ? advice.breakoutTargetPrice : null });
+      S.chart.setSubplot(LS.get('detail_subplot', 'volume'));
+      if (kBars.length) readoutFor(kBars[kBars.length - 1]);
+    };
+    applyKData();
+    $('k-period-tools').querySelectorAll('[data-kp]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const p = btn.getAttribute('data-kp');
+        $('k-period-tools').querySelectorAll('[data-kp]').forEach(b => b.classList.toggle('active', b === btn));
+        if (p === 'min') {
+          const mc = $('minutes-canvas');
+          if (mc) mc.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return;
+        }
+        kBars = aggregateBars(c.liveBars, p);
+        applyKData();
+      });
     });
-    S.chart.setData(c.liveBars, { instiByDate, holderByDate, stopPrice: advice ? advice.stopPrice : null, targetPrice: advice ? advice.targetPrice : null });
     $('subplot-tools').querySelectorAll('[data-sub]').forEach(btn => {
       btn.addEventListener('click', () => {
         $('subplot-tools').querySelectorAll('[data-sub]').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
+        LS.set('detail_subplot', btn.getAttribute('data-sub'));
         S.chart.setSubplot(btn.getAttribute('data-sub'));
       });
     });
     $('chart-reset').addEventListener('click', () => S.chart.resetView());
-    // minutes
-    D.fetchTwMinutes(d.code, d.ex, q ? q.prevClose : null).then(m => {
+    $('chart-full').addEventListener('click', () => {
+      const card = $('k-card');
+      if (card && card.requestFullscreen) card.requestFullscreen().catch(() => toast('此瀏覽器不支援全螢幕'));
+      else toast('此瀏覽器不支援全螢幕');
+    });
+    // minutes: seed from MinuteStore (weekend/offline shows last trading day),
+    // then fetch fresh, persist, and render with 買/賣 markers + signal list.
+    const renderDetailMinutes = (points, dateIso) => {
       const mc = $('minutes-canvas');
       if (!mc) return;
-      window.KChart.drawMinutes(mc, m ? m.points : [], q ? q.prevClose : null);
+      renderMinutesWithSignals(mc, points, q ? q.prevClose : null, { listEl: $('sig-list') });
       const note = $('minutes-note');
-      if (note) note.textContent = m && m.points.length ? '鉅亨分時・藍線為均價線（VWAP）・資料日 ' + Fmt.mmdd(TT.taipeiDateIso(m.points[m.points.length - 1].epochSec)) : '尚無分時資料';
+      if (note) {
+        note.textContent = points && points.length
+          ? (dateIso === D.todayIso() ? '今日盤中走勢' : Fmt.mmdd(dateIso) + ' 盤中走勢') + '・藍線為均價線（VWAP）'
+          : '尚無分時資料';
+      }
+    };
+    const storedMin = MinuteStore.latest(d.code);
+    if (storedMin) renderDetailMinutes(storedMin.points, storedMin.dateIso);
+    const sigToggle = $('sig-toggle');
+    if (sigToggle) sigToggle.addEventListener('click', () => {
+      LS.set('show_signals', !showSignalsPref());
+      sigToggle.textContent = '訊號：' + (showSignalsPref() ? '開' : '關');
+      const cur = MinuteStore.latest(d.code);
+      if (cur) renderDetailMinutes(cur.points, cur.dateIso);
     });
-    // insti table
+    D.fetchTwMinutes(d.code, d.ex, q ? q.prevClose : null).then(m => {
+      if (!m || !m.points.length) { if (!storedMin) renderDetailMinutes([], null); return; }
+      MinuteStore.save(d.code, m.points);
+      const latest = MinuteStore.latest(d.code);
+      if (latest) renderDetailMinutes(latest.points, latest.dateIso);
+    });
+    // insti table: 今日 + 近5/10/20日累計 summary, then daily rows with ▲▼
     const instiBox = $('insti-box');
     if (instiBox && c.series && c.series.length) {
       $('insti-note').textContent = '資料日 ' + Fmt.dateSlash(c.series[c.series.length - 1].date) + (d.ex === 'otc' ? '・FinMind' : '・證交所 T86');
-      instiBox.innerHTML = '<table class="kv-table"><tr><th>日期</th><th class="insti-name">外資</th><th class="insti-name">投信</th><th class="insti-name">自營商</th><th>合計</th></tr>' +
+      const sumN = (n, key) => c.series.slice(-n).reduce((s, x) => s + (x[key] || 0), 0);
+      const sumRow = (label, n) => '<tr><td>' + label + '</td><td>' + instiCell(sumN(n, 'foreignLots')) + '</td><td>' + instiCell(sumN(n, 'trustLots')) + '</td><td>' + instiCell(sumN(n, 'dealerLots')) + '</td><td>' + instiCell(sumN(n, 'totalLots')) + '</td></tr>';
+      instiBox.innerHTML = '<table class="kv-table"><tr><th>累計</th><th class="insti-name">外資</th><th class="insti-name">投信</th><th class="insti-name">自營商</th><th>合計</th></tr>' +
+        sumRow('今日', 1) + sumRow('近5日', 5) + sumRow('近10日', 10) + sumRow('近20日', 20) + '</table>' +
+        '<table class="kv-table"><tr><th>日期</th><th class="insti-name">外資</th><th class="insti-name">投信</th><th class="insti-name">自營商</th><th>合計</th></tr>' +
         c.series.slice().reverse().map(s => '<tr><td>' + Fmt.mmdd(s.date) + '</td>' +
-          '<td class="' + chgClass(s.foreignLots) + '">' + Fmt.signedInt(s.foreignLots) + '</td>' +
-          '<td class="' + chgClass(s.trustLots) + '">' + Fmt.signedInt(s.trustLots) + '</td>' +
-          '<td class="' + chgClass(s.dealerLots) + '">' + Fmt.signedInt(s.dealerLots) + '</td>' +
-          '<td class="' + chgClass(s.totalLots) + '">' + Fmt.signedInt(s.totalLots) + '</td></tr>').join('') +
-        '</table><div class="note">單位：張。買超紅▲、賣超綠▼（以正負號與顏色表示）。' + (c.chips ? esc(c.chips.basis) : '') + '</div>';
+          '<td>' + instiCell(s.foreignLots) + '</td>' +
+          '<td>' + instiCell(s.trustLots) + '</td>' +
+          '<td>' + instiCell(s.dealerLots) + '</td>' +
+          '<td>' + instiCell(s.totalLots) + '</td></tr>').join('') +
+        '</table><div class="note">單位：張。買超紅▲、賣超綠▼。' + (c.chips ? esc(c.chips.basis) : '') + '</div>';
     }
     // extras
     loadDetailExtras(d, c);
+    loadDetailHeaderExtras(d, c);
     // peers binding
     body.querySelectorAll('.stock-row').forEach(row => {
       row.addEventListener('click', () => openDetail(row.getAttribute('data-code'), row.getAttribute('data-ex'), d.list, d.returnView));
     });
+  }
+  async function loadDetailHeaderExtras(d, c) {
+    const chipsEl = $('dh-chips'), sectorEl = $('dh-sector');
+    if (!chipsEl) return;
+    const q = quoteOf(d.code);
+    const chips = [];
+    // 總量/量增量縮 (broker header): today lots vs yesterday full-day lots.
+    let volText = '';
+    if (q && q.volumeLots != null && c.bars.length >= 2) {
+      const yLots = Math.round(c.bars[c.bars.length - (c.liveBars.length > c.bars.length ? 1 : 2)].volumeShares / 1000);
+      if (yLots > 0) {
+        const pct = (q.volumeLots - yLots) / yLots * 100;
+        volText = '總量 ' + Fmt.int(q.volumeLots) + ' 張・' + (pct >= 0 ? '量增 ' : '量縮 ') + Math.abs(pct).toFixed(0) + '%';
+      }
+    }
+    const rankIdx = S.ranking.findIndex(r => r.code === d.code);
+    if (rankIdx >= 0 && rankIdx < 50) chips.push({ text: '熱門股（成交值第 ' + (rankIdx + 1) + '）', cls: 'chip-hot' });
+    const [dayTrade, mainForce, eps] = await Promise.all([
+      D.fetchDayTradeEligible(d.code, d.ex).catch(() => null),
+      D.fetchMainForce(d.code, d.ex).catch(() => null),
+      D.fetchEpsYoy(d.code).catch(() => null)
+    ]);
+    if (!$('dh-chips')) return;
+    if (dayTrade && dayTrade.eligible) chips.unshift({ text: dayTrade.suspended ? '可當沖（暫停先賣後買）' : '可當沖', cls: 'chip-dt' });
+    if (mainForce) {
+      const buyNet = mainForce.buys.reduce((s, x) => s + Math.abs(x.netLots), 0);
+      const sellNet = mainForce.sells.reduce((s, x) => s + Math.abs(x.netLots), 0);
+      const totalLots = q && q.volumeLots ? q.volumeLots : null;
+      const buyPct = totalLots ? buyNet / totalLots * 100 : 0;
+      const sellPct = totalLots ? sellNet / totalLots * 100 : 0;
+      if (buyNet > 0 || sellNet > 0) {
+        chips.push(buyNet >= sellNet
+          ? { text: buyPct >= 10 ? '主力熱門買超' : '主力買超', cls: 'chip-up' }
+          : { text: sellPct >= 10 ? '主力熱門賣超' : '主力賣超', cls: 'chip-down' });
+      }
+    }
+    if (eps && eps.yoyPct > 0) chips.push({ text: '獲利成長（EPS 年增 ' + eps.yoyPct.toFixed(0) + '%）', cls: 'chip-eps' });
+    chipsEl.innerHTML = (volText ? '<span class="dh-vol">' + esc(volText) + '</span>' : '') +
+      chips.map(ch => '<span class="dh-chip ' + ch.cls + '">' + esc(ch.text) + '</span>').join('');
+    // sector line + 龍頭 (market cap from TDCC-implied shares × price)
+    const sec = S.sectorInfo.get(d.code);
+    if (sectorEl && sec) {
+      let leaderTxt = '';
+      try {
+        if (!S.holder) S.holder = await D.fetchHolderChanges();
+        const peers = [...S.sectorInfo.entries()].filter(([, s]) => s.industry === sec.industry);
+        let best = null;
+        for (const [code, s] of peers) {
+          const pctNow = S.holder && S.holder.pctNow ? S.holder.pctNow[code] : null;
+          const ch = S.holder && S.holder.changes[code] ? S.holder.changes[code] : null;
+          const pq = quoteOf(code);
+          if (pctNow == null || !ch || !pq || pq.price == null) continue;
+          const totalShares = ch.pctNow > 0 ? (ch.dLots * 1000 + 0) : 0; // placeholder guard
+          // total shares ≈ big-holder shares / pct — need shares; use dLots-free estimate via holder snaps
+          const snapShares = (() => {
+            const snaps = LS.get('holder_snaps', {});
+            const weeks = Object.keys(snaps).sort();
+            const last = weeks.length ? snaps[weeks[weeks.length - 1]][code] : null;
+            return last && last[0] > 0 ? last[1] / (last[0] / 100) : null;
+          })();
+          if (!snapShares) continue;
+          const cap = snapShares * pq.price;
+          if (!best || cap > best.cap) best = { code, name: s.name, cap };
+        }
+        if (best) leaderTxt = '・龍頭 ' + best.name + '（' + best.code + '）' + (best.code === d.code ? '（本股）' : '');
+      } catch (e) { /* leader optional */ }
+      if ($('dh-sector')) sectorEl.textContent = (sec.group ? sec.group + '・' : '') + sec.industry + leaderTxt;
+    }
+    // 主力券商 table into extras when available
+    if (mainForce) {
+      const mfBox = $('mainforce-box');
+      if (mfBox) {
+        const row = x => '<tr><td>' + esc(x.broker) + '</td><td class="' + chgClass(x.netLots) + '">' + Fmt.signedInt(x.netLots) + '</td><td>' + Fmt.int(x.buyLots) + '</td><td>' + Fmt.int(x.sellLots) + '</td></tr>';
+        mfBox.innerHTML = '<div class="two-col"><div><h3 class="up">買超前十</h3><table class="kv-table"><tr><th>券商</th><th>淨買</th><th>買</th><th>賣</th></tr>' +
+          mainForce.buys.slice(0, 10).map(row).join('') + '</table></div><div><h3 class="down">賣超前十</h3><table class="kv-table"><tr><th>券商</th><th>淨賣</th><th>買</th><th>賣</th></tr>' +
+          mainForce.sells.slice(0, 10).map(row).join('') + '</table></div></div>' +
+          '<div class="note">資料日 ' + Fmt.dateSlash(mainForce.date) + '・' + esc(mainForce.source) + '（券商層級，非分點）・單位：張。</div>';
+      }
+    }
   }
   async function loadDetailExtras(d, c) {
     const box = $('extra-box');
@@ -1452,10 +2687,13 @@ await shareText('大戶持股增減排行', text);
     if (marginStock) {
       html += '<tr><td>融資餘額</td><td>' + Fmt.lots(marginStock.marginToday) + '</td><td class="' + chgClass(marginStock.marginToday - marginStock.marginPrev) + '">' + Fmt.signedInt(marginStock.marginToday - marginStock.marginPrev) + ' 張</td></tr>' +
         '<tr><td>融券餘額</td><td>' + Fmt.lots(marginStock.shortToday) + '</td><td class="' + chgClass(marginStock.shortToday - marginStock.shortPrev) + '">' + Fmt.signedInt(marginStock.shortToday - marginStock.shortPrev) + ' 張</td></tr>' +
-        (marginStock.usagePct != null ? '<tr><td>融資使用率</td><td colspan="2">' + marginStock.usagePct.toFixed(1) + '%</td></tr>' : '');
+        (marginStock.usagePct != null ? '<tr><td>融資使用率</td><td colspan="2">' + marginStock.usagePct.toFixed(1) + '%</td></tr>' : '') +
+        (marginStock.marginToday > 0 ? '<tr><td>券資比</td><td colspan="2">' + (marginStock.shortToday / marginStock.marginToday * 100).toFixed(2) + '%（融券/融資）</td></tr>' : '');
     }
     if (sbl && sbl.rows[d.code]) {
-      html += '<tr><td>借券賣出餘額</td><td colspan="2">' + Fmt.lots(sbl.rows[d.code].sblLots) + '（' + Fmt.dateSlash(sbl.date) + '）</td></tr>';
+      const r = sbl.rows[d.code];
+      html += '<tr><td>借券賣出餘額</td><td>' + Fmt.lots(r.sblLots) + '</td><td class="' + chgClass(r.changeLots) + '">' + (r.changeLots != null ? Fmt.signedInt(r.changeLots) + ' 張' : '') + '</td></tr>' +
+        (r.soldLots != null ? '<tr><td>借券賣出（今日）</td><td colspan="2">' + Fmt.lots(r.soldLots) + '・還券 ' + Fmt.lots(r.returnedLots) + '（' + Fmt.dateSlash(sbl.date) + '）</td></tr>' : '');
     }
     if (valuation) {
       html += '<tr><td>本益比</td><td colspan="2">' + (valuation.pe != null ? valuation.pe.toFixed(2) : '--') + '</td></tr>' +
@@ -1483,16 +2721,29 @@ await shareText('大戶持股增減排行', text);
       '<span class="dh-price ' + chgClass(q && q.prevClose ? q.price - q.prevClose : null) + '">' + Fmt.price(q ? q.price : null) + '</span>' +
       '<span class="dh-chg ' + chgClass(q && q.prevClose ? q.price - q.prevClose : null) + '">' + (q ? Fmt.pct(D.quoteChangePct(q)) : '') + '</span></div>' +
       '<div class="note">資料來源：鉅亨即時・' + sessionLabel() + '</div></div>' +
-      '<div class="card"><div class="card-head"><h2>分時走勢</h2></div><canvas class="minutes" id="minutes-canvas"></canvas></div>' +
+      '<div class="card"><div class="card-head"><h2>分時走勢</h2><span class="muted" id="minutes-note"></span></div><canvas class="minutes" id="minutes-canvas"></canvas><div id="sig-list"></div></div>' +
       '<div id="index-body"><div class="card"><div class="loading">指數日K載入中…</div></div></div>';
     $('d-back').addEventListener('click', () => showView('home'));
+    const renderIndexMinutes = (points, dateIso) => {
+      const mc = $('minutes-canvas');
+      if (!mc) return;
+      const sigs = renderMinutesWithSignals(mc, points, q ? q.prevClose : null, { indexMode: true, listEl: $('sig-list') });
+      const note = $('minutes-note');
+      if (note) note.textContent = points && points.length
+        ? (dateIso === D.todayIso() ? '今日盤中走勢' : Fmt.mmdd(dateIso) + ' 盤中走勢') + '・轉強/轉弱訊號 ' + sigs.length + ' 個'
+        : '尚無分時資料';
+    };
+    const storedIdx = MinuteStore.latest(code);
+    if (storedIdx) renderIndexMinutes(storedIdx.points, storedIdx.dateIso);
     if (code === 't00') {
       D.fetchTaiexMinutes(q ? q.prevClose : null).then(m => {
-        const mc = $('minutes-canvas');
-        if (mc) window.KChart.drawMinutes(mc, m ? m.points : [], q ? q.prevClose : null);
+        if (!m || !m.points.length) return;
+        MinuteStore.save(code, m.points);
+        const latest = MinuteStore.latest(code);
+        if (latest) renderIndexMinutes(latest.points, latest.dateIso);
       });
       const bars = await D.fetchIndexBars();
-      const liveBars = window.LiveJudge.withLiveBar(bars, q);
+      const liveBars = window.LiveJudge.withLiveBarPaced(bars, q);
       const ind = window.Indicators.compute(liveBars);
       const ms = marketScoreFromBars(bars);
       const score = ms ? ms.score : window.BullBear.scoreIndex(liveBars, ind);
@@ -1507,10 +2758,35 @@ await shareText('大戶持股增減排行', text);
       });
       S.chart.setData(liveBars, {});
     } else {
-      $('index-body').innerHTML = '';
       const m = await D.fetchOtcMinutes(q ? q.prevClose : null);
-      const mc = $('minutes-canvas');
-      if (mc) window.KChart.drawMinutes(mc, m ? m.points : [], q ? q.prevClose : null);
+      if (m && m.points.length) {
+        MinuteStore.save(code, m.points);
+        const latest = MinuteStore.latest(code);
+        if (latest) renderIndexMinutes(latest.points, latest.dateIso);
+      }
+      // 櫃買 detail: daily K + score from FinMind OTC index bars when available.
+      try {
+        const bars = await D.fetchOtcIndexBars();
+        if (bars && bars.length >= 25) {
+          const liveBars = window.LiveJudge.withLiveBarPaced(bars, q);
+          const ind = window.Indicators.compute(liveBars);
+          const score = window.BullBear.scoreIndex(liveBars, ind);
+          const verdict = window.PatternVerdict.analyze(liveBars, ind, score, null, false, true);
+          $('index-body').innerHTML =
+            '<div class="card"><div class="card-head"><h2>技術線型評比</h2><span class="muted">資料日 ' + Fmt.dateSlash(liveBars[liveBars.length - 1].date) + '</span></div>' +
+            '<canvas class="chart" id="k-canvas"></canvas><div class="ohlc-readout" id="ohlc-readout"></div></div>' +
+            '<div class="card"><div class="card-head"><h2>老王線型評比（指數）</h2></div>' + verdictHtml(verdict) + '</div>' +
+            '<div class="card">' + scoreCardHtml('櫃買多空評分（0–100）', score, liveBars[liveBars.length - 1].date) + '</div>';
+          S.chart = window.KChart.create($('k-canvas'), {
+            onSelect: bar => { $('ohlc-readout').innerHTML = '<b>' + Fmt.dateSlash(bar.date) + '</b> 開 <b>' + Fmt.price(bar.open) + '</b> 高 <b>' + Fmt.price(bar.high) + '</b> 低 <b>' + Fmt.price(bar.low) + '</b> 收 <b>' + Fmt.price(bar.close) + '</b>'; }
+          });
+          S.chart.setData(liveBars, {});
+        } else {
+          $('index-body').innerHTML = '<div class="card"><div class="note">櫃買指數日K資料來源未開放（TPEx 封鎖跨站讀取），僅顯示分時走勢。</div></div>';
+        }
+      } catch (e) {
+        $('index-body').innerHTML = '<div class="card"><div class="note">櫃買指數日K暫時無法取得，僅顯示分時走勢。</div></div>';
+      }
     }
   }
   async function openTxfDetail() {
@@ -1528,12 +2804,25 @@ await shareText('大戶持股增減排行', text);
       '<div><span class="k">基差</span> <span class="v">' + (basis != null ? (basis >= 0 ? '+' : '') + basis.toFixed(1) : '--') + '</span></div>' +
       '<div><span class="k">來源</span> <span class="v">鉅亨期貨</span></div></div>' +
       '<div class="note">正基差（期貨高於現貨）通常代表市場偏多情緒，負基差偏保守；仍須配合現貨籌碼判讀。台指期含夜盤（15:00–05:00），非日盤時段與加權指數（日盤收盤）比較的基差僅供參考。</div></div>' +
-      '<div class="card"><div class="card-head"><h2>分時走勢</h2></div><canvas class="minutes" id="minutes-canvas"></canvas></div>' +
+      '<div class="card"><div class="card-head"><h2>分時走勢</h2><span class="muted" id="minutes-note"></span></div><canvas class="minutes" id="minutes-canvas"></canvas><div id="sig-list"></div></div>' +
       '<div class="card"><div class="card-head"><h2>法人未平倉</h2></div><div id="txf-futures"><div class="loading">載入中…</div></div></div>';
     $('d-back').addEventListener('click', () => showView('home'));
-    D.fetchTxfMinutes(t ? t.prevSettlement : null).then(m => {
+    const renderTxfMinutes = (points, dateIso) => {
       const mc = $('minutes-canvas');
-      if (mc) window.KChart.drawMinutes(mc, m ? m.points : [], t ? t.prevSettlement : null);
+      if (!mc) return;
+      const sigs = renderMinutesWithSignals(mc, points, t ? t.prevSettlement : null, { indexMode: true, listEl: $('sig-list') });
+      const note = $('minutes-note');
+      if (note) note.textContent = points && points.length
+        ? (dateIso === D.todayIso() ? '今日盤中走勢' : Fmt.mmdd(dateIso) + ' 盤中走勢') + '・轉強/轉弱訊號 ' + sigs.length + ' 個'
+        : '尚無分時資料';
+    };
+    const storedTxf = MinuteStore.latest('txf');
+    if (storedTxf) renderTxfMinutes(storedTxf.points, storedTxf.dateIso);
+    D.fetchTxfMinutes(t ? t.prevSettlement : null).then(m => {
+      if (!m || !m.points.length) return;
+      MinuteStore.save('txf', m.points);
+      const latest = MinuteStore.latest('txf');
+      if (latest) renderTxfMinutes(latest.points, latest.dateIso);
     });
     const futures = await D.fetchFuturesLatest('TXF');
     const box = $('txf-futures');
@@ -1553,18 +2842,36 @@ await shareText('大戶持股增減排行', text);
       index: S.usWatchlist.findIndex(x => x.symbol === item.symbol), kind: 'us', returnView: 'intl', usItem: item };
     showView('detail');
     const q = S.usQuotes[item.symbol];
+    const sess = usSessionInfo();
+    const usList = S.detail.list.length ? S.detail.list : S.usWatchlist.map(x => ({ code: x.symbol, name: x.name, ex: 'us' }));
     $('view-detail').innerHTML = '<div class="detail-nav"><button class="nav-btn" id="d-back">‹ 返回</button>' +
-      '<button class="nav-btn" id="d-prev" ' + (S.detail.index > 0 ? '' : 'disabled') + '>上一檔</button>' +
-      '<button class="nav-btn" id="d-next" ' + (S.detail.index < S.usWatchlist.length - 1 ? '' : 'disabled') + '>下一檔</button></div>' +
-      '<div class="detail-head"><div class="dh-top"><span class="dh-name">' + esc(item.name) + '</span><span class="muted">' + esc(item.symbol) + '</span>' +
+      (usList.length > 1 ? '<button class="nav-btn" id="d-prev">‹ 上一檔</button><span class="nav-pos">美股自選 ' + (S.detail.index + 1) + '/' + usList.length + '</span><button class="nav-btn" id="d-next">下一檔 ›</button>' : '') + '</div>' +
+      '<div class="detail-head"><div class="dh-top"><span class="dh-name">' + esc(item.name) + '</span><span class="muted">' + esc(item.symbol) + (item.kind === 'INDEX' ? '・指數ETF' : item.kind === 'FUTURES' ? '・商品ETF' : '') + '</span>' +
       '<span class="dh-price ' + chgClass(q ? q.change : null) + '">' + (q ? Fmt.price(q.price) : '--') + '</span>' +
-      '<span class="dh-chg ' + chgClass(q ? q.change : null) + '">' + (q ? Fmt.pct(q.changePct) : '--') + '</span></div>' +
-      (q ? '<div class="note">來源：' + esc(q.source) + '・昨收 ' + Fmt.price(q.prevClose) + '</div>' : '') + '</div>' +
+      '<span class="dh-chg ' + chgClass(q ? q.change : null) + '">' + (q ? Fmt.pct(q.changePct) : '--') + '</span>' +
+      '<span class="session-chip">' + esc(sess.label) + '</span></div>' +
+      (q ? '<div class="note">來源：' + esc(q.source) + '・昨收 ' + Fmt.price(q.prevClose) + (q.volume ? '・量 ' + Fmt.int(q.volume) : '') + '・' + esc(sess.next) + '</div>' : '') + '</div>' +
+      '<div class="card"><div class="card-head"><h2>分時走勢</h2><span class="muted" id="us-minutes-note"></span></div><canvas class="minutes" id="us-minutes-canvas"></canvas></div>' +
       '<div id="us-body"><div class="card"><div class="loading">日K載入中…</div></div></div>';
     $('d-back').addEventListener('click', () => showView('intl'));
+    const usNav = delta => {
+      const n = usList.length;
+      const target = ((S.detail.index + delta) % n + n) % n;
+      const nextItem = S.usWatchlist.find(x => x.symbol === usList[target].code) || { symbol: usList[target].code, name: usList[target].name, kind: 'STOCK' };
+      openUsDetail(nextItem);
+    };
     const pv = $('d-prev'), nx = $('d-next');
-    if (pv) pv.addEventListener('click', () => { if (S.detail.index > 0) openUsDetail(S.usWatchlist[S.detail.index - 1]); });
-    if (nx) nx.addEventListener('click', () => { if (S.detail.index < S.usWatchlist.length - 1) openUsDetail(S.usWatchlist[S.detail.index + 1]); });
+    if (pv) pv.addEventListener('click', () => usNav(-1));
+    if (nx) nx.addEventListener('click', () => usNav(1));
+    // US minutes via Cnyes charting (USS symbol)
+    D.fetchMinutes('USS:' + (item.fetchSymbol || item.symbol) + ':STOCK', q ? q.prevClose : null).then(m => {
+      const mc = $('us-minutes-canvas');
+      if (!mc) return;
+      const pts = m ? m.points : [];
+      window.KChart.drawMinutes(mc, pts, q ? q.prevClose : null, {});
+      const note = $('us-minutes-note');
+      if (note) note.textContent = pts.length ? '鉅亨美股分時・藍線為均價線' : '尚無分時資料（非美股盤中時段）';
+    }).catch(() => { const note = $('us-minutes-note'); if (note) note.textContent = '分時資料暫時無法取得'; });
     const bars = await D.fetchUsBars(item.symbol, item.kind, item.yahooSymbol);
     const body = $('us-body');
     if (!body) return;
@@ -1577,17 +2884,38 @@ await shareText('大戶持股增減排行', text);
     const verdict = window.PatternVerdict.analyze(bars, ind, score, null, false, false);
     S.usComputed.set(item.symbol, { bars, ind, score });
     const advice = verdict.priceAdvice;
+    const trendTxt = ind.ma10 != null && ind.ma20 != null
+      ? (bars[bars.length - 1].close >= ind.ma10 ? '站上十日線' : '跌破十日線') + '・' + (ind.ma10 >= ind.ma20 ? '短均在月線之上' : '短均在月線之下') +
+        (ind.rsi14 != null ? '・RSI ' + ind.rsi14.toFixed(1) : '')
+      : '';
     body.innerHTML =
       '<div class="card"><div class="card-head"><h2>技術線型評比</h2><span class="muted">資料日 ' + Fmt.dateSlash(bars[bars.length - 1].date) + '</span></div>' +
+      '<div class="period-tools" id="us-period-tools"><button data-up="day" class="active">日</button><button data-up="week">週</button><button data-up="month">月</button></div>' +
       '<canvas class="chart" id="k-canvas"></canvas><div class="ohlc-readout" id="ohlc-readout"></div>' +
       '<div class="note">美股日K來源：FinMind。紅漲綠跌（台股慣例）。</div></div>' +
       '<div class="card"><div class="card-head"><h2>老王線型評比</h2></div>' + verdictHtml(verdict) + '</div>' +
       '<div class="card">' + scoreCardHtml('多空評分（0–100）', score, bars[bars.length - 1].date) +
+      '<div class="market-oneliner">' + esc(trendTxt) + '</div>' +
       '<div class="note">美股無三大法人籌碼資料，籌碼以中性計。虛擬參考，非投資建議。</div></div>';
+    let usBars = bars;
     S.chart = window.KChart.create($('k-canvas'), {
-      onSelect: bar => { $('ohlc-readout').innerHTML = '<b>' + Fmt.dateSlash(bar.date) + '</b> 開 <b>' + Fmt.price(bar.open) + '</b> 高 <b>' + Fmt.price(bar.high) + '</b> 低 <b>' + Fmt.price(bar.low) + '</b> 收 <b>' + Fmt.price(bar.close) + '</b>'; }
+      onSelect: bar => {
+        const idx = usBars.findIndex(b => b.date === bar.date);
+        const closes = usBars.map(b => b.close);
+        const ma = n => { const s = window.Indicators.sma(closes, n); return s[idx] != null ? Fmt.price(s[idx]) : '--'; };
+        $('ohlc-readout').innerHTML = '<b>' + Fmt.dateSlash(bar.date) + '</b> 開 <b>' + Fmt.price(bar.open) + '</b> 高 <b>' + Fmt.price(bar.high) + '</b> 低 <b>' + Fmt.price(bar.low) + '</b> 收 <b>' + Fmt.price(bar.close) + '</b>' +
+          '<br><span class="muted">MA5 ' + ma(5) + '・MA10 ' + ma(10) + '・MA20 ' + ma(20) + '・MA60 ' + ma(60) + '</span>';
+      }
     });
-    S.chart.setData(bars, { stopPrice: advice ? advice.stopPrice : null, targetPrice: advice ? advice.targetPrice : null });
+    const applyUs = () => S.chart.setData(usBars, { stopPrice: advice ? advice.stopPrice : null, targetPrice: advice ? advice.targetPrice : null, breakoutTargetPrice: advice ? advice.breakoutTargetPrice : null });
+    applyUs();
+    $('us-period-tools').querySelectorAll('[data-up]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        $('us-period-tools').querySelectorAll('[data-up]').forEach(b => b.classList.toggle('active', b === btn));
+        usBars = aggregateBars(bars, btn.getAttribute('data-up'));
+        applyUs();
+      });
+    });
   }
 
   // ---------- progressive ranking scores ----------
@@ -1619,7 +2947,10 @@ await shareText('大戶持股增減排行', text);
     const tsePool = S.pool.filter(p => p.ex === 'tse').map(p => ({ code: p.code }));
     const inRanking = new Set(S.ranking.map(r => r.code.toUpperCase()));
     const ordered = [...S.ranking.map(r => ({ code: r.code, ex: r.ex })),
-      ...S.pool.filter(p => !inRanking.has(p.code.toUpperCase()))];
+      ...S.pool.filter(p => !inRanking.has(p.code.toUpperCase())),
+      // Watch-only codes outside the pool must score too (APK precomputes watchlist).
+      ...S.watchlist.filter(c => !inRanking.has(c.toUpperCase()) && !S.pool.some(p => p.code.toUpperCase() === c.toUpperCase()))
+        .map(c => ({ code: c, ex: metaOf(c).ex }))];
     const total = S.ranking.length || ordered.length;
     const progress = () => {
       const done = updateRankingProgress();
@@ -1654,7 +2985,7 @@ await shareText('大戶持股增減排行', text);
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('sw.js').catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.0.1（2026-12-20）・邏輯與 App v1.5.6.41 同步（老王評分/風險報酬比 2:1/即時判斷）。';
+    $('about-version').textContent = '網頁版 v1.1.0（2026-12-20）・與 App v1.5.6.43 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
@@ -1664,6 +2995,7 @@ await shareText('大戶持股增減排行', text);
     const msCache = LS.get('market_score_cache_v1', null);
     if (msCache && msCache.score) { S.marketScore = msCache; S.marketScoreFromCache = true; S.breadthPct = msCache.breadthPct; }
     renderMarketScore();
+    renderHomeChart().catch(() => {});
     refreshMarketScore().catch(() => {});
     const poolCache = LS.get('pool', null);
     if (poolCache && poolCache.pool && poolCache.pool.length) S.pool = poolCache.pool;
@@ -1727,10 +3059,10 @@ await shareText('大戶持股增減排行', text);
       for (const code of [...S.computed.keys()]) recomputeWithLive(code);
       const bNow = breadthPctFromQuotes();
       if (bNow != null) { S.breadthPct = bNow; computeMarketScore(); }
-      renderTiles(); renderRanking(); renderWatch();
+      renderTiles(); renderRanking(); renderWatch(); renderHomeChart().catch(() => {});
       if (S.detail && S.detail.kind === 'tw') {
         renderDetailHead();
-        if (S.judge) await runJudge();
+        if (S.judge && S.judge.result) await runJudge();
         else renderDetailBody(false);
       }
       toast('已更新 ' + TT.hms(D.nowSec()).slice(0, 5));
@@ -1757,6 +3089,7 @@ await shareText('大戶持股增減排行', text);
         const bNow = breadthPctFromQuotes();
         if (bNow != null) { S.breadthPct = bNow; computeMarketScore(); }
         renderTiles(); renderRanking(); renderWatch();
+        if (!$('view-home').classList.contains('hidden') && homePeriod === 'min') renderHomeChart().catch(() => {});
         if (S.detail && S.detail.kind === 'tw') renderDetailHead();
       } catch (e) { /* next tick retries */ }
     }
@@ -1771,14 +3104,40 @@ await shareText('大戶持股增減排行', text);
       if (view === 'intl') renderIntl();
       if (view === 'info') renderInfo();
       if (view === 'watch') renderWatch();
-      if (view === 'home') { renderTiles(); renderRanking(); renderAlerts(); renderPicks(); }
+      if (view === 'home') { renderTiles(); renderRanking(); renderAlerts(); renderPicks(); renderHomeChart().catch(() => {}); }
+    });
+  });
+  document.querySelectorAll('#home-period-tools [data-period]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      homePeriod = btn.getAttribute('data-period');
+      document.querySelectorAll('#home-period-tools [data-period]').forEach(b => b.classList.toggle('active', b === btn));
+      renderHomeChart().catch(() => {});
     });
   });
   $('btn-refresh').addEventListener('click', manualRefresh);
   $('btn-watch-edit').addEventListener('click', () => { watchEditing = !watchEditing; renderWatch(); });
   $('btn-us-edit').addEventListener('click', () => { usEditing = !usEditing; renderIntl(); });
+  $('us-sort').addEventListener('change', () => renderIntl());
+  $('btn-us-add').addEventListener('click', async () => {
+    const sym = $('us-add-input').value.trim().toUpperCase();
+    if (!sym) return;
+    if (S.usWatchlist.some(x => x.symbol === sym)) { toast(sym + ' 已在自選'); return; }
+    const btn = $('btn-us-add');
+    btn.disabled = true; btn.textContent = '驗證中…';
+    try {
+      const q = await D.fetchUsQuote({ symbol: sym, kind: 'STOCK' });
+      if (!q) { toast('找不到美股代號 ' + sym + '，請確認代號'); return; }
+      S.usWatchlist.push({ symbol: sym, name: sym, kind: 'STOCK', yahooSymbol: sym });
+      LS.set('us_watchlist', S.usWatchlist);
+      $('us-add-input').value = '';
+      toast('已新增 ' + sym + '（編輯模式可改中文名）');
+      renderIntl();
+    } finally { btn.disabled = false; btn.textContent = '新增'; }
+  });
+  $('us-add-input').addEventListener('keydown', e => { if (e.key === 'Enter') $('btn-us-add').click(); });
   $('btn-search').addEventListener('click', doSearch);
   $('search-input').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
+  $('search-input').addEventListener('input', onSearchInput);
   $('btn-holder-refresh').addEventListener('click', () => renderHolder(true));
   window.addEventListener('resize', () => { if (S.chart) S.chart.draw(); });
   boot().catch(e => {

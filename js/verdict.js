@@ -380,7 +380,7 @@
           (breakoutTargetPrice != null ? '；突破目標 ' + fmtPrice(breakoutTargetPrice) + '（' + distWord + ' ' + signed((breakoutTargetPrice / price - 1.0) * 100.0) + '%）' : '');
       } else if (twoStageTarget && priorHigh20 != null && breakoutTargetPrice != null && nearResistanceDist != null) {
         targetPrice = isIndex ? priorHigh20 : TickSize.floor(priorHigh20); targetKind = '前高';
-        targetLine = prefix + '第一停利：前高 ' + fmtPrice(priorHigh20) + '（' + distWord + ' ' + signed(nearResistanceDist) + '%）；帶量突破續抱，第二目標 ' + fmtPrice(breakoutTargetPrice);
+        targetLine = prefix + '第一停利：前高 ' + fmtPrice(targetPrice) + '（' + distWord + ' ' + signed(nearResistanceDist) + '%）；帶量突破續抱，第二目標 ' + fmtPrice(breakoutTargetPrice);
       } else if (nearResistance && nearResistanceDist != null && nearResistanceDist <= 20.0) {
         targetPrice = isIndex ? nearResistance[0] : TickSize.floor(nearResistance[0]); targetKind = nearResistance[1];
         targetLine = prefix + nearResistance[1] + ' ' + fmtPrice(targetPrice) + '（' + distWord + ' ' + signed((targetPrice / price - 1.0) * 100.0) + '%）先看，帶量突破續抱';

@@ -29,6 +29,19 @@
   <section id="view-home" class="view">
     <div id="index-tiles" class="tiles"></div>
     <div id="market-score-card" class="card"></div>
+    <div class="card">
+      <div class="card-head"><h2>大盤走勢</h2><span id="home-chart-status" class="muted"></span></div>
+      <div class="period-tools" id="home-period-tools">
+        <button data-period="min">即時</button>
+        <button data-period="day" class="active">日</button>
+        <button data-period="week">週</button>
+        <button data-period="month">月</button>
+      </div>
+      <canvas class="minutes" id="home-minutes-canvas"></canvas>
+      <canvas class="chart hidden" id="home-k-canvas"></canvas>
+      <div class="ohlc-readout" id="home-ohlc"></div>
+      <div id="home-breadth"></div>
+    </div>
     <div id="home-alerts" class="card hidden"></div>
     <div class="card">
       <div class="card-head">
@@ -75,8 +88,23 @@
   <!-- 國際 -->
   <section id="view-intl" class="view hidden">
     <div class="card">
-      <div class="card-head"><h2>美股自選</h2><button id="btn-us-edit" class="mini-btn">編輯</button></div>
+      <div class="card-head"><h2>國際指數</h2><span id="intl-session" class="muted"></span></div>
+      <div id="intl-tiles" class="tiles"></div>
+      <div class="note">指數以美股 ETF 價格顯示（QQQ/SPY/DIA/SOXX/EWJ/EWY，鉅亨美股）；日韓個股來源未開放跨站讀取，網頁版以 ETF 呈現日本/韓國市場。</div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>美股自選</h2>
+        <select id="us-sort" class="mini-select" aria-label="排序">
+          <option value="custom">自選順序</option>
+          <option value="change">漲跌幅</option>
+          <option value="volume">成交量</option>
+        </select>
+        <button id="btn-us-edit" class="mini-btn">編輯</button></div>
       <div id="us-list" class="stock-list"></div>
+      <div class="search-row">
+        <input id="us-add-input" type="text" placeholder="新增美股代號（例：TSLA）" autocomplete="off">
+        <button id="btn-us-add" class="mini-btn primary">新增</button>
+      </div>
       <div id="us-note" class="note"></div>
     </div>
   </section>
