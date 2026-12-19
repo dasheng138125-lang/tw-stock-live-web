@@ -497,6 +497,16 @@
         if (opts.onProgress) opts.onProgress(Math.min(i + 6, missing.length), missing.length);
         if (i + 6 < missing.length) await sleep(120);
       }
+      // One retry pass for months that came back empty (transient TWSE
+      // failures must not silently shift indicators/scores).
+      const stillMissing = missing.filter(m => !have.has(m));
+      for (const m of stillMissing) {
+        await sleep(250);
+        try {
+          const r = await fetchMonthBars(code, ex, m);
+          if (r.length) have.set(m, r);
+        } catch (e) { /* keep gap; FinMind fallback below if too short */ }
+      }
       bars = mergeBars(wanted.map(m => have.get(m) || []));
       if (bars.length < 60) {
         try {
@@ -574,15 +584,40 @@
       }));
       for (const r of results) { lists.push(r.bars); volMaps.push(r.vols); }
     }
-    // Current month is critical (dataDate freshness): retry once if empty.
-    const curIdx = months.indexOf(curMonth);
-    if (curIdx >= 0 && (!lists[curIdx] || !lists[curIdx].length)) {
-      await sleep(600);
+    // A silently-missing month shifts MACD/KD/volume-ratio (market score
+    // wobbles 51 vs 53): retry every empty month once, sequentially.
+    for (let i = 0; i < months.length; i++) {
+      if (lists[i] && lists[i].length) continue;
+      await sleep(400);
       try {
-        const hist = await fetchJson('https://www.twse.com.tw/indicesReport/MI_5MINS_HIST?response=json&date=' + ymdOf(curMonth), { timeoutMs: 8000 });
+        const [hist, fmt] = await Promise.all([
+          fetchJson('https://www.twse.com.tw/indicesReport/MI_5MINS_HIST?response=json&date=' + ymdOf(months[i]), { timeoutMs: 8000 }).catch(() => null),
+          fetchJson('https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?response=json&date=' + ymdOf(months[i]), { timeoutMs: 8000 }).catch(() => null)
+        ]);
         const retryBars = hist ? parseTwseIndexHist(hist) : [];
-        if (retryBars.length) lists[curIdx] = retryBars;
+        if (retryBars.length) lists[i] = retryBars;
+        if (fmt) volMaps[i] = parseFmtqikVolumes(fmt);
       } catch (e) { /* merge with cache below */ }
+    }
+    // Continuity guard: a >12-day gap between consecutive bars means a
+    // month is still missing — refetch that month once before scoring.
+    {
+      const merged0 = mergeBars(lists);
+      const gapMonths = new Set();
+      for (let i = 1; i < merged0.length; i++) {
+        const gapDays = (Date.parse(merged0[i].date) - Date.parse(merged0[i - 1].date)) / 86400000;
+        if (gapDays > 12) gapMonths.add(monthStartIso(addDaysIso(merged0[i].date, -Math.floor(gapDays / 2))));
+      }
+      for (const gm of gapMonths) {
+        const gi = months.indexOf(gm);
+        if (gi < 0) continue;
+        await sleep(400);
+        try {
+          const hist = await fetchJson('https://www.twse.com.tw/indicesReport/MI_5MINS_HIST?response=json&date=' + ymdOf(gm), { timeoutMs: 8000 });
+          const retryBars = hist ? parseTwseIndexHist(hist) : [];
+          if (retryBars.length) lists[gi] = retryBars;
+        } catch (e) { /* keep merged result */ }
+      }
     }
     let bars = mergeBars(lists);
     if (cached && cached.bars) bars = mergeBars([cached.bars, bars]);
