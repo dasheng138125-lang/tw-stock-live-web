@@ -91,7 +91,7 @@ async function scan(page, label) {
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_EXE, args: ['--no-sandbox'] });
 for (const w of [320, 360, 390, 430, 480]) {
-  const ctx = await browser.newContext({ viewport: { width: w, height: 900 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  const ctx = await browser.newContext({ viewport: { width: w, height: 900 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, proxy: (() => { try { const u = new URL(process.env.https_proxy); return { server: u.protocol + '//' + u.host, username: decodeURIComponent(u.username), password: decodeURIComponent(u.password), bypass: 'localhost,127.0.0.1' }; } catch (e) { return undefined; } })() });
   const page = await ctx.newPage();
   await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(1500);
@@ -112,7 +112,7 @@ for (const w of [320, 360, 390, 430, 480]) {
   await ctx.close();
 }
 { // zoom stress
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 900 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 900 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, proxy: (() => { try { const u = new URL(process.env.https_proxy); return { server: u.protocol + '//' + u.host, username: decodeURIComponent(u.username), password: decodeURIComponent(u.password), bypass: 'localhost,127.0.0.1' }; } catch (e) { return undefined; } })() });
   const page = await ctx.newPage();
   await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(1500);
