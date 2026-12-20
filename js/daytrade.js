@@ -1,4 +1,4 @@
-// 當沖候選（虛擬） engine: the dls_1212 day-trade selection method adopted
+// 當沖精選五檔（虛擬） engine: the dls_1212 day-trade selection method adopted
 // by the user 2026-12-20, parity with the APK design. Pure functions only —
 // data fetching lives in data.js/app.js so this file is unit-testable.
 //
@@ -19,7 +19,7 @@
 (function (global) {
   'use strict';
 
-  const MAX_CANDIDATES = 10;
+  const MAX_CANDIDATES = 5; // 當沖精選五檔： only the top 5 are shown/staged
   const GAIN5_MIN = 2.0, GAIN5_MAX = 15.0;
   const VOL_RATIO_MAX = 2.0;          // basis-day volume vs prior-20d avg must stay below this
   const OPEN_GAIN_MIN = 2.0, OPEN_GAIN_MAX = 4.0;  // 09:00 gain window (%)

@@ -66,6 +66,18 @@ const cardText = await page.evaluate(() => {
   const el = document.getElementById('daytrade-box');
   return el ? el.innerText : '';
 });
+const layout = await page.evaluate(() => {
+  const root = document.getElementById('penguin-root');
+  const heads = [...root.querySelectorAll('h2')].map(h => h.innerText);
+  const picksInPenguin = !!root.querySelector('#picks-home');
+  const picksIdx = heads.findIndex(h => h.includes('每日精選五檔'));
+  const dtIdx = heads.findIndex(h => h.includes('當沖精選五檔'));
+  const holdIdx = heads.findIndex(h => h.includes('目前持股'));
+  return { heads, picksInPenguin, orderOk: holdIdx >= 0 && picksIdx > holdIdx && dtIdx > picksIdx };
+});
+check('picks card on penguin page', layout.picksInPenguin, layout.heads.join('|'));
+check('order 持股→每日精選五檔→當沖精選五檔', layout.orderOk, layout.heads.join('|'));
+check('daytrade subtitle 取前', cardText.includes('取前'));
 check('card renders candidates', cardText.includes('事欣科') && cardText.includes('晟田'), cardText.slice(0, 200));
 check('basis + universe note', cardText.includes('基準日') && cardText.includes('260'));
 check('trial honest chip', cardText.includes('試撮 未開放'));

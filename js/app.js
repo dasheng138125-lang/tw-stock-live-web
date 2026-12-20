@@ -595,14 +595,24 @@
         '<div class="t-chg ' + chgClass(q.change) + '">' + (q.change >= 0 ? '▲' : '▼') + ' ' + Fmt.price(Math.abs(q.change)) + '（' + Fmt.pct(q.changePct) + '）</div>' +
         '<div class="t-sub">美股ETF・' + esc(usSessionInfo().label.replace('美股', '')) + '</div></div>';
     };
+    // 日韓合併一格（user 2026-12-20）：只看漲跌幅參考，兩列各自可點進詳情。
+    const jkRow = (sym, label) => {
+      const q = S.usQuotes[sym];
+      if (!q) return '<div class="jk-row" data-open-us="' + sym + '"><span class="jk-name">' + label + '</span><span class="jk-pct muted">載入中</span></div>';
+      return '<div class="jk-row" data-open-us="' + sym + '"><span class="jk-name">' + label + '</span>' +
+        '<span class="jk-pct ' + chgClass(q.change) + '">' + (q.change >= 0 ? '▲' : '▼') + ' ' + Fmt.pct(q.changePct) + '</span></div>';
+    };
+    const jpkrTile = () =>
+      '<div class="tile"><div class="t-name">日韓股市</div>' +
+      jkRow('EWJ', '日本') + jkRow('EWY', '韓國') +
+      '<div class="t-sub">美股ETF・' + esc(usSessionInfo().label.replace('美股', '')) + '</div></div>';
     $('index-tiles').innerHTML =
       tileHtml('t00', '台灣加權指數', t00, (t00 && t00.date ? '資料日 ' + Fmt.mmdd(D.rocToIso(t00.date)) + '・' : '') + sessionLabel() + ' ' + nowT) +
       tileHtml('o00', '櫃買指數', o00, sessionLabel() + ' ' + nowT) +
       txfTile('台指期近月', (basis != null ? (sess === '日盤' ? '基差（期貨−現貨）' : '基差（期貨−收盤）') + ' ' + (basis >= 0 ? '+' : '') + basis.toFixed(1) + '・' : '') + sess + ' ' + nowT) +
       txfTile('電子盤台指期', sess === '電子盤（夜盤）' ? '夜盤交易中・' + nowT : '夜盤 15:00–05:00・目前' + sess) +
       usTile('QQQ', '美國那斯達克100') +
-      usTile('EWJ', '日本股市') +
-      usTile('EWY', '韓國股市');
+      jpkrTile();
     document.querySelectorAll('#index-tiles .tile').forEach(el => {
       el.addEventListener('click', () => {
         const us = el.getAttribute('data-open-us');
@@ -613,7 +623,15 @@
         }
         const c = el.getAttribute('data-open');
         if (c === 'txf') openTxfDetail();
-        else openIndexDetail(c);
+        else if (c) openIndexDetail(c);
+      });
+    });
+    document.querySelectorAll('#index-tiles .jk-row').forEach(el => {
+      el.addEventListener('click', ev => {
+        ev.stopPropagation();
+        const us = el.getAttribute('data-open-us');
+        const t = INTL_TILES.find(x => x.symbol === us);
+        openUsDetail({ symbol: us, name: t ? t.name : us, kind: 'INDEX', fetchSymbol: us, yahooSymbol: us });
       });
     });
     // US tile quotes (QQQ/EWJ/EWY) load lazily, then re-render once.
@@ -1109,6 +1127,7 @@
       const c = await ensureComputed(p.code, p.ex, { alsoCodes: S.pool.filter(x => x.ex === 'tse').map(x => ({ code: x.code })) });
       done++;
       if (done % 10 === 0) showProgress('精選計算中 ' + done + '/' + S.pool.length + '（掃描科技股門檻）', done / S.pool.length);
+      if (done % 4 === 0) await dtYield(); // never starve input/paint
       if (!c || !c.bars.length) continue;
       const holder = S.holder && S.holder.changes[p.code] ? S.holder.changes[p.code] : null;
       const input = W.inputOf(p.code, p.name, p.ex, sec ? sec.industry : '', sec ? sec.isTech : false,
@@ -1141,6 +1160,7 @@
   }
   async function renderPicks() {
     const box = $('picks-home');
+    if (!box) return; // picks card lives on the penguin page
     const W = window.WeeklyPicksEngine;
     const dates = W.archiveDates(S.picksArchive);
     if (!dates.length) { box.innerHTML = '<div class="loading">精選計算中（每日盤後重算，掃描成交值 Top100 科技股）…</div>'; return; }
@@ -1156,7 +1176,7 @@
       '<button class="mini-btn" id="pick-recompute">更新</button>' +
       '<button class="mini-btn" id="pick-share">分享</button></div>';
     html += '<div class="note">' + esc(W.weekLabel(r)) + '・基準日 ' + Fmt.dateSlash(r.basisDate) +
-      '・掃描 ' + r.universeCount + ' 檔（科技股 ' + r.techCount + '）・通過門檻 ' + r.eligibleCount + ' 檔' +
+      '・掃描 ' + r.universeCount + ' 檔（科技股 ' + r.techCount + '）・通過門檻 ' + r.eligibleCount + ' 檔・取前 ' + r.picks.length + ' 檔' +
       (r.note ? '・' + esc(r.note) : '') + '</div>';
     if (!r.picks.length) {
       html += '<div class="loading">這天沒有股票通過全部門檻（線型/評分/法人週買超/風險報酬比 2:1），精選從缺，不硬湊。</div>';
@@ -1207,13 +1227,37 @@
       lines.push({ text: p.rrLine, cls: 'normal' });
     }
     if (!lines.length) lines.push({ text: '本週符合條件 0 檔，從缺不硬湊。', cls: 'normal' });
-    shareCardImage('下週精選 5 檔・科技股（虛擬）', W.weekLabel(r) + '・基準日 ' + Fmt.dateSlash(r.basisDate), lines,
+    shareCardImage('每日精選五檔・科技股（虛擬）', W.weekLabel(r) + '・基準日 ' + Fmt.dateSlash(r.basisDate), lines,
       W.DISCIPLINE_LINE + '・虛擬精選非投資建議');
   }
-  // ---------- day-trade candidates （當沖候選， dls_1212 method) ----------
+  // ---------- day-trade picks （當沖精選五檔， dls_1212 method) ----------
   // Nightly screen on the last completed trading day; intraday stages are
   // evaluated live only while the page is open (missed = 未執行， never
   // backfilled). Candidates never affect penguin trades.
+  // The nightly screen must never freeze the page: work runs in a small
+  // worker pool over light screen bars (cache-first, ~3 months max), the
+  // main thread is yielded back to input/paint whenever a slice exceeds
+  // ~12ms, progress is persisted per basis day so an interrupted compute
+  // resumes instead of restarting, and the finished list is served from
+  // the archive cache on every revisit (recompute only when the basis
+  // day advances or the user taps 更新）.
+  const DT_PROGRESS_KEY = 'daytrade_progress';
+  function dtYield() { return new Promise(r => setTimeout(r, 0)); }
+  function updateDayTradeProgress() {
+    const p = S.daytradeProgress;
+    const el = $('dt-progress');
+    if (el && p) {
+      const pct = p.total > 0 ? Math.round(p.done / p.total * 100) : 0;
+      el.innerHTML = '當沖精選計算中（基準日 ' + Fmt.dateSlash(p.basisDate) + '・' + esc(p.phase) +
+        (p.total > 0 ? ' ' + p.done + '/' + p.total : '') + '）' +
+        '<div class="dt-progbar"><div class="dt-progfill" style="width:' + pct + '%"></div></div>' +
+        '<div class="note">計算在背景進行，可自由切換分頁；算完自動顯示。</div>';
+    }
+    if (p) {
+      const frac = p.total > 0 ? 0.3 + 0.65 * p.done / p.total : 0.1;
+      showProgress('當沖精選計算中 ' + (p.total > 0 ? p.done + '/' + p.total : p.phase), frac);
+    }
+  }
   async function computeDayTrade(force) {
     const DT = window.DayTradeEngine;
     const basisDate = D.expectedLastBarDate();
@@ -1221,23 +1265,50 @@
     if (!force && existing) { S.daytradeDate = basisDate; return existing; }
     if (S.daytradeComputing) return existing || null;
     S.daytradeComputing = true;
+    S.daytradeProgress = { basisDate, done: 0, total: 0, phase: '篩選母體' };
+    updateDayTradeProgress();
     try {
-      showProgress('當沖候選篩選中（前一日漲幅排行＋量能）…', 0.1);
-      const g = await D.fetchDayGainers(basisDate, (done, total) =>
-        showProgress('當沖候選：上櫃掃描 ' + done + '/' + total, 0.1 + 0.2 * done / total));
-      const passed = [];
-      let done = 0;
-      for (const r of g.rows) {
-        done++;
-        if (done % 8 === 0) showProgress('當沖候選計算中 ' + done + '/' + g.rows.length, 0.3 + 0.6 * done / g.rows.length);
-        let bars = [];
-        try { bars = await D.fetchBars(r.code, r.ex); } catch (e) { /* skip */ }
-        const stats = DT.screenStats(r.code, r.name, r.ex, bars, basisDate);
-        if (!stats) continue;
-        stats.turnoverRank = r.turnoverRank;
-        const f = DT.nightFilter(stats);
-        if (f.pass) passed.push(stats);
+      const g = await D.fetchDayGainers(basisDate, (done, total) => {
+        S.daytradeProgress.phase = '上櫃掃描';
+        S.daytradeProgress.done = done;
+        S.daytradeProgress.total = total;
+        updateDayTradeProgress();
+      });
+      // Resume an interrupted compute for the same basis day.
+      const saved = !force ? LS.get(DT_PROGRESS_KEY, null) : null;
+      const resumable = saved && saved.basisDate === basisDate && Array.isArray(saved.doneCodes);
+      const doneSet = new Set(resumable ? saved.doneCodes : []);
+      const passed = resumable && Array.isArray(saved.passed) ? saved.passed.slice() : [];
+      const rows = g.rows.filter(r => !doneSet.has(r.code));
+      S.daytradeProgress.phase = '逐檔計算';
+      S.daytradeProgress.total = g.rows.length;
+      S.daytradeProgress.done = doneSet.size;
+      updateDayTradeProgress();
+      let idx = 0, lastYield = performance.now(), lastSave = 0;
+      const saveProgress = () => LS.set(DT_PROGRESS_KEY,
+        { basisDate, doneCodes: [...doneSet], passed, savedAt: Date.now() });
+      async function worker() {
+        while (idx < rows.length) {
+          const r = rows[idx++];
+          let bars = null;
+          const comp = S.computed.get(String(r.code).toUpperCase());
+          if (comp && comp.bars && D.barsCoverBasis(comp.bars, basisDate)) bars = comp.bars;
+          if (!bars) {
+            try { bars = await D.fetchBarsScreen(r.code, r.ex, basisDate); } catch (e) { bars = []; }
+          }
+          const stats = DT.screenStats(r.code, r.name, r.ex, bars, basisDate);
+          if (stats) {
+            stats.turnoverRank = r.turnoverRank;
+            if (DT.nightFilter(stats).pass) passed.push(stats);
+          }
+          doneSet.add(r.code);
+          S.daytradeProgress.done = doneSet.size;
+          const now = performance.now();
+          if (now - lastSave > 1500) { lastSave = now; saveProgress(); updateDayTradeProgress(); }
+          if (now - lastYield > 12) { lastYield = now; await dtYield(); }
+        }
       }
+      await Promise.all(Array.from({ length: 6 }, () => worker()));
       const candidates = DT.rankCandidates(passed);
       const entry = {
         basisDate, computedAt: Date.now(),
@@ -1247,11 +1318,12 @@
       };
       S.daytradeArchive = DT.archiveMerge(S.daytradeArchive, entry);
       LS.set('daytrade_archive', S.daytradeArchive);
+      LS.remove(DT_PROGRESS_KEY);
       S.daytradeDate = basisDate;
-      hideProgress();
       return entry;
     } finally {
       S.daytradeComputing = false;
+      S.daytradeProgress = null;
       hideProgress();
     }
   }
@@ -1283,58 +1355,81 @@
     if (DT.allPass(st)) html += '<div class="dt-fullpass">完整符合（虛擬篩選）</div>';
     return html;
   }
+  // Follow-through lines fill in after first paint (light screen bars,
+  // parallel, yielded) so the card never waits on the network to open.
+  async function fillDayTradeFollows(entry) {
+    const DT = window.DayTradeEngine;
+    if (entry.basisDate >= D.expectedLastBarDate()) return;
+    const missing = entry.candidates.slice(0, DT.MAX_CANDIDATES).filter(c => !(entry.follow && entry.follow[c.code]));
+    if (!missing.length) return;
+    let changed = false;
+    await Promise.all(missing.map(async c => {
+      try {
+        const comp = S.computed.get(String(c.code).toUpperCase());
+        const bars = comp && comp.bars && comp.bars.some(b => b.date > entry.basisDate)
+          ? comp.bars : await D.fetchBarsScreen(c.code, c.ex, D.expectedLastBarDate());
+        const nextBar = bars.find(b => b.date > entry.basisDate);
+        const f = DT.followThrough(c.basisClose, nextBar);
+        if (f) {
+          entry.follow = entry.follow || {};
+          entry.follow[c.code] = f;
+          changed = true;
+          const el = document.querySelector('[data-dt-follow="' + c.code + '"]');
+          if (el) el.textContent = DT.followLine(f);
+        }
+      } catch (e) { /* follow optional */ }
+    }));
+    if (changed) LS.set('daytrade_archive', S.daytradeArchive);
+  }
   async function renderDayTrade() {
     const box = $('daytrade-box');
     if (!box) return;
     const DT = window.DayTradeEngine;
     const dates = DT.archiveDates(S.daytradeArchive);
+    const computingHtml = S.daytradeComputing ? '<div id="dt-progress" class="loading"></div>' : '';
     if (!dates.length) {
-      box.innerHTML = '<div class="loading">當沖候選計算中（前一日漲幅排行＋量能篩選）…</div>';
-      computeDayTrade().then(() => renderDayTrade()).catch(e => {
-        const b = $('daytrade-box');
-        if (b) b.innerHTML = '<div class="err">當沖候選計算失敗：' + esc(e.message) + '</div><button class="mini-btn" id="dt-retry">重試</button>';
-        const rb = $('dt-retry');
-        if (rb) rb.addEventListener('click', () => { computeDayTrade(true).then(() => renderDayTrade()).catch(() => {}); });
-      });
+      box.innerHTML = '<div id="dt-progress" class="loading">當沖精選計算中（前一日漲幅排行＋量能篩選）…</div>';
+      updateDayTradeProgress();
+      // Only kick a compute when none is in flight: computeDayTrade()
+      // returns immediately while computing, so chaining
+      // .then(renderDayTrade) here would spin a microtask loop that
+      // starves input/paint (the penguin-tab freeze). The in-flight
+      // compute's own completion handlers re-render this card.
+      if (!S.daytradeComputing) {
+        computeDayTrade().then(() => renderDayTrade()).catch(e => {
+          const b = $('daytrade-box');
+          if (b) b.innerHTML = '<div class="err">當沖精選計算失敗：' + esc(e.message) + '</div><button class="mini-btn" id="dt-retry">重試</button>';
+          const rb = $('dt-retry');
+          if (rb) rb.addEventListener('click', () => { computeDayTrade(true).then(() => renderDayTrade()).catch(() => {}); });
+        });
+      }
       return;
     }
     if (!S.daytradeDate || !dates.includes(S.daytradeDate)) S.daytradeDate = dates[0];
     const entry = S.daytradeArchive.find(e => e.basisDate === S.daytradeDate);
-    if (!entry) { box.innerHTML = '<div class="loading">當沖候選資料載入中…</div>'; return; }
+    if (!entry) { box.innerHTML = '<div class="loading">當沖精選資料載入中…</div>'; return; }
     const prev = DT.neighborDate(dates, S.daytradeDate, -1);
     const next = DT.neighborDate(dates, S.daytradeDate, 1);
-    let html = '<div class="date-nav">' +
+    // Paint the cached list immediately; follow-through lines fill in
+    // afterwards so opening the penguin tab never waits on the network.
+    let html = computingHtml + '<div class="date-nav">' +
       '<button class="nav-btn" id="dt-prev" ' + (prev ? '' : 'disabled') + '>‹ 前一天</button>' +
       '<input type="date" id="dt-date" value="' + esc(S.daytradeDate) + '">' +
       '<button class="nav-btn" id="dt-next" ' + (next ? '' : 'disabled') + '>後一天 ›</button>' +
       '<button class="mini-btn" id="dt-recompute">更新</button></div>';
+    const shown = entry.candidates.slice(0, DT.MAX_CANDIDATES);
     html += '<div class="note">基準日 ' + Fmt.dateSlash(entry.basisDate) + '・漲幅排行量大股 ' + entry.universeCount +
-      ' 檔・實際計算 ' + entry.screenedCount + ' 檔・通過夜間門檻 ' + entry.passedCount + ' 檔' +
+      ' 檔・實際計算 ' + entry.screenedCount + ' 檔・通過夜間門檻 ' + entry.passedCount + ' 檔・取前 ' + shown.length + ' 檔' +
       (entry.otcSource ? '・上櫃來源：' + esc(entry.otcSource) : '') + '</div>';
-    if (!entry.candidates.length) {
+    const ctx = shown.map(c => ({ code: c.code, name: c.name, ex: c.ex }));
+    if (!shown.length) {
       html += '<div class="loading">這天沒有股票通過全部夜間門檻（5日緩漲+2~15%／量能墊高／量比&lt;2／均線齊頭向上），從缺不硬湊。</div>';
+      box.innerHTML = html + '<div class="note">' + esc(DT.METHOD_NOTE) + '<br>' + esc(DT.DISCLAIMER) + '。</div>';
     } else {
-      // Follow-through: compute once the next trading day's bar exists.
-      const follows = {};
-      for (const c of entry.candidates) {
-        if (entry.follow && entry.follow[c.code]) { follows[c.code] = entry.follow[c.code]; continue; }
-        if (entry.basisDate >= D.expectedLastBarDate()) continue;
-        try {
-          const bars = await D.fetchBars(c.code, c.ex);
-          const nextBar = bars.find(b => b.date > entry.basisDate);
-          const f = DT.followThrough(c.basisClose, nextBar);
-          if (f) {
-            follows[c.code] = f;
-            entry.follow = entry.follow || {};
-            entry.follow[c.code] = f;
-            LS.set('daytrade_archive', S.daytradeArchive);
-          }
-        } catch (e) { /* follow optional */ }
-      }
-      const ctx = entry.candidates.map(c => ({ code: c.code, name: c.name, ex: c.ex }));
-      html += entry.candidates.map(c => {
+      html += shown.map(c => {
         const st = (entry.stages && entry.stages[c.code]) || {};
         const full = DT.allPass(st);
+        const f = entry.follow && entry.follow[c.code];
         return '<div class="trade-row' + (full ? ' dt-row-full' : '') + '" data-dt-code="' + esc(c.code) + '" data-dt-ex="' + esc(c.ex) + '">' +
           '<div class="t-head"><span class="pick-rank">' + c.rank + '</span><b>' + esc(c.name) + '（' + esc(c.code) + '）</b>' +
           (c.shrinkLimitUp ? '<span class="dt-chip dt-pass">縮量漲停</span>' : c.limitUp ? '<span class="dt-chip dt-due">漲停</span>' : '') +
@@ -1343,29 +1438,30 @@
           '・5日 ' + Fmt.pct(c.gain5Pct) + '・量能墊高 ' + (c.volBuildRatio != null ? c.volBuildRatio.toFixed(2) + 'x' : '--') +
           '・MA5/10/20 ' + (c.maAligned ? '齊頭向上' : '未齊') + '・距十日線 ' + Fmt.pct(c.ma10DistPct) + '</div>' +
           '<div class="dt-stages">' + daytradeStageChips(entry, c) + '</div>' +
-          (follows[c.code] ? '<div class="t-reason">' + esc(DT.followLine(follows[c.code])) + '</div>' : '') +
+          '<div class="t-reason" data-dt-follow="' + esc(c.code) + '">' + (f ? esc(DT.followLine(f)) : '') + '</div>' +
           '</div>';
       }).join('');
       box.innerHTML = html + '<div class="note">' + esc(DT.METHOD_NOTE) + '<br>' + esc(DT.DISCLAIMER) +
-        '。試撮資料網頁版未開放（無證交所試撮來源），高開改以 09:00 開盤價判斷；盤中階段只在頁面開啟時檢查，錯過標記未執行、不事後補判。當沖候選不影響企鵝交易。</div>';
+        '。試撮資料網頁版未開放（無證交所試撮來源），高開改以 09:00 開盤價判斷；盤中階段只在頁面開啟時檢查，錯過標記未執行、不事後補判。當沖精選不影響企鵝交易。</div>';
       box.querySelectorAll('[data-dt-code]').forEach(el => {
         el.addEventListener('click', () => openDetail(el.getAttribute('data-dt-code'), el.getAttribute('data-dt-ex'), ctx));
       });
+      fillDayTradeFollows(entry);
     }
-    if (!entry.candidates.length) {
-      box.innerHTML = html + '<div class="note">' + esc(DT.METHOD_NOTE) + '<br>' + esc(DT.DISCLAIMER) + '。</div>';
-    }
+    updateDayTradeProgress();
     const pv = $('dt-prev'), nx = $('dt-next'), dtEl = $('dt-date'), rc = $('dt-recompute');
     if (pv) pv.addEventListener('click', () => { S.daytradeDate = prev; renderDayTrade(); });
     if (nx) nx.addEventListener('click', () => { S.daytradeDate = next; renderDayTrade(); });
     if (dtEl) dtEl.addEventListener('change', () => {
       if (dates.includes(dtEl.value)) { S.daytradeDate = dtEl.value; renderDayTrade(); }
-      else toast('該日期沒有當沖候選存檔（僅交易日盤後計算）');
+      else toast('該日期沒有當沖精選存檔（僅交易日盤後計算）');
     });
     if (rc) rc.addEventListener('click', async () => {
-      rc.disabled = true; rc.textContent = '計算中…';
-      try { await computeDayTrade(true); renderDayTrade(); toast('當沖候選已更新'); }
-      catch (e) { toast('更新失敗：' + e.message); }
+      if (S.daytradeComputing) { renderDayTrade(); return; } // progress already showing
+      const p = computeDayTrade(true);
+      renderDayTrade(); // paint the in-card progress immediately
+      try { await p; renderDayTrade(); toast('當沖精選已更新'); }
+      catch (e) { toast('更新失敗：' + e.message); renderDayTrade(); }
     });
   }
   // Intraday stage runner: evaluates checkpoints live inside their windows.
@@ -1387,16 +1483,17 @@
     if (entry.basisDate !== latest) return;
     entry.stages = entry.stages || {};
     let changed = false;
-    const dueOpen = entry.candidates.some(c => DT.stageState('open', entry.stages[c.code], nowMin) === 'due');
-    const dueOuter = entry.candidates.some(c => DT.stageState('outer', entry.stages[c.code], nowMin) === 'due');
+    const staged = entry.candidates.slice(0, DT.MAX_CANDIDATES);
+    const dueOpen = staged.some(c => DT.stageState('open', entry.stages[c.code], nowMin) === 'due');
+    const dueOuter = staged.some(c => DT.stageState('outer', entry.stages[c.code], nowMin) === 'due');
     if (!dueOpen && !dueOuter) { markDayTradeMissed(); return; }
     daytradeStageRunning = true;
     try {
-      const pairs = entry.candidates.map(c => ({ code: c.code, ex: c.ex }));
+      const pairs = staged.map(c => ({ code: c.code, ex: c.ex }));
       const { quotes } = await D.fetchQuotes(pairs);
       Object.assign(S.quotes, quotes);
       const sessionStart = TT.sessionStartEpoch(D.nowSec());
-      for (const c of entry.candidates) {
+      for (const c of staged) {
         const st = entry.stages[c.code] = entry.stages[c.code] || {};
         const q = quotes[c.code.toLowerCase()];
         let mins = null;
@@ -1428,11 +1525,11 @@
           st.notified = true;
           changed = true;
           const banner = $('alert-banner');
-          banner.innerHTML = '🔔 當沖候選完整符合：<b>' + esc(c.name) + '（' + esc(c.code) + '）</b> 高開＋09:00 漲幅 +2~4%＋外盤估算佔優（虛擬篩選，非投資建議）';
+          banner.innerHTML = '🔔 當沖精選五檔完整符合：<b>' + esc(c.name) + '（' + esc(c.code) + '）</b> 高開＋09:00 漲幅 +2~4%＋外盤估算佔優（虛擬篩選，非投資建議）';
           banner.classList.remove('hidden');
-          toast('當沖候選完整符合：' + c.name + '（' + c.code + '）');
+          toast('當沖精選五檔完整符合：' + c.name + '（' + c.code + '）');
           if ('Notification' in window && Notification.permission === 'granted') {
-            try { new Notification('當沖候選完整符合：' + c.name + '（' + c.code + '）', { body: '高開＋09:00 漲幅 +2~4%＋外盤估算佔優・虛擬篩選，非投資建議' }); } catch (e) { /* ignore */ }
+            try { new Notification('當沖精選五檔完整符合：' + c.name + '（' + c.code + '）', { body: '高開＋09:00 漲幅 +2~4%＋外盤估算佔優・虛擬篩選，非投資建議' }); } catch (e) { /* ignore */ }
           }
         }
       }
@@ -1452,7 +1549,7 @@
     if (!entry || !entry.candidates.length) return;
     entry.stages = entry.stages || {};
     let changed = false;
-    for (const c of entry.candidates) {
+    for (const c of entry.candidates.slice(0, DT.MAX_CANDIDATES)) {
       const st = entry.stages[c.code] = entry.stages[c.code] || {};
       for (const key of ['open', 'outer']) {
         if (DT.stageState(key, st, nowMin) === 'missed' && (!st[key] || st[key].status !== 'missed')) {
@@ -1880,8 +1977,10 @@ html += '<div class="trade-row" data-hold="' + esc(h.code) + '"><div class="t-he
 '<div class="t-reason amber" id="hold-ref-' + esc(h.code) + '">止損/停利參考計算中…</div></div>';
 }
 html += '</div>';
-// day-trade candidates （當沖候選， dls_1212 method; virtual screen only)
-html += '<div class="card"><div class="card-head"><h2>當沖候選（虛擬）</h2></div><div id="daytrade-box"></div></div>';
+// daily picks （每日精選五檔， APK 精選 parity) above day-trade picks
+html += '<div class="card"><div class="card-head"><h2>每日精選五檔・科技股（虛擬）</h2></div><div id="picks-home"></div></div>';
+// day-trade picks （當沖精選五檔， dls_1212 method; virtual screen only)
+html += '<div class="card"><div class="card-head"><h2>當沖精選五檔（虛擬）</h2></div><div id="daytrade-box"></div></div>';
 // alerts: 卡位提醒 + 盤中訊號通知 (in-page equivalents of APK notifications)
 html += '<div class="card"><div class="card-head"><h2>卡位提醒（虛擬）</h2>' +
 '<button class="mini-btn" id="alert-toggle">提醒：' + (LS.get('alert_notify', true) !== false ? '開' : '關') + '</button></div><div id="alerts-box"></div>' +
@@ -1945,6 +2044,7 @@ refEl.innerHTML = '止損參考：' + (ma10 != null ? '跌破十日線 ' + Fmt.p
 }
 renderAlerts();
 renderSignalAlerts();
+renderPicks();
 renderDayTrade();
 const at = $('alert-toggle');
 if (at) at.addEventListener('click', () => {
@@ -3509,7 +3609,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.3（2026-12-20）・與 App v1.5.6.44 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+15分K小圖/當沖候選）。';
+    $('about-version').textContent = '網頁版 v1.1.5（2026-12-20）・與 App v1.5.6.45 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+15分K小圖/當沖精選五檔）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];

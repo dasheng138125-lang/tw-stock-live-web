@@ -76,7 +76,11 @@ await page.waitForFunction(() => {
 }, null, { timeout: 300000 });
 const detailText = await page.evaluate(() => document.getElementById('view-detail').innerText);
 check('2330 detail verdict renders', /站回轉強|強勢|破線|空方|整理|休息|糾結|觀察/.test(detailText), detailText.replace(/\n/g, ' ').slice(0, 200));
-check('2330 detail has R:R + disclaimer', /風險報酬比/.test(detailText) && /虛擬建議・非投資建議/.test(detailText));
+// Disclaimer lives inside the collapsed 評比依據 details (簡潔 default);
+// expand it like a user would, then read visible text.
+await page.click('.verdict-detail summary');
+const detailText2 = await page.evaluate(() => document.getElementById('view-detail').innerText);
+check('2330 detail has R:R + disclaimer', /風險報酬比/.test(detailText2) && /虛擬建議・非投資建議/.test(detailText2));
 check('2330 detail K chart canvas present', await page.evaluate(() => !!document.getElementById('k-canvas')));
 await page.screenshot({ path: 'tests/shot-detail-2330.png' });
 
@@ -99,7 +103,8 @@ await page.waitForFunction(() => {
 }, null, { timeout: 120000 });
 check('下一檔 navigation works', true, await page.evaluate(() => document.querySelector('.dh-name').textContent));
 
-// Penguin tab.
+// Penguin tab (leave detail first: the tab bar is hidden in detail view).
+await page.click('#d-back');
 await page.click('[data-view="penguin"]');
 await page.waitForFunction(() => /企鵝操盤/.test(document.getElementById('penguin-root').innerText), null, { timeout: 60000 });
 const penguinText = await page.evaluate(() => document.getElementById('penguin-root').innerText);
@@ -125,8 +130,8 @@ const usText = await page.evaluate(() => document.getElementById('us-list').inne
 check('US watchlist NVDA price renders', /英偉達/.test(usText), usText.replace(/\n/g, ' ').slice(0, 160));
 await page.screenshot({ path: 'tests/shot-intl.png' });
 
-// Picks (home): wait for archive render with 通過門檻 text.
-await page.click('[data-view="home"]');
+// Picks （每日精選五檔 on penguin page): wait for archive render with 通過門檻 text.
+await page.click('[data-view="penguin"]');
 await page.waitForFunction(() => /通過門檻/.test(document.getElementById('picks-home').innerText), null, { timeout: 600000 });
 const picksText = await page.evaluate(() => document.getElementById('picks-home').innerText);
 check('picks computed with gate count', /通過門檻 \d+ 檔/.test(picksText), picksText.replace(/\n/g, ' ').slice(0, 260));

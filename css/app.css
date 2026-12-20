@@ -65,6 +65,11 @@ img, canvas, video { max-width: 100%; }
 .tile .t-price { font-size: 19px; font-weight: 700; margin: 2px 0; }
 .tile .t-chg { font-size: 12px; }
 .tile .t-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.jk-row { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; padding: 3px 0; cursor: pointer; min-width: 0; }
+.jk-row + .jk-row { border-top: 1px dashed var(--border); }
+.jk-name { font-size: 13px; color: var(--text); white-space: nowrap; }
+.jk-pct { font-size: 16px; font-weight: 700; white-space: nowrap; }
+@media (max-width: 430px) { .jk-pct { font-size: 14px; } .jk-name { font-size: 12px; } }
 
 .score-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .score-row > * { min-width: 0; }
@@ -403,6 +408,8 @@ canvas.minutes { width: 100%; height: 180px; display: block; }
 .dt-chip.dt-na { color: #8b949e; }
 .dt-fullpass { margin-top: 5px; font-weight: 800; color: var(--gold); }
 .trade-row.dt-row-full { border: 1px solid var(--gold); border-radius: 10px; padding: 6px 8px; }
+.dt-progbar { height: 6px; border-radius: 3px; background: var(--surface2, #21262d); margin-top: 6px; overflow: hidden; }
+.dt-progfill { height: 100%; background: var(--gold, #e3b341); transition: width .3s; }
 
 @media (max-width: 430px) {
   #main { padding-left: 10px; padding-right: 10px; }

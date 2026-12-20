@@ -701,6 +701,81 @@
     return bars;
   }
 
+  // Light daily bars for the day-trade nightly screen: DayTradeEngine
+  // .screenStats needs only the last ~26 bars up to the basis date, so
+  // this never pulls 13 months per stock (the old path fetched 13 months
+  // x ~152 stocks and saturated the page for minutes). Cache-first: bars
+  // already cached by ranking/detail are reused as-is; on a miss only the
+  // 3 months ending at the basis month are fetched and MERGED into the
+  // cache. A short merged history is never written back over the bars_
+  // cache (detail/score paths expect >= 60-200 bars; a 60-bar write with
+  // savedDate=today would make ensureComputed skip its own top-up).
+  // Concurrent calls for one code share a single in-flight promise.
+  function barsCoverBasis(bars, basisDate) {
+    if (!bars || bars.length < 26) return false;
+    let upto = 0, hasBasis = false;
+    for (const b of bars) {
+      if (b && b.date <= basisDate) { upto++; if (b.date === basisDate) hasBasis = true; }
+    }
+    return hasBasis && upto >= 26;
+  }
+  const screenBarsInflight = new Map();
+  async function fetchBarsScreen(code, ex, basisDate) {
+    const key = String(code).toUpperCase();
+    if (screenBarsInflight.has(key)) return screenBarsInflight.get(key);
+    const p = (async () => {
+      const cacheKey = 'bars_' + code.toLowerCase();
+      let cached = await IDB.get(cacheKey);
+      if (!cached) cached = LS.get(cacheKey, null);
+      let bars = cached && cached.bars ? cached.bars : [];
+      if (barsCoverBasis(bars, basisDate)) return bars;
+      if (ex === 'otc') {
+        const snap = await otcSnapshotBars(code);
+        if (snap.length) bars = mergeBars([bars, snap]);
+        if (!barsCoverBasis(bars, basisDate)) {
+          const lastDate = bars.length ? bars[bars.length - 1].date : null;
+          try {
+            const start = lastDate ? addDaysIso(lastDate, 1) : addDaysIso(basisDate, -120);
+            if (start <= basisDate) {
+              const fm = parseFinmindBars(await finmind('TaiwanStockPrice', code, start, basisDate));
+              if (fm.length) bars = mergeBars([bars, fm]);
+            }
+          } catch (e) { /* snapshot/cache still serve; screenStats rejects a stale basis */ }
+        }
+      } else {
+        const bm = monthStartIso(basisDate);
+        const months = [bm, addMonthsIso(bm, -1), addMonthsIso(bm, -2)];
+        const haveMonth = new Set(bars.map(b => monthStartIso(b.date)));
+        const missing = months.filter(m => !haveMonth.has(m) ||
+          (m === bm && !bars.some(b => b.date === basisDate)));
+        if (missing.length) {
+          const lists = await Promise.all(missing.map(async m => {
+            try { return await fetchMonthBars(code, ex, m); } catch (e) { return []; }
+          }));
+          bars = mergeBars([bars, ...lists]);
+        }
+        if (!barsCoverBasis(bars, basisDate)) {
+          // One retry of the basis month (transient TWSE empties must not
+          // silently drop a candidate).
+          await sleep(200);
+          try {
+            const r = await fetchMonthBars(code, ex, bm);
+            if (r.length) bars = mergeBars([bars, r]);
+          } catch (e) { /* keep what we have */ }
+        }
+      }
+      // Persist only a history long enough for the score/detail paths;
+      // merges only ever grow the cached array.
+      if (bars.length >= 120) {
+        await IDB.set(cacheKey, { savedDate: todayIso(), bars });
+        LS.remove(cacheKey);
+      }
+      return bars;
+    })();
+    screenBarsInflight.set(key, p);
+    try { return await p; } finally { screenBarsInflight.delete(key); }
+  }
+
   // ---------- index history ----------
   function parseTwseIndexHist(json) {
     const root = typeof json === 'string' ? JSON.parse(json) : json;
@@ -1839,7 +1914,7 @@
     fetchText, fetchJson, finmindUsable: () => finmindUsable,
     fetchQuotes, fetchCnyesQuotes, quoteChangePct, intradayAvgPrice, turnoverKey,
     fetchNameIndex, fetchTurnoverPool, fetchDayGainers, loadSectors, sectorUniverse,
-    fetchBars, fetchIndexBars, cachedIndexBars, mergeBars, expectedLastBarDate, expectedInstiDate,
+    fetchBars, fetchBarsScreen, barsCoverBasis, fetchIndexBars, cachedIndexBars, mergeBars, expectedLastBarDate, expectedInstiDate,
     fetchMinutes, fetchTwMinutes, fetchTaiexMinutes, fetchOtcMinutes, fetchTxfMinutes, fetchTxfQuote, fetchOtcIndexBars,
     fetchInstiSeries, cachedInstiSeries, prefetchInstiForPool, fetchLatestInstiDay, fetchLatestTrust, fetchLatestBfi82u,
     fetchMarginSnapshot, fetchMarginStockFinmind, fetchLatestSbl, fetchBreadth,

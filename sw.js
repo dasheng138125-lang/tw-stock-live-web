@@ -2,16 +2,18 @@
 // Live market data always goes to the network — never served stale as fresh.
 // v9: network-first for HTML/CSS/JS so a deploy reaches returning visitors
 // on the very next load (no stale-CSS layout bugs); cache is offline fallback.
+// v14: 日韓股市合併一格（user 2026-12-20）.
+// v13: 當沖候選 compute never blocks UI (chunked yields + light screen bars + resumable progress cache).
 // v12: 當沖候選 (day-trade screen) + single daily candle in ranking rows.
 // v11: mini intraday 15-min K-bars in ranking rows / watch tiles.
 // v10: OTC bars snapshot (data/otc-bars/) — index network-first, per-stock
 // files cache-first keyed by the exact ?g=<generatedAt> URL so a regenerated
 // snapshot never mixes a new date axis with stale per-stock arrays.
-const CACHE = 'twstock-web-v12';
+const CACHE = 'twstock-web-v14';
 const SHELL = [
-  './', './index.html', './css/app.css?v=12',
-  './js/indicators.js?v=12', './js/score.js?v=12', './js/verdict.js?v=12', './js/livejudge.js?v=12', './js/intradaysignals.js?v=12',
-  './js/weeklypicks.js?v=12', './js/daytrade.js?v=12', './js/paper.js?v=12', './js/data.js?v=12', './js/chart.js?v=12', './js/app.js?v=12',
+  './', './index.html', './css/app.css?v=14',
+  './js/indicators.js?v=14', './js/score.js?v=14', './js/verdict.js?v=14', './js/livejudge.js?v=14', './js/intradaysignals.js?v=14',
+  './js/weeklypicks.js?v=14', './js/daytrade.js?v=14', './js/paper.js?v=14', './js/data.js?v=14', './js/chart.js?v=14', './js/app.js?v=14',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
   './data/sector_map.json', './data/tdcc-snapshot.json', './data/otc-screen.json', './manifest.webmanifest'
 ];

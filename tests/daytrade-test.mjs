@@ -176,7 +176,7 @@ for (const [code, name, ex, close, volRatio, gain5] of EXPECT_PASS) {
   if (f.pass) passedStats.push(s);
 }
 const ranked = DT.rankCandidates(passedStats);
-check('rehearsal ranked <=10', ranked.length === passedStats.length && ranked.length <= 10, 'n=' + ranked.length);
+check('rehearsal ranked top5', ranked.length === Math.min(5, passedStats.length), 'n=' + ranked.length);
 console.log('INFO rehearsal ranking:', ranked.map(r => r.rank + '.' + r.code + r.name + '(' + r.rankScore + ')').join(' '));
 
 // Near-misses must fail for the documented reason
