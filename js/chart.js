@@ -602,5 +602,40 @@
     return true;
   }
 
-  global.KChart = { create, drawMinutes, aggregateMiniCandles, drawMiniBars };
+  // Single big daily candle (當日K棒): body open->close, wicks high/low,
+  // scaled within the day range padded to include prev close; faint amber
+  // dashed tick marks prev close so the candle's position vs yesterday reads
+  // at a glance. ohlc = {o,h,l,c}. Returns false when data is unusable.
+  function drawDayCandle(canvas, ohlc, prevClose) {
+    const ctx = canvas.getContext('2d');
+    const dpr = global.devicePixelRatio || 1;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return false;
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    if (!ohlc) return false;
+    const o = ohlc.o, hi0 = ohlc.h, lo0 = ohlc.l, c = ohlc.c;
+    if (!(o > 0) || !(hi0 > 0) || !(lo0 > 0) || !(c > 0)) return false;
+    let hi = Math.max(hi0, o, c), lo = Math.min(lo0, o, c);
+    if (prevClose > 0) { hi = Math.max(hi, prevClose); lo = Math.min(lo, prevClose); }
+    if (hi <= lo) { hi = c * 1.005 + 0.01; lo = c * 0.995 - 0.01; }
+    const pad = (hi - lo) * 0.08; hi += pad; lo -= pad;
+    const yOf = v => 1.5 + (hi - v) / (hi - lo) * (h - 3);
+    if (prevClose > 0) {
+      ctx.strokeStyle = 'rgba(240,180,41,0.55)'; ctx.lineWidth = 1; ctx.setLineDash([3, 2]);
+      ctx.beginPath(); ctx.moveTo(0, yOf(prevClose)); ctx.lineTo(w, yOf(prevClose)); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    const col = c >= o ? UP : DOWN;
+    const x = w / 2;
+    const bodyW = Math.max(6, Math.min(14, w * 0.62));
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(x, yOf(hi0)); ctx.lineTo(x, yOf(lo0)); ctx.stroke();
+    const yO = yOf(o), yC = yOf(c);
+    ctx.fillRect(x - bodyW / 2, Math.min(yO, yC), bodyW, Math.max(1.6, Math.abs(yC - yO)));
+    return true;
+  }
+
+  global.KChart = { create, drawMinutes, aggregateMiniCandles, drawMiniBars, drawDayCandle };
 })(window);

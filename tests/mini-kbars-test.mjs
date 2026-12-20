@@ -144,6 +144,10 @@ const stats = await page.evaluate(() => {
   out.rowH = document.querySelector('.stock-row[data-code="2330"]').getBoundingClientRect().height;
   out.drawnCount = document.querySelectorAll('#ranking-list canvas.mini-kbars.drawn').length;
   out.totalMini = document.querySelectorAll('#ranking-list canvas.mini-kbars').length;
+  const dc = document.querySelector('.stock-row[data-code="2330"] canvas.day-candle');
+  out.day2330 = dc ? { drawn: dc.classList.contains('drawn'), ...px(dc) } : null;
+  out.totalDay = document.querySelectorAll('#ranking-list canvas.day-candle').length;
+  out.dayDrawn = document.querySelectorAll('#ranking-list canvas.day-candle.drawn').length;
   return out;
 });
 console.log(JSON.stringify(stats, null, 1));
@@ -156,6 +160,11 @@ check('3105 (OTC) mini drawn', stats['3105'] && stats['3105'].drawn);
 check('no horizontal overflow @390', stats.scrollW <= stats.innerW, stats.scrollW + '>' + stats.innerW);
 check('row height stays compact (<76px)', stats.rowH < 76, stats.rowH);
 check('every ranking row has a mini canvas', stats.totalMini >= 50 && stats.totalMini === await page.evaluate(() => document.querySelectorAll('#ranking-list .stock-row').length));
+// single daily candle （當日K棒）: 2330 12/18 close 2125 < open 2155 -> green body
+check('2330 day candle drawn', stats.day2330 && stats.day2330.drawn);
+check('2330 day candle green body', stats.day2330 && stats.day2330.green > 20, stats.day2330 && stats.day2330.green);
+check('2330 day candle prev-close tick', stats.day2330 && stats.day2330.amber > 0, stats.day2330 && stats.day2330.amber);
+check('every ranking row has a day candle', stats.totalDay === stats.totalMini && stats.dayDrawn >= 50, stats.dayDrawn + '/' + stats.totalDay);
 
 // watch tile mini (2330 is a default watchlist entry)
 await page.evaluate(() => { const b = [...document.querySelectorAll('.tab')].find(x => x.textContent.includes('自選')); if (b) b.click(); });

@@ -87,6 +87,8 @@ details.comp-detail summary { cursor: pointer; color: var(--accent); font-size: 
 .s-main { flex: 1; min-width: 0; }
 .s-name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .s-code { font-size: 11.5px; color: var(--muted); }
+.s-day { flex: 0 0 auto; width: 22px; height: 44px; min-width: 0; }
+canvas.day-candle { display: block; width: 100%; height: 100%; }
 .s-mini { flex: 0 0 auto; width: 92px; height: 36px; min-width: 0; }
 canvas.mini-kbars { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity .25s ease; }
 canvas.mini-kbars.drawn { opacity: 1; }
@@ -278,6 +280,9 @@ canvas.minutes { width: 100%; height: 180px; display: block; }
 .wt-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .wt-name { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wt-code { color: var(--muted); font-size: 11.5px; margin-top: 1px; }
+.wt-mid { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.wt-pb { flex: 1; min-width: 0; }
+.wt-day { flex: 0 0 auto; width: 20px; height: 44px; min-width: 0; }
 .wt-price { font-size: 20px; font-weight: 800; margin-top: 3px; }
 .wt-chg { font-size: 12.5px; font-weight: 700; min-height: 18px; }
 .wt-mini { height: 30px; margin-top: 4px; min-width: 0; }
@@ -388,6 +393,17 @@ canvas.minutes { width: 100%; height: 180px; display: block; }
 .share-modal-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .share-modal-actions a { text-decoration: none; }
 
+/* 當沖候選 stage chips */
+.dt-stages { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; min-width: 0; }
+.dt-chip { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
+.dt-chip.dt-pass { background: #b71c1c; border-color: #b71c1c; color: #fff; }
+.dt-chip.dt-fail { background: #1b5e20; border-color: #1b5e20; color: #fff; }
+.dt-chip.dt-due { color: var(--gold); border-color: var(--gold); }
+.dt-chip.dt-missed { color: #8b949e; border-style: dashed; }
+.dt-chip.dt-na { color: #8b949e; }
+.dt-fullpass { margin-top: 5px; font-weight: 800; color: var(--gold); }
+.trade-row.dt-row-full { border: 1px solid var(--gold); border-radius: 10px; padding: 6px 8px; }
+
 @media (max-width: 430px) {
   #main { padding-left: 10px; padding-right: 10px; }
   .card { padding: 10px; }
@@ -395,7 +411,8 @@ canvas.minutes { width: 100%; height: 180px; display: block; }
   .two-col .rank-row .r-val { font-size: 12px; }
   .s-price { min-width: 72px; }
   .s-score { min-width: 40px; }
-  .s-mini { width: 76px; }
+  .s-day { width: 20px; }
+  .s-mini { width: 68px; }
 }
 @media (max-width: 380px) {
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -404,6 +421,7 @@ canvas.minutes { width: 100%; height: 180px; display: block; }
   .sticky-bar { gap: 5px; font-size: 12px; }
   .two-col .rank-row { font-size: 12px; }
   .two-col .rank-row .r-sub { font-size: 10px; }
-  .s-mini { width: 62px; }
+  .s-day { width: 18px; }
+  .s-mini { width: 54px; }
   .card-head h2 { font-size: 15px; }
 }

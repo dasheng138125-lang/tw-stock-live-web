@@ -355,6 +355,141 @@
       .filter(r => r.code);
   }
 
+  // ---------- day-trade screen universe （當沖候選 nightly stage) ----------
+  // Prior-day gainers with liquidity: gain > 0 AND (volume >= 1,000 lots OR
+  // combined turnover rank <= 150). Stocks only (4-digit codes, ETFs out).
+  // Listed day table: TWSE MI_INDEX for the basis date. OTC day table:
+  // build-time snapshot summary (data/otc-screen.json, exact for the
+  // snapshot's last date) first, then a date-validated Cnyes scan, then
+  // FinMind bulk (sponsor-gated on some IPs; best effort).
+  function isScreenStockCode(code) { return /^[0-9]{4}$/.test(code) && !code.startsWith('00'); }
+  function parseMiIndexDayTable(json) {
+    const root = typeof json === 'string' ? JSON.parse(json) : json;
+    const out = [];
+    for (const t of (root.tables || [])) {
+      const fields = t.fields || [];
+      const idx = name => fields.findIndex(f => String(f).includes(name));
+      const iCode = idx('證券代號'), iName = idx('證券名稱'), iVol = idx('成交股數'),
+        iVal = idx('成交金額'), iClose = idx('收盤價'), iSign = idx('漲跌(+/-)'), iDiff = idx('漲跌價差');
+      if (iCode < 0 || iClose < 0 || iDiff < 0) continue;
+      for (const r of (t.data || [])) {
+        const code = String(r[iCode] || '').trim();
+        if (!isScreenStockCode(code)) continue;
+        const close = num(r[iClose]);
+        if (close == null || close <= 0) continue;
+        const signTxt = String(r[iSign] || '');
+        const sign = signTxt.includes('+') ? 1 : signTxt.includes('-') ? -1 : 0;
+        const diff = sign * (num(r[iDiff]) || 0);
+        const prevClose = close - diff;
+        out.push({
+          code, name: iName >= 0 ? String(r[iName] || '').trim() : code, ex: 'tse',
+          close, gainPct: prevClose > 0 ? diff / prevClose * 100 : null,
+          volumeLots: iVol >= 0 ? Math.floor(longNum(r[iVol]) / 1000) : 0,
+          tradeValue: iVal >= 0 ? longNum(r[iVal]) : 0
+        });
+      }
+      break;
+    }
+    return out;
+  }
+  async function fetchListedDayTable(basisDate) {
+    const url = 'https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?response=json&type=ALLBUT0999&date=' + ymdOf(basisDate);
+    return parseMiIndexDayTable(await fetchJson(url, { timeoutMs: 25000 }));
+  }
+  async function fetchOtcDayTable(basisDate, onProgress) {
+    // 1) Build-time snapshot summary (exact TPEx-derived, snapshot date only).
+    try {
+      const j = await fetchJson('data/otc-screen.json');
+      if (j && j.date === basisDate && Array.isArray(j.rows) && j.rows.length > 100) {
+        const universe = await sectorUniverse();
+        return {
+          source: '上櫃快照（櫃買日行情）',
+          rows: j.rows.filter(r => isScreenStockCode(r.code)).map(r => ({
+            code: r.code, name: (universe[r.code] && universe[r.code].name) || r.code, ex: 'otc',
+            close: r.close, gainPct: r.gainPct, volumeLots: r.volumeLots || 0, tradeValue: r.tradeValue || 0
+          }))
+        };
+      }
+    } catch (e) { /* fall through */ }
+    // 2) Cnyes scan of the OTC universe; only rows whose quote date is the
+    // basis date count (weekend / pre-open quotes still carry Friday).
+    try {
+      const universe = await sectorUniverse();
+      const otcCodes = Object.values(universe).filter(u => u.ex === 'otc' && isScreenStockCode(u.code))
+        .map(u => ({ code: u.code, ex: 'otc' }));
+      const rows = [];
+      for (let i = 0; i < otcCodes.length; i += 60) {
+        const chunk = otcCodes.slice(i, i + 60);
+        try {
+          const quotes = await fetchCnyesQuotes(chunk);
+          for (const q of Object.values(quotes)) {
+            if (q.date !== ymdOf(basisDate)) continue;
+            rows.push({
+              code: q.code, name: q.name || (universe[q.code] && universe[q.code].name) || q.code, ex: 'otc',
+              close: q.price, gainPct: quoteChangePct(q), volumeLots: q.volumeLots || 0,
+              tradeValue: turnoverKey(q)
+            });
+          }
+        } catch (e) { /* skip chunk */ }
+        if (onProgress) onProgress(Math.min(i + 60, otcCodes.length), otcCodes.length);
+        if (i + 60 < otcCodes.length) await sleep(200);
+      }
+      if (rows.length > 100) return { source: '鉅亨即時（上櫃掃描）', rows };
+    } catch (e) { /* fall through */ }
+    // 3) FinMind bulk (full fields; may be sponsor-gated).
+    const url = 'https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&start_date=' + basisDate + '&end_date=' + basisDate;
+    const json = await fetchJson(url, { timeoutMs: 25000 });
+    if (!json || json.status !== 200 || !Array.isArray(json.data) || !json.data.length) throw new Error('OTC day table unavailable');
+    const universe = await sectorUniverse();
+    return {
+      source: 'FinMind',
+      rows: json.data
+        .filter(r => universe[String(r.stock_id || '')] && universe[String(r.stock_id)].ex === 'otc' && isScreenStockCode(String(r.stock_id)))
+        .map(r => {
+          const close = num(r.close), spread = num(r.spread) || 0;
+          const prevClose = close != null ? close - spread : null;
+          return {
+            code: String(r.stock_id), name: universe[String(r.stock_id)].name, ex: 'otc',
+            close, gainPct: prevClose > 0 ? spread / prevClose * 100 : null,
+            volumeLots: Math.floor(longNum(r.Trading_Volume) / 1000), tradeValue: longNum(r.Trading_money)
+          };
+        })
+        .filter(r => r.close > 0)
+    };
+  }
+  async function fetchDayGainers(basisDate, onProgress) {
+    const cacheKey = 'daygainers_' + basisDate;
+    const cached = LS.get(cacheKey, null);
+    if (cached && cached.rows && cached.rows.length) return cached;
+    const [listed, otc] = await Promise.all([
+      fetchListedDayTable(basisDate),
+      fetchOtcDayTable(basisDate, onProgress)
+    ]);
+    const all = listed.concat(otc.rows).filter(r => r.close > 0 && r.gainPct != null);
+    const byValue = all.slice().sort((a, b) => b.tradeValue - a.tradeValue);
+    const rankOf = new Map();
+    byValue.forEach((r, i) => rankOf.set(r.code, i + 1));
+    const passing = all
+      .map(r => Object.assign({}, r, { turnoverRank: rankOf.get(r.code) }))
+      .filter(r => r.gainPct > 0 && (r.volumeLots >= 1000 || r.turnoverRank <= 150));
+    // Compute set: top gainers UNION turnover-top-150 gainers (a high-turnover
+    // mid-gainer like 4916 must not be cut by the gain cap alone).
+    const pickSet = (rows, gainCap) => {
+      const byGain = rows.slice().sort((a, b) => b.gainPct - a.gainPct).slice(0, gainCap);
+      const seen = new Set(byGain.map(r => r.code));
+      for (const r of rows) if (r.turnoverRank <= 150 && !seen.has(r.code)) { byGain.push(r); seen.add(r.code); }
+      return byGain;
+    };
+    const rows = pickSet(passing.filter(r => r.ex === 'tse'), 60)
+      .concat(pickSet(passing.filter(r => r.ex === 'otc'), 120));
+    const result = {
+      basisDate, rows, universeCount: passing.length,
+      listedCount: listed.length, otcCount: otc.rows.length, otcSource: otc.source
+    };
+    if (rows.length) LS.set(cacheKey, result);
+    return result;
+  }
+
   // ---------- FinMind (fallback for OTC bars/chips, US bars, news, futures) ----------
   let finmindUsable = null;
   let finmindFailures = 0;
@@ -1703,7 +1838,7 @@
     LS, num, longNum, rocToIso, todayIso, nowSec, addDaysIso, ymdOf, dowMon1,
     fetchText, fetchJson, finmindUsable: () => finmindUsable,
     fetchQuotes, fetchCnyesQuotes, quoteChangePct, intradayAvgPrice, turnoverKey,
-    fetchNameIndex, fetchTurnoverPool, loadSectors, sectorUniverse,
+    fetchNameIndex, fetchTurnoverPool, fetchDayGainers, loadSectors, sectorUniverse,
     fetchBars, fetchIndexBars, cachedIndexBars, mergeBars, expectedLastBarDate, expectedInstiDate,
     fetchMinutes, fetchTwMinutes, fetchTaiexMinutes, fetchOtcMinutes, fetchTxfMinutes, fetchTxfQuote, fetchOtcIndexBars,
     fetchInstiSeries, cachedInstiSeries, prefetchInstiForPool, fetchLatestInstiDay, fetchLatestTrust, fetchLatestBfi82u,

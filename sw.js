@@ -2,17 +2,18 @@
 // Live market data always goes to the network — never served stale as fresh.
 // v9: network-first for HTML/CSS/JS so a deploy reaches returning visitors
 // on the very next load (no stale-CSS layout bugs); cache is offline fallback.
+// v12: 當沖候選 (day-trade screen) + single daily candle in ranking rows.
 // v11: mini intraday 15-min K-bars in ranking rows / watch tiles.
 // v10: OTC bars snapshot (data/otc-bars/) — index network-first, per-stock
 // files cache-first keyed by the exact ?g=<generatedAt> URL so a regenerated
 // snapshot never mixes a new date axis with stale per-stock arrays.
-const CACHE = 'twstock-web-v11';
+const CACHE = 'twstock-web-v12';
 const SHELL = [
-  './', './index.html', './css/app.css?v=11',
-  './js/indicators.js?v=11', './js/score.js?v=11', './js/verdict.js?v=11', './js/livejudge.js?v=11', './js/intradaysignals.js?v=11',
-  './js/weeklypicks.js?v=11', './js/paper.js?v=11', './js/data.js?v=11', './js/chart.js?v=11', './js/app.js?v=11',
+  './', './index.html', './css/app.css?v=12',
+  './js/indicators.js?v=12', './js/score.js?v=12', './js/verdict.js?v=12', './js/livejudge.js?v=12', './js/intradaysignals.js?v=12',
+  './js/weeklypicks.js?v=12', './js/daytrade.js?v=12', './js/paper.js?v=12', './js/data.js?v=12', './js/chart.js?v=12', './js/app.js?v=12',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
-  './data/sector_map.json', './data/tdcc-snapshot.json', './manifest.webmanifest'
+  './data/sector_map.json', './data/tdcc-snapshot.json', './data/otc-screen.json', './manifest.webmanifest'
 ];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
