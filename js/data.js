@@ -85,18 +85,31 @@
   };
 
   // ---------- IndexedDB cache (bars/index history; LS fallback) ----------
+  // iOS Safari can leave indexedDB.open() (or a transaction) pending forever
+  // (blocked upgrade, wedged WebKit IDB). Every IDB await is therefore
+  // time-boxed: on timeout IDB is marked broken for this session and callers
+  // fall back to localStorage / embedded snapshots — never an endless wait.
   const IDB = {
-    _db: null, _openPromise: null,
+    _db: null, _openPromise: null, _broken: false,
+    _race(promise, ms, fallback) {
+      return Promise.race([promise, new Promise(res => setTimeout(() => res(fallback), ms))]);
+    },
     open() {
+      if (this._broken) return Promise.resolve(null);
       if (this._db) return Promise.resolve(this._db);
       if (!this._openPromise) {
-        this._openPromise = new Promise(resolve => {
+        const inner = new Promise(resolve => {
           try {
             const req = indexedDB.open('twweb_cache', 1);
             req.onupgradeneeded = () => { req.result.createObjectStore('kv'); };
             req.onsuccess = () => { this._db = req.result; resolve(this._db); };
             req.onerror = () => resolve(null);
+            req.onblocked = () => resolve(null);
           } catch (e) { resolve(null); }
+        });
+        this._openPromise = this._race(inner, 2000, null).then(db => {
+          if (!db) this._broken = true;
+          return db;
         });
       }
       return this._openPromise;
@@ -104,25 +117,28 @@
     async get(key) {
       const db = await this.open();
       if (!db) return null;
-      return new Promise(resolve => {
+      const inner = new Promise(resolve => {
         try {
           const req = db.transaction('kv', 'readonly').objectStore('kv').get(key);
           req.onsuccess = () => resolve(req.result != null ? req.result : null);
           req.onerror = () => resolve(null);
         } catch (e) { resolve(null); }
       });
+      return this._race(inner, 2000, null);
     },
     async set(key, value) {
       const db = await this.open();
       if (!db) return;
-      return new Promise(resolve => {
+      const inner = new Promise(resolve => {
         try {
           const tx = db.transaction('kv', 'readwrite');
           tx.objectStore('kv').put(value, key);
           tx.oncomplete = () => resolve();
           tx.onerror = () => resolve();
+          tx.onabort = () => resolve();
         } catch (e) { resolve(); }
       });
+      return this._race(inner, 2000, undefined);
     }
   };
 
@@ -809,86 +825,125 @@
     return out;
   }
 
-  /** Instant index bars from cache (any age) for first paint; null if none. */
+  // Build-time TAIEX snapshot (data/index-bars.json): same-origin, SW-cached,
+  // so even a first-ever visit (or a wedged TWSE fetch) paints chart + score.
+  let _indexSnapshotPromise = null;
+  function parseIndexSnapshot(j) {
+    if (!j || !Array.isArray(j.dates) || !j.dates.length) return null;
+    const out = [];
+    for (let i = 0; i < j.dates.length; i++) {
+      const c = num(j.c && j.c[i]);
+      if (c == null) continue;
+      out.push({ date: j.dates[i], open: num(j.o && j.o[i]) ?? c, high: num(j.h && j.h[i]) ?? c,
+        low: num(j.l && j.l[i]) ?? c, close: c, volumeShares: num(j.v && j.v[i]) || 0, isLive: false });
+    }
+    return out.length ? out : null;
+  }
+  function snapshotIndexBars() {
+    if (!_indexSnapshotPromise) {
+      _indexSnapshotPromise = fetchJson('data/index-bars.json', { timeoutMs: 6000 })
+        .then(parseIndexSnapshot)
+        .catch(() => null)
+        .then(bars => {
+          // Never memoize a failure: a later retry must refetch.
+          if (!bars) _indexSnapshotPromise = null;
+          return bars;
+        });
+    }
+    return _indexSnapshotPromise;
+  }
+  /** Instant index bars for first paint: IDB/LS cache merged over the
+   *  embedded snapshot (cache wins per date). Null only if all fail. */
   async function cachedIndexBars() {
     let cached = await IDB.get('bars_t00');
-    if (!cached) cached = LS.get('bars_t00', null);
-    return cached && cached.bars && cached.bars.length ? cached.bars : null;
+    if (!cached || !cached.bars || !cached.bars.length) cached = LS.get('bars_t00', null);
+    const cachedBars = cached && cached.bars && cached.bars.length ? cached.bars : null;
+    const snap = await snapshotIndexBars();
+    if (cachedBars && snap) return mergeBars([snap, cachedBars]);
+    return cachedBars || snap;
   }
   async function fetchIndexBars() {
-    let cached = await IDB.get('bars_t00');
-    if (!cached) cached = LS.get('bars_t00', null);
     const today = todayIso();
-    const lastBarDate = cached && cached.bars && cached.bars.length ? cached.bars[cached.bars.length - 1].date : null;
-    if (cached && cached.bars && cached.bars.length > 60 &&
-      (cached.savedDate === today || (lastBarDate && lastBarDate >= expectedLastBarDate()))) return cached.bars;
+    const base = await cachedIndexBars(); // cache + snapshot, always time-boxed
+    const lastBarDate = base && base.length ? base[base.length - 1].date : null;
+    const saved = LS.get('bars_t00', null);
+    if (base && base.length > 60 && lastBarDate && lastBarDate >= expectedLastBarDate() &&
+      saved && saved.savedDate === today) return base;
+    // Only fetch months needed to cover the gap after the base's last bar
+    // (plus the current month); a cold base needs the full 13 months.
     const curMonth = monthStartIso(today);
     const months = [];
-    for (let i = 0; i < 13; i++) months.push(addMonthsIso(curMonth, -i));
-    const lists = [];
-    const volMaps = [];
-    for (let i = 0; i < months.length; i += 4) {
-      const chunk = months.slice(i, i + 4);
-      const results = await Promise.all(chunk.map(async m => {
-        try {
-          const [hist, fmt] = await Promise.all([
-            fetchJson('https://www.twse.com.tw/indicesReport/MI_5MINS_HIST?response=json&date=' + ymdOf(m), { timeoutMs: 8000 }).catch(() => null),
-            fetchJson('https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?response=json&date=' + ymdOf(m), { timeoutMs: 8000 }).catch(() => null)
-          ]);
-          return { bars: hist ? parseTwseIndexHist(hist) : [], vols: fmt ? parseFmtqikVolumes(fmt) : {} };
-        } catch (e) { return { bars: [], vols: {} }; }
-      }));
-      for (const r of results) { lists.push(r.bars); volMaps.push(r.vols); }
+    const needFrom = lastBarDate ? monthStartIso(lastBarDate) : addMonthsIso(curMonth, -12);
+    for (let m = curMonth; m >= needFrom && months.length < 14; m = addMonthsIso(m, -1)) months.push(m);
+    // Parallel pool (6 workers), 8s per request, 12s overall deadline:
+    // on deadline we merge whatever arrived over the base — the caller
+    // always gets paintable bars, never an indefinite wait.
+    const deadline = Date.now() + 12000;
+    const lists = months.map(() => []);
+    const volMaps = months.map(() => ({}));
+    async function fetchMonth(i) {
+      const m = months[i];
+      const [hist, fmt] = await Promise.all([
+        fetchJson('https://www.twse.com.tw/indicesReport/MI_5MINS_HIST?response=json&date=' + ymdOf(m), { timeoutMs: 8000 }).catch(() => null),
+        fetchJson('https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?response=json&date=' + ymdOf(m), { timeoutMs: 8000 }).catch(() => null)
+      ]);
+      const bars = hist ? parseTwseIndexHist(hist) : [];
+      if (bars.length) lists[i] = bars;
+      if (fmt) volMaps[i] = parseFmtqikVolumes(fmt);
+      return bars.length > 0;
     }
+    let nextIdx = 0;
+    async function poolWorker() {
+      while (nextIdx < months.length && Date.now() < deadline) {
+        const i = nextIdx++;
+        await fetchMonth(i);
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(6, months.length) }, () => poolWorker()));
     // A silently-missing month shifts MACD/KD/volume-ratio (market score
-    // wobbles 51 vs 53): retry every empty month once, sequentially.
-    for (let i = 0; i < months.length; i++) {
-      if (lists[i] && lists[i].length) continue;
-      await sleep(400);
-      try {
-        const [hist, fmt] = await Promise.all([
-          fetchJson('https://www.twse.com.tw/indicesReport/MI_5MINS_HIST?response=json&date=' + ymdOf(months[i]), { timeoutMs: 8000 }).catch(() => null),
-          fetchJson('https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?response=json&date=' + ymdOf(months[i]), { timeoutMs: 8000 }).catch(() => null)
-        ]);
-        const retryBars = hist ? parseTwseIndexHist(hist) : [];
-        if (retryBars.length) lists[i] = retryBars;
-        if (fmt) volMaps[i] = parseFmtqikVolumes(fmt);
-      } catch (e) { /* merge with cache below */ }
+    // wobbles 51 vs 53): retry empty months once while time remains.
+    for (let i = 0; i < months.length && Date.now() < deadline; i++) {
+      if (lists[i].length) continue;
+      await sleep(300);
+      if (Date.now() >= deadline) break;
+      await fetchMonth(i);
     }
-    // Continuity guard: a >12-day gap between consecutive bars means a
-    // month is still missing — refetch that month once before scoring.
+    // Continuity guard: a >12-day gap means a month is still missing —
+    // refetch that month once (bounded by the same deadline).
     {
-      const merged0 = mergeBars(lists);
+      const merged0 = mergeBars([base || [], ...lists]);
       const gapMonths = new Set();
       for (let i = 1; i < merged0.length; i++) {
         const gapDays = (Date.parse(merged0[i].date) - Date.parse(merged0[i - 1].date)) / 86400000;
         if (gapDays > 12) gapMonths.add(monthStartIso(addDaysIso(merged0[i].date, -Math.floor(gapDays / 2))));
       }
       for (const gm of gapMonths) {
+        if (Date.now() >= deadline) break;
         const gi = months.indexOf(gm);
         if (gi < 0) continue;
-        await sleep(400);
-        try {
-          const hist = await fetchJson('https://www.twse.com.tw/indicesReport/MI_5MINS_HIST?response=json&date=' + ymdOf(gm), { timeoutMs: 8000 });
-          const retryBars = hist ? parseTwseIndexHist(hist) : [];
-          if (retryBars.length) lists[gi] = retryBars;
-        } catch (e) { /* keep merged result */ }
+        await fetchMonth(gi);
       }
     }
-    let bars = mergeBars(lists);
-    if (cached && cached.bars) bars = mergeBars([cached.bars, bars]);
+    let bars = mergeBars([base || [], ...lists]);
     const volAll = Object.assign({}, ...volMaps);
     bars = bars.map(b => volAll[b.date] ? Object.assign({}, b, { volumeShares: volAll[b.date] }) : b);
-    if (bars.length < 30) {
+    if (bars.length < 30 && Date.now() < deadline + 4000) {
       // Fallback: FinMind TAIEX daily bars (keeps market score alive if
       // MI_5MINS_HIST returns empty, e.g. month-boundary/weekend quirks).
+      // Skipped once well past the deadline so a total outage still
+      // resolves promptly into the cache/failure UI.
       try {
         const fm = parseFinmindBars(await finmind('TaiwanStockPrice', 'TAIEX', addDaysIso(today, -400), today));
         if (fm.length > bars.length) bars = mergeBars([bars, fm]);
       } catch (e) { /* keep TWSE result */ }
     }
-    if (bars.length) { await IDB.set('bars_t00', { savedDate: today, bars }); LS.remove('bars_t00'); }
-    else if (cached && cached.bars) bars = cached.bars;
+    if (bars.length) {
+      // Persist to BOTH stores: LS is small (~260 bars) and survives a
+      // broken IDB; savedDate gates the same-day fast path above.
+      const rec = { savedDate: today, bars };
+      LS.set('bars_t00', rec);
+      await IDB.set('bars_t00', rec);
+    }
     return bars;
   }
 
@@ -1330,10 +1385,28 @@
     if (up == null && down == null) return null;
     return { date, up: up || 0, down: down || 0, flat: flat || 0, limitUp, limitDown, turnoverYuan: turnover };
   }
+  // Breadth: 60s TTL cache (LS-persisted) + in-flight dedupe, so repeated
+  // home renders/revisits paint instantly instead of refetching MI_INDEX;
+  // a failed refresh falls back to the stale cache (its date is labeled).
+  let _breadthInFlight = null;
   async function fetchBreadth() {
-    try {
-      return parseMiIndexBreadth(await fetchJson('https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?response=json&type=MS'));
-    } catch (e) { return null; }
+    const cached = LS.get('breadth_cache_v1', null);
+    // TTL applies to failures too (data:null) so a broken upstream shape
+    // refetches at most once a minute instead of on every home render.
+    if (cached && Date.now() - cached.savedAt < 60000) return cached.data || null;
+    if (_breadthInFlight) return _breadthInFlight;
+    _breadthInFlight = (async () => {
+      try {
+        const data = parseMiIndexBreadth(await fetchJson('https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?response=json&type=MS', { timeoutMs: 10000 }));
+        LS.set('breadth_cache_v1', { savedAt: Date.now(), data: data || (cached && cached.data) || null });
+        return data || (cached && cached.data) || null;
+      } catch (e) {
+        LS.set('breadth_cache_v1', { savedAt: Date.now(), data: (cached && cached.data) || null });
+        return (cached && cached.data) || null;
+      }
+      finally { _breadthInFlight = null; }
+    })();
+    return _breadthInFlight;
   }
 
   // ---------- futures institutional (TAIFEX blocked → FinMind attempt) ----------
@@ -1914,7 +1987,7 @@
     fetchText, fetchJson, finmindUsable: () => finmindUsable,
     fetchQuotes, fetchCnyesQuotes, quoteChangePct, intradayAvgPrice, turnoverKey,
     fetchNameIndex, fetchTurnoverPool, fetchDayGainers, loadSectors, sectorUniverse,
-    fetchBars, fetchBarsScreen, barsCoverBasis, fetchIndexBars, cachedIndexBars, mergeBars, expectedLastBarDate, expectedInstiDate,
+    fetchBars, fetchBarsScreen, barsCoverBasis, fetchIndexBars, cachedIndexBars, snapshotIndexBars, mergeBars, expectedLastBarDate, expectedInstiDate,
     fetchMinutes, fetchTwMinutes, fetchTaiexMinutes, fetchOtcMinutes, fetchTxfMinutes, fetchTxfQuote, fetchOtcIndexBars,
     fetchInstiSeries, cachedInstiSeries, prefetchInstiForPool, fetchLatestInstiDay, fetchLatestTrust, fetchLatestBfi82u,
     fetchMarginSnapshot, fetchMarginStockFinmind, fetchLatestSbl, fetchBreadth,

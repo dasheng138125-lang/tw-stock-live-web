@@ -55,8 +55,10 @@
     scoreFailed: new Set(),    // codes whose score timed out/failed (show 資料不足）
     scoreCached: new Set(),    // codes resolved from the persistent score cache
     indexBars: [],
+    indexBarsStale: false,     // true when showing cache/snapshot after a failed refresh
     marketScore: null,
     marketScoreFromCache: false,
+    marketScoreFailed: false,  // no score computable and load finished -> show retry, not 計算中
     breadthPct: null,          // % of pool quotes up (APK market-score blend)
     txf: null,
     holder: null,              // fetchHolderChanges result
@@ -554,14 +556,18 @@
     } else {
       S.ranking = sorted;
       S.rankingComplete = false;
-      S.rankingNote = '載入中 ' + withQ.length + '/' + S.pool.length + '（資料齊全後發布完整排行）';
+      S.rankingNote = (S.booted ? '部分資料 ' : '載入中 ') + withQ.length + '/' + S.pool.length + '（資料齊全後發布完整排行）';
     }
   }
 
   // ---------- rendering: home ----------
+  // Placeholder text for data-less tiles: 載入中 only during boot; once boot
+  // finished, a still-missing quote is 暫無資料 (background ticks keep
+  // retrying), never an indefinite 載入中.
+  function tilePlaceholder() { return S.booted ? '暫無資料' : '載入中'; }
   function tileHtml(code, name, q, sub) {
     if (!q || q.price == null) {
-      return '<div class="tile" data-open="' + code + '"><div class="t-name">' + esc(name) + '</div><div class="t-price">--</div><div class="t-chg muted">載入中</div></div>';
+      return '<div class="tile" data-open="' + code + '"><div class="t-name">' + esc(name) + '</div><div class="t-price">--</div><div class="t-chg muted">' + tilePlaceholder() + '</div></div>';
     }
     const chg = q.price - (q.prevClose || q.price);
     const pct = D.quoteChangePct(q);
@@ -586,10 +592,10 @@
         '<div class="t-price ' + chgClass(S.txf.change) + '">' + Fmt.price(S.txf.price) + '</div>' +
         '<div class="t-chg ' + chgClass(S.txf.change) + '">' + (S.txf.change >= 0 ? '▲' : '▼') + ' ' + Fmt.price(Math.abs(S.txf.change || 0)) + '（' + Fmt.pct(S.txf.changePct) + '）</div>' +
         '<div class="t-sub">' + esc(sub) + '</div></div>'
-      : '<div class="tile" data-open="txf"><div class="t-name">' + name + '</div><div class="t-price">--</div><div class="t-chg muted">載入中</div></div>';
+      : '<div class="tile" data-open="txf"><div class="t-name">' + name + '</div><div class="t-price">--</div><div class="t-chg muted">' + tilePlaceholder() + '</div></div>';
     const usTile = (sym, name) => {
       const q = S.usQuotes[sym];
-      if (!q) return '<div class="tile" data-open-us="' + sym + '"><div class="t-name">' + name + '</div><div class="t-price">--</div><div class="t-chg muted">載入中</div></div>';
+      if (!q) return '<div class="tile" data-open-us="' + sym + '"><div class="t-name">' + name + '</div><div class="t-price">--</div><div class="t-chg muted">' + tilePlaceholder() + '</div></div>';
       return '<div class="tile" data-open-us="' + sym + '"><div class="t-name">' + name + '</div>' +
         '<div class="t-price ' + chgClass(q.change) + '">' + Fmt.price(q.price) + '</div>' +
         '<div class="t-chg ' + chgClass(q.change) + '">' + (q.change >= 0 ? '▲' : '▼') + ' ' + Fmt.price(Math.abs(q.change)) + '（' + Fmt.pct(q.changePct) + '）</div>' +
@@ -598,7 +604,7 @@
     // 日韓合併一格（user 2026-12-20）：只看漲跌幅參考，兩列各自可點進詳情。
     const jkRow = (sym, label) => {
       const q = S.usQuotes[sym];
-      if (!q) return '<div class="jk-row" data-open-us="' + sym + '"><span class="jk-name">' + label + '</span><span class="jk-pct muted">載入中</span></div>';
+      if (!q) return '<div class="jk-row" data-open-us="' + sym + '"><span class="jk-name">' + label + '</span><span class="jk-pct muted">' + tilePlaceholder() + '</span></div>';
       return '<div class="jk-row" data-open-us="' + sym + '"><span class="jk-name">' + label + '</span>' +
         '<span class="jk-pct ' + chgClass(q.change) + '">' + (q.change >= 0 ? '▲' : '▼') + ' ' + Fmt.pct(q.changePct) + '</span></div>';
     };
@@ -700,20 +706,65 @@
   function withTimeout(promise, ms) {
     return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
   }
+  // Paint market score + home chart from cache/snapshot bars (instant,
+  // time-boxed in data.js), then refresh from TWSE in the background and
+  // update both in place. A failed refresh keeps the painted data and
+  // flags it 更新失敗・顯示快取 — never an indefinite 計算中/載入中.
+  let indexRefreshInFlight = null;
+  function applyIndexBars(bars, stale) {
+    if (!bars || !bars.length) return false;
+    S.indexBars = bars;
+    S.indexBarsStale = !!stale;
+    computeMarketScore();
+    if (homePeriod !== 'min' && !$('view-home').classList.contains('hidden')) renderHomeChart().catch(() => {});
+    return true;
+  }
   async function refreshMarketScore() {
-    // 1) Instant: cached index bars -> score now.
-    try {
-      const cached = await D.cachedIndexBars();
-      if (cached && cached.length) { S.indexBars = cached; computeMarketScore(); }
-    } catch (e) { /* fall through to fetch */ }
-    // 2) Background: fresh index bars (8s cap) -> recompute in place.
-    try {
-      const bars = await withTimeout(D.fetchIndexBars(), 8000);
-      if (bars && bars.length) { S.indexBars = bars; computeMarketScore(); }
-    } catch (e) { /* keep cached score */ }
+    // 1) Instant paint: cache/snapshot bars -> score + chart now.
+    if (!S.indexBars.length) {
+      try {
+        const cached = await D.cachedIndexBars();
+        if (cached && cached.length) applyIndexBars(cached, true);
+      } catch (e) { /* fall through to fetch */ }
+    }
+    // 2) Background refresh (fetchIndexBars is internally deadline-bounded
+    //    and always returns paintable bars when cache/snapshot exists).
+    if (!indexRefreshInFlight) {
+      indexRefreshInFlight = (async () => {
+        try {
+          const bars = await D.fetchIndexBars();
+          if (bars && bars.length) {
+            const fresh = bars[bars.length - 1].date >= D.expectedLastBarDate();
+            applyIndexBars(bars, !fresh);
+          } else if (!S.indexBars.length) {
+            S.marketScoreFailed = true; renderMarketScore(); renderHomeChart().catch(() => {});
+          }
+        } catch (e) {
+          if (S.indexBars.length) { S.indexBarsStale = true; renderMarketScore(); renderHomeChart().catch(() => {}); }
+          else { S.marketScoreFailed = true; renderMarketScore(); renderHomeChart().catch(() => {}); }
+        } finally { indexRefreshInFlight = null; }
+      })();
+    }
+    await indexRefreshInFlight;
     // 3) Breadth from quotes -> blend update.
     const b = breadthPctFromQuotes();
     if (b != null) { S.breadthPct = b; computeMarketScore(); }
+  }
+  // Watchdog: whatever happens upstream (wedged IDB, stalled fetch), the
+  // homepage must show chart + score within 10s of boot.
+  function armIndexWatchdog() {
+    setTimeout(async () => {
+      if (S.indexBars.length) return;
+      try {
+        const snap = await D.snapshotIndexBars();
+        if (snap && snap.length) { applyIndexBars(snap, true); return; }
+      } catch (e) { /* fall through */ }
+      if (!S.indexBars.length) {
+        S.marketScoreFailed = true;
+        renderMarketScore();
+        renderHomeChart().catch(() => {});
+      }
+    }, 10000);
   }
   function marketOneLiner() {
     // APK compact one-liner: 月線位置・漲跌家數傾向.
@@ -729,15 +780,27 @@
   }
   function renderMarketScore() {
     const el = $('market-score-card');
-    if (!S.marketScore) { el.innerHTML = '<div class="loading">大盤評分計算中…</div>'; return; }
+    if (!S.marketScore) {
+      // 計算中 only while a load is genuinely in flight; a finished-but-
+      // failed load shows a retry instead of spinning forever.
+      if (S.marketScoreFailed) {
+        el.innerHTML = '<div class="loading">大盤評分暫時無法取得 <button class="mini-btn" id="ms-retry">重試</button></div>';
+        const b = $('ms-retry');
+        if (b) b.addEventListener('click', () => { S.marketScoreFailed = false; renderMarketScore(); refreshMarketScore().catch(() => {}); });
+      } else {
+        el.innerHTML = '<div class="loading">大盤評分計算中…</div>';
+      }
+      return;
+    }
     const ms = S.marketScore;
     const blendNote = ms.breadthPct != null
       ? '技術分 ' + ms.baseTotal + ' ×80% ＋ 市場廣度 ' + ms.breadthPct.toFixed(0) + '% ×20%（與 App 版相同）。'
-      : '市場廣度計算中，先以技術分顯示。';
+      : (S.booted ? '市場廣度暫無資料，先以技術分顯示。' : '市場廣度計算中，先以技術分顯示。');
     el.innerHTML = scoreCardHtml('大盤多空評分（0–100）', ms.score, ms.dataDate) +
       '<div class="market-oneliner">' + esc(marketOneLiner()) + '</div>' +
-      '<div class="note">老王式評分：' + blendNote + (S.marketScoreFromCache ? '快取資料・背景更新中。' : '') + '點卡片看大盤詳情。虛擬參考，非投資建議。</div>';
-    el.onclick = e => { if (!e.target.closest('details')) openIndexDetail('t00'); };
+      '<div class="note">老王式評分：' + blendNote + (S.marketScoreFromCache ? '快取資料・背景更新中。' : '') +
+      (S.indexBarsStale ? '更新失敗・顯示快取。' : '') + '點卡片看大盤詳情。虛擬參考，非投資建議。</div>';
+    el.onclick = e => { if (!e.target.closest('details') && !e.target.closest('#ms-retry')) openIndexDetail('t00'); };
   }
   // ---------- home market chart （即時/日/週/月 + breadth) ----------
   let homePeriod = 'day';
@@ -803,9 +866,22 @@
     } else {
       minCanvas.classList.add('hidden');
       kCanvas.classList.remove('hidden');
-      const bars = S.indexBars.length ? S.indexBars : await D.fetchIndexBars().catch(() => []);
-      if (!bars.length) { status.textContent = '日K資料載入中…'; return; }
-      S.indexBars = bars;
+      // Cache-first: paint from cache/snapshot immediately; the background
+      // refresh (deduped) re-renders in place when fresh bars land.
+      if (!S.indexBars.length) {
+        const cached = await D.cachedIndexBars().catch(() => null);
+        if (cached && cached.length) { S.indexBars = cached; S.indexBarsStale = true; }
+        refreshMarketScore().catch(() => {});
+      }
+      const bars = S.indexBars;
+      if (!bars.length) {
+        if (S.marketScoreFailed) {
+          status.innerHTML = '日K資料暫時無法取得 <button class="mini-btn" id="hk-retry">重試</button>';
+          const rb = $('hk-retry');
+          if (rb) rb.addEventListener('click', () => { S.marketScoreFailed = false; renderHomeChart().catch(() => {}); });
+        } else status.textContent = '日K資料載入中…';
+        return;
+      }
       const live = window.LiveJudge.withLiveBarPaced(bars, q);
       const agg = aggregateBars(live, homePeriod);
       if (!homeChart) {
@@ -820,7 +896,8 @@
       }
       homeChart.setData(agg, {});
       status.textContent = '加權指數' + (homePeriod === 'day' ? '日K' : homePeriod === 'week' ? '週K' : '月K') +
-        '・資料日 ' + Fmt.dateSlash(live[live.length - 1].date) + '・更新於 ' + TT.hms(D.nowSec());
+        '・資料日 ' + Fmt.dateSlash(live[live.length - 1].date) +
+        (S.indexBarsStale ? '・顯示快取（背景更新中）' : '・更新於 ' + TT.hms(D.nowSec()));
     }
     renderHomeBreadth();
   }
@@ -889,7 +966,12 @@
   }
   function renderRanking() {
     const el = $('ranking-list');
-    if (!S.ranking.length) { el.innerHTML = '<div class="loading">排行載入中…</div>'; return; }
+    if (!S.ranking.length) {
+      el.innerHTML = S.booted
+        ? '<div class="loading">排行暫時無法取得（請按右上重新整理）</div>'
+        : '<div class="loading">排行載入中…</div>';
+      return;
+    }
     el.innerHTML = S.ranking.map((r, i) => stockRowHtml(r.code, r.name, r.ex, i + 1)).join('');
     bindStockRows(el, S.ranking);
     paintDayCandles(el);
@@ -3344,21 +3426,38 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     };
     if (code === 't00') {
       loadIndexMinutes();
-      const bars = await D.fetchIndexBars();
-      const liveBars = window.LiveJudge.withLiveBarPaced(bars, q);
-      const ind = window.Indicators.compute(liveBars);
-      const ms = marketScoreFromBars(bars);
-      const score = ms ? ms.score : window.BullBear.scoreIndex(liveBars, ind);
-      const verdict = window.PatternVerdict.analyze(liveBars, ind, score, null, false, true);
-      $('index-body').innerHTML =
-        '<div class="card"><div class="card-head"><h2>技術線型評比</h2><span class="muted">資料日 ' + Fmt.dateSlash(liveBars.length ? liveBars[liveBars.length - 1].date : null) + '</span></div>' +
-        '<canvas class="chart" id="k-canvas"></canvas><div class="ohlc-readout" id="ohlc-readout"></div></div>' +
-        '<div class="card"><div class="card-head"><h2>老王線型評比（指數）</h2></div>' + verdictHtml(verdict) + '</div>' +
-        '<div class="card">' + scoreCardHtml('大盤多空評分（0–100）', score, liveBars.length ? liveBars[liveBars.length - 1].date : null) + '</div>';
-      S.chart = window.KChart.create($('k-canvas'), {
-        onSelect: bar => { $('ohlc-readout').innerHTML = '<b>' + Fmt.dateSlash(bar.date) + '</b> 開 <b>' + Fmt.price(bar.open) + '</b> 高 <b>' + Fmt.price(bar.high) + '</b> 低 <b>' + Fmt.price(bar.low) + '</b> 收 <b>' + Fmt.price(bar.close) + '</b>'; }
-      });
-      S.chart.setData(liveBars, {});
+      const renderIndexBody = bars => {
+        if (!bars || !bars.length) return false;
+        const liveBars = window.LiveJudge.withLiveBarPaced(bars, q);
+        const ind = window.Indicators.compute(liveBars);
+        const ms = marketScoreFromBars(bars);
+        const score = ms ? ms.score : window.BullBear.scoreIndex(liveBars, ind);
+        const verdict = window.PatternVerdict.analyze(liveBars, ind, score, null, false, true);
+        const body = $('index-body');
+        if (!body) return false;
+        body.innerHTML =
+          '<div class="card"><div class="card-head"><h2>技術線型評比</h2><span class="muted">資料日 ' + Fmt.dateSlash(liveBars.length ? liveBars[liveBars.length - 1].date : null) + '</span></div>' +
+          '<canvas class="chart" id="k-canvas"></canvas><div class="ohlc-readout" id="ohlc-readout"></div></div>' +
+          '<div class="card"><div class="card-head"><h2>老王線型評比（指數）</h2></div>' + verdictHtml(verdict) + '</div>' +
+          '<div class="card">' + scoreCardHtml('大盤多空評分（0–100）', score, liveBars.length ? liveBars[liveBars.length - 1].date : null) + '</div>';
+        S.chart = window.KChart.create($('k-canvas'), {
+          onSelect: bar => { $('ohlc-readout').innerHTML = '<b>' + Fmt.dateSlash(bar.date) + '</b> 開 <b>' + Fmt.price(bar.open) + '</b> 高 <b>' + Fmt.price(bar.high) + '</b> 低 <b>' + Fmt.price(bar.low) + '</b> 收 <b>' + Fmt.price(bar.close) + '</b>'; }
+        });
+        S.chart.setData(liveBars, {});
+        return true;
+      };
+      // Cache-first paint, then live refresh in place (never a stuck 載入中）.
+      const painted = renderIndexBody(S.indexBars.length ? S.indexBars : await D.cachedIndexBars().catch(() => null));
+      const bars = await D.fetchIndexBars().catch(() => null);
+      if (bars && bars.length) {
+        S.indexBars = bars;
+        renderIndexBody(bars);
+      } else if (!painted) {
+        const body = $('index-body');
+        if (body) body.innerHTML = '<div class="card"><div class="loading">指數日K暫時無法取得 <button class="mini-btn" id="idx-retry">重試</button></div></div>';
+        const rb = $('idx-retry');
+        if (rb) rb.addEventListener('click', () => openIndexDetail('t00'));
+      }
     } else {
       await loadIndexMinutes();
       // 櫃買 detail: daily K + score from FinMind OTC index bars when available.
@@ -3609,7 +3708,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.5（2026-12-20）・與 App v1.5.6.45 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+15分K小圖/當沖精選五檔）。';
+    $('about-version').textContent = '網頁版 v1.1.6（2026-12-20）・與 App v1.5.6.45 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+15分K小圖/當沖精選五檔）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
@@ -3621,6 +3720,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     renderMarketScore();
     renderHomeChart().catch(() => {});
     refreshMarketScore().catch(() => {});
+    armIndexWatchdog();
     const poolCache = LS.get('pool', null);
     if (poolCache && poolCache.pool && poolCache.pool.length) S.pool = poolCache.pool;
     const nameCache = LS.get('nameindex', null);
@@ -3656,9 +3756,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     // blend in breadth from fresh quotes now (never blocks on ranking scores).
     const bNow = breadthPctFromQuotes();
     if (bNow != null) S.breadthPct = bNow;
-    if (!S.indexBars.length) {
-      try { S.indexBars = await withTimeout(D.fetchIndexBars(), 8000); } catch (e) { /* cache score stays */ }
-    }
+    if (!S.indexBars.length) await refreshMarketScore().catch(() => {});
     computeMarketScore();
     showProgress('計算排行評分（日K＋法人籌碼）…', 0.6);
     // 法人 prefetch runs concurrently; T86 day-cache dedupes shared fetches.
