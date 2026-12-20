@@ -3270,7 +3270,9 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       const yLots = Math.round(c.bars[c.bars.length - (c.liveBars.length > c.bars.length ? 1 : 2)].volumeShares / 1000);
       if (yLots > 0) {
         const pct = (q.volumeLots - yLots) / yLots * 100;
-        volText = '總量 ' + Fmt.int(q.volumeLots) + ' 張・' + (pct >= 0 ? '量增 ' : '量縮 ') + Math.abs(pct).toFixed(0) + '%';
+        // Basis labeled: this % is vs yesterday; the verdict's
+        // 量比 is vs the prior-20-day average.
+        volText = '總量 ' + Fmt.int(q.volumeLots) + ' 張・' + (pct >= 0 ? '量增 ' : '量縮 ') + Math.abs(pct).toFixed(0) + '%（較昨日）';
       }
     }
     const rankIdx = S.ranking.findIndex(r => r.code === d.code);
@@ -3708,7 +3710,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.6（2026-12-20）・與 App v1.5.6.45 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+15分K小圖/當沖精選五檔）。';
+    $('about-version').textContent = '網頁版 v1.1.7（2026-12-20）・與 App v1.5.6.49 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+15分K小圖/當沖精選五檔/量價方向修正）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];

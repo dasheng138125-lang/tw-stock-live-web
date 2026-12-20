@@ -47,8 +47,10 @@ function check(name, got, want, tol) {
   ok ? pass++ : fail++;
 }
 
-// 1) Score anchors 2026-12-14 close, no chips: 2330=31, 2412=66
-for (const [code, want] of [['2330', 31], ['2412', 66]]) {
+// 1) Score anchors 2026-12-14 close, no chips: 2330=27, 2412=66
+// (2330 was 31 until the v1.1.7 volume-direction fix: @12/14 it
+// closed +1.99% on volRatio 0.63 = 量價背離 7, not 量縮止跌 11.)
+for (const [code, want] of [['2330', 27], ['2412', 66]]) {
   const bars = await fetchBars(code, '2026-12-14');
   const ind = Indicators.compute(bars);
   const score = BullBear.score(bars, ind, null);

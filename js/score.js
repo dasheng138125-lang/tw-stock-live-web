@@ -206,8 +206,12 @@
     const prior20Vols = vols.slice(0, -1).slice(-20);
     const avg20Prior = prior20Vols.length ? prior20Vols.reduce((a, b) => a + b, 0) / prior20Vols.length : 0;
     const volRatio = avg20Prior > 0 ? vols[vols.length - 1] / avg20Prior : null;
-    const dir3 = n >= 4 ? (price / closes[n - 4] - 1.0) * 100.0 : 0.0;
-    const up3 = dir3 > 0.3, down3 = dir3 < -0.3;
+    // 價漲/價跌 = today's direction (close vs previous close);
+    // |chg| <= 0.3% is flat. (Was 3-day direction before v1.1.7:
+    // a hard down day still read 價漲量增 when the 3-day window
+    // was net positive — 景碩 3189 2026-12-18.)
+    const dayChg = n >= 2 && closes[n - 2] > 0 ? (price / closes[n - 2] - 1.0) * 100.0 : null;
+    const up3 = dayChg != null && dayChg > 0.3, down3 = dayChg != null && dayChg < -0.3;
     const prior = bars.slice(0, -1).slice(-20);
     const priorHigh20 = prior.length ? Math.max(...prior.map(b => b.high)) : null;
     const priorLow20 = prior.length ? Math.min(...prior.map(b => b.low)) : null;

@@ -107,7 +107,10 @@
     const avg20Incl = vols.slice(-20).reduce((a, b) => a + b, 0) / Math.min(20, vols.length);
     const volTrend = avg20Incl > 0 ? avg5 / avg20Incl : null;
     const dir3 = n >= 4 ? (price / closes[n - 4] - 1.0) * 100.0 : 0.0;
-    const up3 = dir3 > 0.3, down3 = dir3 < -0.3;
+    // 價漲/價跌 = today's direction (close vs previous close);
+    // dir3 above stays display-only (3日漲跌 in the basis line).
+    const dayChg = n >= 2 && closes[n - 2] > 0 ? (price / closes[n - 2] - 1.0) * 100.0 : null;
+    const up3 = dayChg != null && dayChg > 0.3, down3 = dayChg != null && dayChg < -0.3;
     const nearLow = priorLow20 != null && priorLow20 > 0 && price <= priorLow20 * 1.05;
     const downDay = n >= 2 && price < closes[n - 2];
     const gapUp = n >= 2 && bars[n - 1].low > bars[n - 2].high;
