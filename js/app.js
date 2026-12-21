@@ -1027,6 +1027,17 @@
     const n = alertIndustryMissingCount();
     return n > 0 ? '產業資料不足 ' + n + ' 檔未列入（成交值池內無官方產業別者不提醒）。' : '';
   }
+  // Notification lists show the newest 10; the rest sit behind 更多 so the
+  // page stays short (user 2026-12-21). Hidden unacked items still count in
+  // badge/title, and the 更多 label calls out hidden unread.
+  const NOTIF_SHOW_N = 10;
+  const notifListExpanded = { sig: false, alert: false };
+  function notifMoreBtnHtml(kind, total, hiddenUnread) {
+    if (total <= NOTIF_SHOW_N) return '';
+    if (notifListExpanded[kind]) return '<button class="mini-btn notif-more-btn" data-notif-more="' + kind + '">收起（只顯示最新 ' + NOTIF_SHOW_N + ' 則）</button>';
+    const hidden = total - NOTIF_SHOW_N;
+    return '<button class="mini-btn notif-more-btn" data-notif-more="' + kind + '">更多（還有 ' + hidden + ' 則' + (hiddenUnread > 0 ? '・未讀 ' + hiddenUnread : '') + '）</button>';
+  }
   function renderAlerts() {
     const card = $('home-alerts');
     const banner = $('alert-banner');
@@ -1043,8 +1054,11 @@
       '（虛擬提醒，非投資建議）';
     banner.classList.remove('hidden');
     card.classList.remove('hidden');
-    const alertListCtx = list.map(a => ({ code: a.code, name: a.name, ex: a.ex }));
-    const rowsHtml = list.map(a => {
+    const alertRows = list.slice().reverse(); // newest first, like 盤中訊號
+    const alertListCtx = alertRows.map(a => ({ code: a.code, name: a.name, ex: a.ex }));
+    const alertShown = notifListExpanded.alert ? alertRows : alertRows.slice(0, NOTIF_SHOW_N);
+    const alertHiddenUnread = alertRows.slice(NOTIF_SHOW_N).filter(a => !isAcked(alertNotifId(a))).length;
+    const rowsHtml = alertShown.map(a => {
       const q = quoteOf(a.code);
       const sincePct = q && q.price != null && a.priceSeen ? (q.price / a.priceSeen - 1) * 100 : null;
       const nid = alertNotifId(a);
@@ -1057,7 +1071,7 @@
         '・風險報酬比 ' + (a.riskRewardRatio != null ? window.RiskReward.format(a.riskRewardRatio) : '--') +
         (sincePct != null ? '・提醒後 <span class="' + chgClass(sincePct) + '">' + Fmt.pct(sincePct) + '</span>' : '') +
         (a.heldByPenguin ? '・企鵝已持有' : '') + (a.upgraded ? '・升級強勢啟動' : '') + (a.industry ? '・' + esc(a.industry) : '') + '</div></div>';
-    }).join('');
+    }).join('') + notifMoreBtnHtml('alert', alertRows.length, alertHiddenUnread);
     card.innerHTML = '<div class="card-head"><h2>今日卡位提醒・僅科技股（電子八大類）</h2><button class="mini-btn ack-all-btn">全部知道了</button><button class="mini-btn" id="btn-notify">開啟通知</button></div>' + rowsHtml +
       '<div class="note">僅科技股（電子八大類）・' + alertIndustryMissingNote() + '網頁版提醒只在頁面開啟時掃描（每 5 分鐘）；iPhone 需「加入主畫面」並允許通知才可能收到推播，頁面關閉時不會掃描。虛擬提醒，非投資建議。</div>';
     const bindAlertRows = root => root.querySelectorAll('[data-alert-code]').forEach(el => {
@@ -1087,7 +1101,10 @@
     const st = signalAlertsState();
     if (!st.list.length) { box.innerHTML = '<div class="loading">今日尚無盤中訊號（頁面開啟時每 5 分鐘掃描自選＋精選＋持股）。</div>'; return; }
     const ctx = st.list.map(a => ({ code: a.code, name: a.name, ex: metaOf(a.code).ex }));
-    box.innerHTML = st.list.slice().reverse().map(a => {
+    const sigRows = st.list.slice().reverse(); // newest first
+    const sigShown = notifListExpanded.sig ? sigRows : sigRows.slice(0, NOTIF_SHOW_N);
+    const sigHiddenUnread = sigRows.slice(NOTIF_SHOW_N).filter(a => !sigAcked(a)).length;
+    box.innerHTML = sigShown.map(a => {
       const nid = sigNotifId(a);
       const acked = sigAcked(a);
       return '<div class="trade-row ' + (acked ? 'notif-acked' : 'notif-unread') + '" data-sig-code="' + esc(a.code) + '" data-notif-id="' + esc(nid) + '"><div class="t-head">' +
@@ -1097,7 +1114,7 @@
       '<div class="t-reason">' + esc(a.desc) +
       (a.stop != null ? '・止損 ' + Fmt.price(a.stop) : '') + (a.target != null ? '・停利 ' + Fmt.price(a.target) : '') +
       (a.rr != null ? '・風險報酬比 約 ' + a.rr.toFixed(1) + ':1' : '') + '</div></div>';
-    }).join('');
+    }).join('') + notifMoreBtnHtml('sig', sigRows.length, sigHiddenUnread);
     box.querySelectorAll('[data-sig-code]').forEach(el => {
       el.addEventListener('click', e => {
         if (e.target.closest('[data-ack-btn]')) return;
@@ -2031,6 +2048,8 @@ window.__ackDelegated = true;
 document.addEventListener('click', e => {
 const b = e.target.closest('[data-ack-btn]');
 if (b) { e.stopPropagation(); ackNotif(b.getAttribute('data-ack-btn')); renderAlerts(); renderSignalAlerts(); return; }
+const mb = e.target.closest('[data-notif-more]');
+if (mb) { const k = mb.getAttribute('data-notif-more'); notifListExpanded[k] = !notifListExpanded[k]; if (k === 'sig') renderSignalAlerts(); else renderAlerts(); return; }
 if (e.target.closest('.ack-all-btn')) ackAllNotifs();
 });
 }
@@ -4032,7 +4051,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.14（2026-12-21）・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/當沖精選五檔/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數/卡位提醒僅科技股（電子八大類，依證交所/櫃買官方產業別，無產業資料者不提醒並註記檔數））。';
+    $('about-version').textContent = '網頁版 v1.1.15（2026-12-21）・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/當沖精選五檔/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數/卡位提醒僅科技股（電子八大類，依證交所/櫃買官方產業別，無產業資料者不提醒並註記檔數）/通知清單只顯示最新 10 則，其餘收在「更多」裡，未讀藏在更多裡時按鈕會註記未讀數）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
