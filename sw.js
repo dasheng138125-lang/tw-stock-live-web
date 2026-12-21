@@ -9,11 +9,11 @@
 // v10: OTC bars snapshot (data/otc-bars/) — index network-first, per-stock
 // files cache-first keyed by the exact ?g=<generatedAt> URL so a regenerated
 // snapshot never mixes a new date axis with stale per-stock arrays.
-const CACHE = 'twstock-web-v20';
+const CACHE = 'twstock-web-v21';
 const SHELL = [
-  './', './index.html', './css/app.css?v=20',
-  './js/indicators.js?v=20', './js/score.js?v=20', './js/verdict.js?v=20', './js/livejudge.js?v=20', './js/intradaysignals.js?v=20',
-  './js/weeklypicks.js?v=20', './js/daytrade.js?v=20', './js/paper.js?v=20', './js/data.js?v=20', './js/chart.js?v=20', './js/app.js?v=20',
+  './', './index.html', './css/app.css?v=21',
+  './js/indicators.js?v=21', './js/score.js?v=21', './js/verdict.js?v=21', './js/livejudge.js?v=21', './js/intradaysignals.js?v=21',
+  './js/weeklypicks.js?v=21', './js/daytrade.js?v=21', './js/paper.js?v=21', './js/data.js?v=21', './js/chart.js?v=21', './js/app.js?v=21',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
   './data/sector_map.json', './data/tdcc-snapshot.json', './data/otc-screen.json', './data/index-bars.json', './manifest.webmanifest'
 ];

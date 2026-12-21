@@ -3953,7 +3953,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.11（2026-12-21）・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/當沖精選五檔/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準）。';
+    $('about-version').textContent = '網頁版 v1.1.12（2026-12-21）・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/當沖精選五檔/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];

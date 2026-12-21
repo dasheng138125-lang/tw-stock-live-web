@@ -717,6 +717,15 @@
     return bars;
   }
 
+  /** Cache-only daily bars (IDB/LS, no network): the mini daily chart
+   *  paints from these instantly; null when nothing is cached yet. */
+  async function cachedBars(code) {
+    const cacheKey = 'bars_' + String(code).toLowerCase();
+    let cached = await IDB.get(cacheKey);
+    if (!cached) cached = LS.get(cacheKey, null);
+    return cached && cached.bars && cached.bars.length ? cached.bars : null;
+  }
+
   // Light daily bars for the day-trade nightly screen: DayTradeEngine
   // .screenStats needs only the last ~26 bars up to the basis date, so
   // this never pulls 13 months per stock (the old path fetched 13 months
@@ -1987,7 +1996,7 @@
     fetchText, fetchJson, finmindUsable: () => finmindUsable,
     fetchQuotes, fetchCnyesQuotes, quoteChangePct, intradayAvgPrice, turnoverKey,
     fetchNameIndex, fetchTurnoverPool, fetchDayGainers, loadSectors, sectorUniverse,
-    fetchBars, fetchBarsScreen, barsCoverBasis, fetchIndexBars, cachedIndexBars, snapshotIndexBars, mergeBars, expectedLastBarDate, expectedInstiDate,
+    fetchBars, cachedBars, fetchBarsScreen, barsCoverBasis, fetchIndexBars, cachedIndexBars, snapshotIndexBars, mergeBars, expectedLastBarDate, expectedInstiDate,
     fetchMinutes, fetchTwMinutes, fetchTaiexMinutes, fetchOtcMinutes, fetchTxfMinutes, fetchTxfQuote, fetchOtcIndexBars,
     fetchInstiSeries, cachedInstiSeries, prefetchInstiForPool, fetchLatestInstiDay, fetchLatestTrust, fetchLatestBfi82u,
     fetchMarginSnapshot, fetchMarginStockFinmind, fetchLatestSbl, fetchBreadth,

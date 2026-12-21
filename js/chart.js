@@ -563,64 +563,85 @@
     }
   }
 
-  // Aggregate 1-min points into 15-min candles anchored at session start.
-  // Returns [{slot, o,h,l,c}] with slot 0..17 (270-min TW session).
-  function aggregateMiniCandles(points, sessionStart, bucketMin, slots) {
-    bucketMin = bucketMin || 15; slots = slots || 18;
-    const bySlot = new Map();
-    const pts = (points || []).filter(p => p && p.close > 0 && isFinite(p.epochSec))
-      .slice().sort((a, b) => a.epochSec - b.epochSec);
-    for (const p of pts) {
-      let slot = Math.floor((p.epochSec - sessionStart) / (bucketMin * 60));
-      if (slot < 0) continue;
-      if (slot >= slots) slot = slots - 1; // 13:30 close tick folds into last bar
-      const o = p.open ?? p.close, h = p.high ?? p.close, l = p.low ?? p.close, c = p.close;
-      const cur = bySlot.get(slot);
-      if (!cur) bySlot.set(slot, { slot, o, h, l, c });
-      else { cur.h = Math.max(cur.h, h); cur.l = Math.min(cur.l, l); cur.c = c; }
-    }
-    return [...bySlot.values()].sort((a, b) => a.slot - b.slot);
-  }
-
-  // Mini intraday K-bars for list rows (Wantgoo-style 當日K線柱狀圖）:
-  // red up / green down 15-min candles with wicks + faint prev-close
-  // dashed baseline. No axes or labels; slot positions are time-true so
-  // an in-progress session shows bars only up to "now".
-  function drawMiniBars(canvas, candles, prevClose, slots) {
-    slots = slots || 18;
+  // Mini daily K-bars for list rows （近三個月日K, user 2026-12-21):
+  // last ~60 daily candles (red up / green down, thin bodies + wicks)
+  // with an amber MA10 overlay. MA10 is computed over the FULL bar
+  // series so the first visible points already carry the line when
+  // history exists; the line draws only where MA10 is defined.
+  // Today's forming bar (isLive) draws in the same colors at 0.85
+  // alpha. No prev-close baseline (the day candle beside it owns
+  // that job). Returns the number of bars drawn (0 when none) and
+  // stamps data-mini-bars / data-mini-last / data-mini-ma10 on the
+  // canvas for testability.
+  function drawMiniDaily(canvas, bars, opts) {
+    opts = opts || {};
+    const count = opts.count || 60;
     const ctx = canvas.getContext('2d');
     const dpr = global.devicePixelRatio || 1;
     const w = canvas.clientWidth, h = canvas.clientHeight;
-    if (!w || !h) return false;
+    const stamp = (n, last, ma10On) => {
+      canvas.setAttribute('data-mini-bars', String(n));
+      canvas.setAttribute('data-mini-last', last || '');
+      canvas.setAttribute('data-mini-ma10', ma10On ? '1' : '0');
+    };
+    if (!w || !h) { stamp(0, '', false); return 0; }
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    candles = (candles || []).filter(c => c && c.c > 0 && isFinite(c.h) && isFinite(c.l));
-    if (!candles.length) return false;
+    const all = (bars || []).filter(b => b && b.close > 0 && isFinite(b.high) && isFinite(b.low) && isFinite(b.open));
+    if (!all.length) { stamp(0, '', false); return 0; }
+    const vis = all.slice(-count);
+    const startIdx = all.length - vis.length;
+    const closes = all.map(b => b.close);
+    let ma10 = null;
+    if (global.Indicators && global.Indicators.sma) ma10 = global.Indicators.sma(closes, 10);
+    else {
+      ma10 = closes.map((_, i) => {
+        if (i < 9) return null;
+        let s = 0; for (let j = i - 9; j <= i; j++) s += closes[j];
+        return s / 10;
+      });
+    }
     let hi = -Infinity, lo = Infinity;
-    for (const c of candles) { hi = Math.max(hi, c.h); lo = Math.min(lo, c.l); }
-    if (prevClose > 0) { hi = Math.max(hi, prevClose); lo = Math.min(lo, prevClose); }
+    for (const b of vis) { hi = Math.max(hi, b.high); lo = Math.min(lo, b.low); }
+    for (let i = startIdx; i < all.length; i++) {
+      const v = ma10[i];
+      if (v != null && isFinite(v)) { hi = Math.max(hi, v); lo = Math.min(lo, v); }
+    }
     if (!isFinite(hi) || !isFinite(lo) || hi <= lo) {
-      const c0 = candles[candles.length - 1].c; hi = c0 * 1.005 + 0.01; lo = c0 * 0.995 - 0.01;
+      const c0 = vis[vis.length - 1].close; hi = c0 * 1.005 + 0.01; lo = c0 * 0.995 - 0.01;
     }
     const pad = (hi - lo) * 0.07; hi += pad; lo -= pad;
-    const yOf = v => 1 + (hi - v) / (hi - lo) * (h - 2);
-    if (prevClose > 0) {
-      ctx.strokeStyle = 'rgba(240,180,41,0.45)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
-      ctx.beginPath(); ctx.moveTo(0, yOf(prevClose)); ctx.lineTo(w, yOf(prevClose)); ctx.stroke();
-      ctx.setLineDash([]);
-    }
-    const slotW = w / slots;
-    const bodyW = Math.max(1.5, slotW * 0.62);
-    for (const c of candles) {
-      const x = c.slot * slotW + slotW / 2;
-      const col = c.c >= c.o ? UP : DOWN;
+    const padT = 6; // headroom for the 近3月 caption overlay
+    const yOf = v => padT + (hi - v) / (hi - lo) * (h - padT - 1);
+    const slotW = w / vis.length;
+    const bodyW = Math.max(1, Math.min(6, slotW * 0.62));
+    const xOf = i => (i - startIdx) * slotW + slotW / 2;
+    vis.forEach((b, i) => {
+      const gi = startIdx + i;
+      const x = xOf(gi);
+      const col = b.close === b.open ? FLAT : b.close > b.open ? UP : DOWN;
+      ctx.globalAlpha = b.isLive ? 0.85 : 1;
       ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(x, yOf(c.h)); ctx.lineTo(x, yOf(c.l)); ctx.stroke();
-      const yO = yOf(c.o), yC = yOf(c.c);
+      ctx.beginPath(); ctx.moveTo(x, yOf(b.high)); ctx.lineTo(x, yOf(b.low)); ctx.stroke();
+      const yO = yOf(b.open), yC = yOf(b.close);
       ctx.fillRect(x - bodyW / 2, Math.min(yO, yC), bodyW, Math.max(1, Math.abs(yC - yO)));
+      ctx.globalAlpha = 1;
+    });
+    // MA10 amber overlay (the 老王 one-line reference).
+    let maPts = 0;
+    ctx.strokeStyle = AMBER; ctx.lineWidth = 1.2; ctx.beginPath();
+    let started = false;
+    for (let i = startIdx; i < all.length; i++) {
+      const v = ma10[i];
+      if (v == null || !isFinite(v)) continue;
+      const x = xOf(i), y = yOf(v);
+      if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+      maPts++;
     }
-    return true;
+    if (maPts >= 2) ctx.stroke();
+    stamp(vis.length, vis[vis.length - 1].date || '', maPts >= 2);
+    return vis.length;
   }
 
   // Single big daily candle (當日K棒): body open->close, wicks high/low,
@@ -692,5 +713,5 @@
     return out;
   }
 
-  global.KChart = { create, drawMinutes, aggregateMiniCandles, drawMiniBars, drawDayCandle, aggregateBars };
+  global.KChart = { create, drawMinutes, drawMiniDaily, drawDayCandle, aggregateBars };
 })(window);
