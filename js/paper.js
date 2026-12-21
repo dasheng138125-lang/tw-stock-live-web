@@ -520,8 +520,18 @@
     SCORE_MIN: 54, SCORE_MAX: 67, LAUNCH_SCORE_MAX: 70,
     MA10_DIST_MIN: -3.0, MA10_DIST_MAX: 5.0, MAX_GAIN_PCT: 5.0,
     PATTERN_POSITION: '站回轉強（卡位）', PATTERN_LAUNCH: '強勢啟動',
+    // 卡位提醒僅科技股 (user 2026-12-21): official TWSE/TPEx 產業別
+    // 電子八大類 only. c.industry comes from data/industry_map.json;
+    // a missing industry excludes the stock (counted in the UI footer),
+    // never guessed. Penguin buys / signal & buy-point notifications
+    // are NOT gated by this.
+    TECH8: new Set(['半導體業', '電腦及週邊設備業', '光電業', '通信網路業',
+      '電子零組件業', '電子通路業', '資訊服務業', '其他電子業']),
+    isTech8(c) { return c.industry != null && this.TECH8.has(c.industry); },
+    industryMissing(c) { return c.industry == null; },
     dailyPrefilter(c) {
       if (c.price <= 0) return false;
+      if (!this.isTech8(c)) return false;
       if (c.verdictPattern !== this.PATTERN_POSITION && c.verdictPattern !== this.PATTERN_LAUNCH) return false;
       if (c.adviceCategory !== 'POSITION' && c.adviceCategory !== 'BUY') return false;
       const rr = c.adviceRiskRewardRatio ?? global.RiskReward.ratio(c.price, c.alertStopPrice, c.alertTargetPrice);
@@ -545,7 +555,7 @@
         const prev = byCode.get(c.code);
         const isUpgrade = !!prev && prev.pattern === this.PATTERN_POSITION && c.verdictPattern === this.PATTERN_LAUNCH;
         if (prev && !isUpgrade) continue;
-        const rec = { code: c.code, name: c.name || c.code, ex: exOf[c.code] || 'tse', dateIso,
+        const rec = { code: c.code, name: c.name || c.code, ex: exOf[c.code] || 'tse', industry: c.industry || null, dateIso,
           slotLabel: slotLabelStr, timeHhMm, priceSeen: c.price, changePct: c.changePctToday,
           score: c.score, pattern: c.verdictPattern, category: c.adviceCategory,
           stopPrice: c.alertStopPrice, targetPrice: c.alertTargetPrice, targetKind: c.alertTargetKind,

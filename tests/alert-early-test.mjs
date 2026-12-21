@@ -90,7 +90,7 @@ check('09:35 delegates to compute', a35.ready === c35.ready &&
 // ---------- dedupe across early + regular ----------
 function cand(pattern) {
   return {
-    code: '2330', name: '測試股', price: 100, score: 60, prevClose: 98,
+    code: '2330', name: '測試股', price: 100, score: 60, prevClose: 98, industry: '半導體業',
     verdictPattern: pattern || Alerts.PATTERN_POSITION, adviceCategory: 'POSITION',
     ma10DistPct: 1.0, changePctToday: 2.0, limitUp: 0,
     intradayReady: true, vwapDistPct: 0.8, vwapSlope30: 0.1, openingRangeHigh: null,
@@ -115,8 +115,8 @@ check('app alert done on penguin scan', app.includes("alog[today][slotLabel] = {
 check('app card text 09:15 46', app.includes('盤中掃描 09:15–13:00 每 5 分鐘（共 46 次）'));
 check('app status text', app.includes('alertStatusText()'));
 const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-check('sw v17', sw.includes('twstock-web-v17') && sw.includes('?v=17'));
-check('about v1.1.8', app.includes('網頁版 v1.1.8') && app.includes('App v1.5.6.50'));
+check('sw v23', sw.includes('twstock-web-v23') && sw.includes('?v=23'));
+check('about v1.1.14', app.includes('網頁版 v1.1.14') && app.includes('App v1.5.6.51'));
 
 console.log(`ALERT-EARLY pass=${pass} fail=${fail}`);
 process.exit(fail ? 1 : 0);

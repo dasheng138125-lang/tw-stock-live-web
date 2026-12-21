@@ -265,6 +265,19 @@
     return byCode;
   }
 
+  // ---------- official industry map (TWSE/TPEx 產業別 snapshot) ----------
+  // code -> official industry name （半導體業/金融保險/...). Used by the
+  // 卡位提醒 tech-only gate （電子八大類）; codes absent here are 產業資料不足.
+  let industryCache = null;
+  async function loadIndustryMap() {
+    if (industryCache) return industryCache;
+    try {
+      const json = await fetchJson('data/industry_map.json');
+      industryCache = { date: json.date || null, tech8: json.tech8 || [], industry: json.industry || {} };
+    } catch (e) { industryCache = { date: null, tech8: [], industry: {} }; }
+    return industryCache;
+  }
+
   // ---------- name index / turnover pool ----------
   function parseMiIndexStocks(json) {
     const root = typeof json === 'string' ? JSON.parse(json) : json;
@@ -1995,7 +2008,7 @@
     LS, num, longNum, rocToIso, todayIso, nowSec, addDaysIso, ymdOf, dowMon1,
     fetchText, fetchJson, finmindUsable: () => finmindUsable,
     fetchQuotes, fetchCnyesQuotes, quoteChangePct, intradayAvgPrice, turnoverKey,
-    fetchNameIndex, fetchTurnoverPool, fetchDayGainers, loadSectors, sectorUniverse,
+    fetchNameIndex, fetchTurnoverPool, fetchDayGainers, loadSectors, sectorUniverse, loadIndustryMap,
     fetchBars, cachedBars, fetchBarsScreen, barsCoverBasis, fetchIndexBars, cachedIndexBars, snapshotIndexBars, mergeBars, expectedLastBarDate, expectedInstiDate,
     fetchMinutes, fetchTwMinutes, fetchTaiexMinutes, fetchOtcMinutes, fetchTxfMinutes, fetchTxfQuote, fetchOtcIndexBars,
     fetchInstiSeries, cachedInstiSeries, prefetchInstiForPool, fetchLatestInstiDay, fetchLatestTrust, fetchLatestBfi82u,

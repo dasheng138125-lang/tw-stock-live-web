@@ -44,6 +44,7 @@
   const S = {
     nameIndex: new Map(),      // code -> {code,name,ex}
     sectorInfo: new Map(),     // code -> {industry, group, isTech}
+    industryMap: {},           // code -> official 產業別 (industry_map.json)
     quotes: {},                // codeLower -> quote
     quoteSource: '',
     pool: [],                  // [{code,name,ex,prevValue}]
@@ -1017,6 +1018,15 @@
     $('ranking-note').textContent = (S.rankingNote ? S.rankingNote + '・' : '') +
       '依即時累計成交值排序（' + sessionLabel() + '）。大K棒為當日K（黃虛線為昨收）、小圖為近三個月日K（黃線為十日線，盤中含今日形成K棒）。評分 0–100 為老王式線型/量能/籌碼/動能，虛擬參考。';
   }
+  // 卡位提醒僅科技股：成交值池內無官方產業別的檔數（不提醒、不猜測）。
+  function alertIndustryMissingCount() {
+    if (!S.pool || !S.pool.length || !S.industryMap) return 0;
+    return S.pool.filter(p => !S.industryMap[p.code]).length;
+  }
+  function alertIndustryMissingNote() {
+    const n = alertIndustryMissingCount();
+    return n > 0 ? '產業資料不足 ' + n + ' 檔未列入（成交值池內無官方產業別者不提醒）。' : '';
+  }
   function renderAlerts() {
     const card = $('home-alerts');
     const banner = $('alert-banner');
@@ -1046,10 +1056,10 @@
         '・止損 ' + Fmt.price(a.stopPrice) + '・目標 ' + Fmt.price(a.targetPrice) + (a.targetKind ? '（' + esc(a.targetKind) + '）' : '') +
         '・風險報酬比 ' + (a.riskRewardRatio != null ? window.RiskReward.format(a.riskRewardRatio) : '--') +
         (sincePct != null ? '・提醒後 <span class="' + chgClass(sincePct) + '">' + Fmt.pct(sincePct) + '</span>' : '') +
-        (a.heldByPenguin ? '・企鵝已持有' : '') + (a.upgraded ? '・升級強勢啟動' : '') + '</div></div>';
+        (a.heldByPenguin ? '・企鵝已持有' : '') + (a.upgraded ? '・升級強勢啟動' : '') + (a.industry ? '・' + esc(a.industry) : '') + '</div></div>';
     }).join('');
-    card.innerHTML = '<div class="card-head"><h2>今日卡位提醒</h2><button class="mini-btn ack-all-btn">全部知道了</button><button class="mini-btn" id="btn-notify">開啟通知</button></div>' + rowsHtml +
-      '<div class="note">網頁版提醒只在頁面開啟時掃描（每 5 分鐘）；iPhone 需「加入主畫面」並允許通知才可能收到推播，頁面關閉時不會掃描。虛擬提醒，非投資建議。</div>';
+    card.innerHTML = '<div class="card-head"><h2>今日卡位提醒・僅科技股（電子八大類）</h2><button class="mini-btn ack-all-btn">全部知道了</button><button class="mini-btn" id="btn-notify">開啟通知</button></div>' + rowsHtml +
+      '<div class="note">僅科技股（電子八大類）・' + alertIndustryMissingNote() + '網頁版提醒只在頁面開啟時掃描（每 5 分鐘）；iPhone 需「加入主畫面」並允許通知才可能收到推播，頁面關閉時不會掃描。虛擬提醒，非投資建議。</div>';
     const bindAlertRows = root => root.querySelectorAll('[data-alert-code]').forEach(el => {
       el.addEventListener('click', e => {
         if (e.target.closest('[data-ack-btn]')) return;
@@ -2054,7 +2064,7 @@ if (!c ||!c.bars.length) continue;
 const sec = S.sectorInfo.get(p.code);
 const cand = window.PaperCandidate.fromBars(p.code, p.name, price, c.bars, q,
 sec? { industry: sec.industry, isTech: sec.isTech}: null, c.chips, c.series);
-if (cand) { candidates[p.code] = cand; list.push(cand);}
+if (cand) { cand.industry = S.industryMap[p.code] || null; candidates[p.code] = cand; list.push(cand);}
 }
 return { candidates, list};
 }
@@ -2324,7 +2334,7 @@ let html = '<div class="card"><div class="penguin-hero"><img src="assets/icon-19
 '<div class="assets-big">' + Fmt.money(assets) + '</div>' +
 '<div class="' + chgClass(cumPct) + '">累計 ' + Fmt.pct1(cumPct) + '・現金 ' + Fmt.money(S.paper.cash) + '</div>' +
 '<div class="muted">起始資金 NT$1,500,000・今日已交易 ' + tradesToday + '/10・持股 ' + S.paper.holdings.length + '/5</div></div></div>' +
-'<div class="note">網頁版企鵝：頁面開啟時才掃描（企鵝買賣掃描 09:30–13:00 每 5 分鐘共 43 次；卡位提醒掃描 09:15 起共 46 次，早盤三次只提醒不買賣）。頁面關閉期間錯過的掃描一律標記「未執行」，絕不事後補單——只用頁面開啟時實際看到的即時價交易。規則：卡位買進（評分 54–67、距月線 −3%～+4%、動能轉強、風險報酬比 ≥2:1、站上均價線才進場）、優質股搶先卡位（法人認養）、跌破十日線出場、−6% 硬停損、漲停不追、單檔上限 1,000 元。</div></div>';
+'<div class="note">網頁版企鵝：頁面開啟時才掃描（企鵝買賣掃描 09:30–13:00 每 5 分鐘共 43 次；卡位提醒掃描 09:15 起共 46 次、僅科技股（電子八大類），早盤三次只提醒不買賣）。頁面關閉期間錯過的掃描一律標記「未執行」，絕不事後補單——只用頁面開啟時實際看到的即時價交易。規則：卡位買進（評分 54–67、距月線 −3%～+4%、動能轉強、風險報酬比 ≥2:1、站上均價線才進場）、優質股搶先卡位（法人認養）、跌破十日線出場、−6% 硬停損、漲停不追、單檔上限 1,000 元。</div></div>';
 // holdings
 html += '<div class="card"><div class="card-head"><h2>目前持股</h2></div>';
 if (!S.paper.holdings.length) html += '<div class="loading">目前空手，企鵝在等卡位機會。</div>';
@@ -2343,9 +2353,9 @@ html += '<div class="card"><div class="card-head"><h2>每日精選五檔・科�
 // day-trade picks （當沖精選五檔， dls_1212 method; virtual screen only)
 html += '<div class="card"><div class="card-head"><h2>當沖精選五檔（虛擬）</h2></div><div id="daytrade-box"></div></div>';
 // alerts: 卡位提醒 + 盤中訊號通知 (in-page equivalents of APK notifications)
-html += '<div class="card"><div class="card-head"><h2>卡位提醒（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button>' +
+html += '<div class="card"><div class="card-head"><h2>卡位提醒・僅科技股（電子八大類）（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button>' +
 '<button class="mini-btn" id="alert-toggle">提醒：' + (LS.get('alert_notify', true) !== false ? '開' : '關') + '</button></div><div id="alerts-box"></div>' +
-'<div class="note">盤中掃描 09:15–13:00 每 5 分鐘（共 46 次），符合卡位條件（站回轉強/強勢啟動＋風險報酬比 ≥2:1＋站上均價線）的股票會出現在這裡；09:15/09:20/09:25 三次早盤掃描只提醒不買賣，企鵝買賣仍從 09:30 掃描開始；每檔每日一次。虛擬提醒・非投資建議，買不買自己判斷。網頁版僅在頁面開啟時掃描。</div>' +
+'<div class="note">僅科技股（電子八大類：半導體/電腦及週邊/光電/通信網路/電子零組件/電子通路/資訊服務/其他電子，依證交所/櫃買官方產業別）。' + alertIndustryMissingNote() + '盤中掃描 09:15–13:00 每 5 分鐘（共 46 次），符合卡位條件（站回轉強/強勢啟動＋風險報酬比 ≥2:1＋站上均價線）的股票會出現在這裡；09:15/09:20/09:25 三次早盤掃描只提醒不買賣，企鵝買賣仍從 09:30 掃描開始；每檔每日一次。虛擬提醒・非投資建議，買不買自己判斷。網頁版僅在頁面開啟時掃描。</div>' +
 '<div class="note">' + esc(alertStatusText()) + '</div></div>';
 html += '<div class="card"><div class="card-head"><h2>盤中訊號通知（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button>' +
 '<button class="mini-btn" id="signal-toggle">通知：' + (signalNotifyOn() ? '開' : '關') + '</button></div><div id="signal-alerts-box"></div>' +
@@ -4022,7 +4032,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.13（2026-12-21）・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/當沖精選五檔/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數）。';
+    $('about-version').textContent = '網頁版 v1.1.14（2026-12-21）・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/當沖精選五檔/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數/卡位提醒僅科技股（電子八大類，依證交所/櫃買官方產業別，無產業資料者不提醒並註記檔數））。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
@@ -4051,7 +4061,8 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     // refresh below only updates prices (recomputeWithLive) afterwards.
     const scoringP = S.ranking.length ? computeRankingScores() : null;
     showProgress('載入股票清單與產業分類…', 0.05);
-    const [entries, universe] = await Promise.all([D.fetchNameIndex(), D.sectorUniverse()]);
+    const [entries, universe, indMap] = await Promise.all([D.fetchNameIndex(), D.sectorUniverse(), D.loadIndustryMap()]);
+    S.industryMap = indMap.industry || {};
     for (const e of entries) S.nameIndex.set(e.code, e);
     const tech = window.PaperTech.index(await D.loadSectors());
     for (const [code, u] of Object.entries(universe)) {
