@@ -215,8 +215,15 @@
   E.tradesDoneToday = (state, todayIso) => state.trades.filter(t => t.date === todayIso && !t.cancelled && (t.side === 'BUY' || t.side === 'SELL')).length;
   E.tradeBudget = (state, todayIso) => Math.max(0, E.MAX_TRADES_PER_DAY - E.tradesDoneToday(state, todayIso));
 
-  E.decide = (state, candidates, todayIso, requireIntraday) => {
+  // opts.techOnly8 (server penguin, user 2026-12-22 07:18 「企鵝一樣改成
+  // 都是買科技股」): buys restricted to the official 電子八大類 via
+  // c.industry (data/industry_map.json, PositionAlerts.TECH8) — the
+  // 非科技股・高分例外 lane and the quality-lane tech bypass are both
+  // disabled, missing-industry codes never buy. Default off: web local
+  // penguin and APK behavior unchanged. Sells/exits unaffected.
+  E.decide = (state, candidates, todayIso, requireIntraday, opts) => {
     requireIntraday = requireIntraday !== false;
+    const techOnly8 = !!(opts && opts.techOnly8);
     const budget = E.tradeBudget(state, todayIso);
     if (budget <= 0) return [];
     const actions = [];
@@ -257,7 +264,8 @@
       .filter(c => !requireIntraday || E.intradayStrengthening(c));
     const techQualifying = qualifying.filter(c => c.isTech).length;
     const buyable = qualifying
-      .filter(c => E.qualityDailyQualifies(c) || c.isTech || (techQualifying < E.TECH_MIN_CANDIDATES && c.score >= E.NON_TECH_MIN_SCORE))
+      .filter(c => techOnly8 ? Alerts.isTech8(c)
+        : (E.qualityDailyQualifies(c) || c.isTech || (techQualifying < E.TECH_MIN_CANDIDATES && c.score >= E.NON_TECH_MIN_SCORE)))
       .sort((a, b) => {
         const qa = E.qualityDailyQualifies(a), qb = E.qualityDailyQualifies(b);
         if (qa !== qb) return qa ? -1 : 1;
@@ -284,7 +292,9 @@
       const amount = c.price * shares;
       cash -= amount + E.fee(amount);
       const sizeNote = c.price > E.SLOT_PRICE_LIMIT ? '・高價股買 1 張' : '';
-      const sectorTag = '・' + techTag(c.sector, c.isTech);
+      const sectorTag = techOnly8
+        ? '・科技股・' + (c.industry || c.sector || '電子')
+        : '・' + techTag(c.sector, c.isTech);
       const distText = c.ma20DistPct != null ? sf1(c.ma20DistPct) : '?';
       const intradayNote = requireIntraday ? '・' + E.intradayLabel(c) : '・等盤中轉強（站上均價線）才進場';
       held.set(c.code, { code: c.code, name: c.name, shares, avgCost: c.price, entryDate: todayIso, entryScore: c.score, entryReason: '' });
@@ -524,8 +534,9 @@
     // 電子八大類 only. c.industry comes from data/industry_map.json;
     // a missing industry excludes the stock (counted in the UI footer),
     // never guessed. 盤中訊號通知 shares this TECH8 gate (IntradaySignals
-    // .techGate in app.js scanIntradaySignals); penguin buys and 緊盯
-    // notifications are NOT gated.
+    // .techGate in app.js scanIntradaySignals); 緊盯 notifications are
+    // NOT gated. Server penguin buys joined the gate 2026-12-22
+    // (E.decide opts.techOnly8); local/APK penguin buys are not gated.
     TECH8: new Set(['半導體業', '電腦及週邊設備業', '光電業', '通信網路業',
       '電子零組件業', '電子通路業', '資訊服務業', '其他電子業']),
     isTech8(c) { return c.industry != null && this.TECH8.has(c.industry); },

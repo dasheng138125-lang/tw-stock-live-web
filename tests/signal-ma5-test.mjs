@@ -246,8 +246,8 @@ try {
   check('app: records carry MA confirmation fields', app.includes('maConfirmedEpochSec: s.maConfirmedEpochSec') && app.includes('confirmedEpochSec: s.confirmedEpochSec'));
   check('app: MA signal note text', app.includes('五分MA5×均價線交叉訊號') && app.includes('五分MA確認'));
   check('app: detail note mentions 橘線為五分MA5', app.includes('橘線為五分MA5'));
-  check('sw v43', sw.includes('twstock-web-v43') && sw.includes('?v=42'));
-  check('about v1.1.34 + MA note', app.includes('網頁版 v1.1.34') && app.includes('五分MA5×均價線訊號'));
+  check('sw v44', sw.includes('twstock-web-v44') && sw.includes('?v=43'));
+  check('about v1.1.35 + MA note', app.includes('網頁版 v1.1.35') && app.includes('五分MA5×均價線訊號'));
 }
 
 // ---------- 15. Browser: orange 五分MA5 line follows the signal toggle ----------
