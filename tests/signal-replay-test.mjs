@@ -135,8 +135,8 @@ check('card text states replay vs scan-time fairness',
   app.includes('訊號依當日分線重算，換裝置也一致；企鵝成交與卡位提醒仍以掃描當下為準'));
 check('penguin missed-slot fairness untouched', app.includes("st: 'missed'") && app.includes('markMissedSlots'));
 check('卡位 scan-time only untouched', app.includes('runAlertScan') && app.includes("log[today][slotLabel] = { st: 'missed'"));
-check('sw v27', sw.includes('twstock-web-v27') && sw.includes('?v=27'));
-check('about v1.1.18', app.includes('網頁版 v1.1.18') && app.includes('訊號跨裝置一致'));
+check('sw v28', sw.includes('twstock-web-v28') && sw.includes('?v=28'));
+check('about v1.1.19', app.includes('網頁版 v1.1.19') && app.includes('訊號跨裝置一致'));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

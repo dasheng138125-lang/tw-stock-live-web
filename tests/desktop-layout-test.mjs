@@ -144,10 +144,12 @@ const box = (page, sel) => page.evaluate(s => { const el = document.querySelecto
   const pg = await page.evaluate(() => {
     const cards = document.querySelectorAll('#penguin-root > .card');
     const r = i => { const b = cards[i].getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width }; };
-    return { hero: r(0), holdings: r(1), picks: r(2), daytrade: r(3) };
+    const heads = [...cards].map(c => (c.querySelector('h2') || {}).textContent || '');
+    return { hero: r(0), holdings: r(1), picks: r(2), alerts: r(3), heads };
   });
-  check('1440 penguin hero spans, holdings/picks left, daytrade right',
-    pg.hero.w > pg.holdings.w * 1.8 && Math.abs(pg.picks.x - pg.holdings.x) < 3 && pg.daytrade.x > pg.holdings.x + 100, JSON.stringify(pg));
+  check('1440 penguin hero spans, holdings/picks left, alerts right, no daytrade card',
+    pg.hero.w > pg.holdings.w * 1.8 && Math.abs(pg.picks.x - pg.holdings.x) < 3 && pg.alerts.x > pg.holdings.x + 100 &&
+    pg.heads.some(h => h.includes('卡位提醒')) && !pg.heads.some(h => h.includes('當沖精選')), JSON.stringify(pg));
   await page.screenshot({ path: path.join(ROOT, 'tests/shot-desktop-penguin.png') });
 
   // After-hours two columns

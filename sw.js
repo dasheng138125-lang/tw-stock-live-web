@@ -9,13 +9,14 @@
 // v10: OTC bars snapshot (data/otc-bars/) — index network-first, per-stock
 // files cache-first keyed by the exact ?g=<generatedAt> URL so a regenerated
 // snapshot never mixes a new date axis with stale per-stock arrays.
-const CACHE = 'twstock-web-v27';
+// v28: day-trade picks card removed (user 2026-12-21) — card, nightly screen, stage checks and js/daytrade.js deleted; stored archive untouched.
+const CACHE = 'twstock-web-v28';
 const SHELL = [
-  './', './index.html', './css/app.css?v=27',
-  './js/indicators.js?v=27', './js/score.js?v=27', './js/verdict.js?v=27', './js/livejudge.js?v=27', './js/intradaysignals.js?v=27', './js/tightwatch.js?v=27',
-  './js/weeklypicks.js?v=27', './js/daytrade.js?v=27', './js/paper.js?v=27', './js/data.js?v=27', './js/chart.js?v=27', './js/app.js?v=27',
+  './', './index.html', './css/app.css?v=28',
+  './js/indicators.js?v=28', './js/score.js?v=28', './js/verdict.js?v=28', './js/livejudge.js?v=28', './js/intradaysignals.js?v=28', './js/tightwatch.js?v=28',
+  './js/weeklypicks.js?v=28', './js/paper.js?v=28', './js/data.js?v=28', './js/chart.js?v=28', './js/app.js?v=28',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
-  './data/sector_map.json', './data/industry_map.json', './data/tdcc-snapshot.json', './data/otc-screen.json', './data/index-bars.json', './manifest.webmanifest'
+  './data/sector_map.json', './data/industry_map.json', './data/tdcc-snapshot.json', './data/index-bars.json', './manifest.webmanifest'
 ];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

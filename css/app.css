@@ -425,19 +425,6 @@ canvas.minutes { width: 100%; height: 180px; display: block; }
 .share-modal-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .share-modal-actions a { text-decoration: none; }
 
-/* 當沖候選 stage chips */
-.dt-stages { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; min-width: 0; }
-.dt-chip { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
-.dt-chip.dt-pass { background: #b71c1c; border-color: #b71c1c; color: #fff; }
-.dt-chip.dt-fail { background: #1b5e20; border-color: #1b5e20; color: #fff; }
-.dt-chip.dt-due { color: var(--gold); border-color: var(--gold); }
-.dt-chip.dt-missed { color: #8b949e; border-style: dashed; }
-.dt-chip.dt-na { color: #8b949e; }
-.dt-fullpass { margin-top: 5px; font-weight: 800; color: var(--gold); }
-.trade-row.dt-row-full { border: 1px solid var(--gold); border-radius: 10px; padding: 6px 8px; }
-.dt-progbar { height: 6px; border-radius: 3px; background: var(--surface2, #21262d); margin-top: 6px; overflow: hidden; }
-.dt-progfill { height: 100%; background: var(--gold, #e3b341); transition: width .3s; }
-
 @media (max-width: 430px) {
   #main { padding-left: 10px; padding-right: 10px; }
   .card { padding: 10px; }
@@ -530,7 +517,7 @@ canvas.minutes { width: 100%; height: 180px; display: block; }
   .dh-price { font-size: 30px; }
   .sticky-bar { width: min(1240px, calc(100vw - 32px)); top: 60px; }
 
-  /* Penguin: two columns — 持股/精選/策略/紀錄 left, 當沖/提醒/緊盯/掃描 right.
+  /* Penguin: two columns — 持股/精選/策略/紀錄 left, 提醒/訊號/緊盯/掃描 right.
      Explicit peng-l/peng-r classes (nth-child broke when cards were added
      or the conditional 每週結算 card shifted the count). */
   #penguin-root { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; grid-auto-flow: dense; }
