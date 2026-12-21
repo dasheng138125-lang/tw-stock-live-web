@@ -432,3 +432,120 @@ canvas.minutes { width: 100%; height: 180px; display: block; }
   .s-mini { width: 54px; }
   .card-head h2 { font-size: 15px; }
 }
+
+/* Detail two-column wrappers: transparent on mobile (layout unchanged). */
+.detail-cols, .detail-main, .detail-side { display: contents; }
+
+/* ================= Desktop layout (≥1024px; mobile untouched) ================= */
+@media (min-width: 1024px) {
+  body { font-size: 16px; }
+  #topbar { padding-left: max(20px, calc((100vw - 1280px) / 2 + 20px)); padding-right: max(20px, calc((100vw - 1280px) / 2 + 20px)); }
+  .brand { font-size: 18px; }
+  .clock-label { font-size: 12.5px; }
+  .alert-banner, .progress-bar { max-width: 1240px; margin-left: auto; margin-right: auto; margin-top: 56px; }
+  body:has(.alert-banner:not(.hidden)) #main, body:has(.progress-bar:not(.hidden)) #main { padding-top: 16px; }
+  #main { max-width: 1280px; padding: 61px 20px 40px; }
+  .card { padding: 16px; }
+  .card-head h2 { font-size: 17px; }
+
+  /* Bottom tab bar becomes a top nav bar under the topbar. */
+  #tabbar {
+    top: 53px; bottom: auto; border-top: none; border-bottom: 1px solid var(--border);
+    display: flex; justify-content: center; gap: 4px; padding: 0 12px;
+  }
+  .tab { position: relative; flex-direction: row; align-items: center; gap: 6px; padding: 11px 20px; font-size: 15px; }
+  .tab.active { box-shadow: inset 0 -3px 0 var(--amber); }
+  .penguin-circle { width: 30px; height: 30px; margin-top: 0; border-width: 1px; }
+  .tab-badge { top: 4px; right: 6px; }
+  .toast { bottom: 28px; }
+
+  /* Homepage: tiles full width, score + chart side by side, ranking below. */
+  #view-home { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 14px; align-items: start; }
+  #view-home .card { margin-bottom: 0; }
+  #index-tiles { grid-column: 1 / -1; margin-bottom: 0; }
+  #market-score-card { grid-column: 1; }
+  #home-chart-card { grid-column: 2; }
+  #home-alerts, #home-ranking-card { grid-column: 1 / -1; }
+  .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .tile { padding: 14px; }
+  .tile .t-price { font-size: 25px; }
+  .tile .t-name { font-size: 13px; }
+  .tile .t-chg { font-size: 13px; }
+  canvas.chart { height: 440px; }
+  canvas.minutes { height: 230px; }
+  .score-big { font-size: 44px; }
+
+  /* Ranking / list rows: roomier, larger mini charts. */
+  .stock-row { padding: 10px 8px; gap: 12px; }
+  .s-name { font-size: 16px; }
+  .s-day { width: 26px; height: 48px; }
+  .s-mini { width: 150px; height: 46px; }
+  .s-price { min-width: 112px; }
+  .s-price .p { font-size: 17px; }
+  .detail-side .s-mini { width: 88px; }
+  .detail-side .s-day { width: 22px; }
+
+  /* Watch view: list left, search right (sticky). */
+  #view-watch { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 14px; align-items: start; }
+  #view-watch .card { margin-bottom: 0; }
+  #view-watch .card:last-child { position: sticky; top: 112px; }
+  #watch-list { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .wt-price { font-size: 22px; }
+  .wt-mini { height: 38px; }
+
+  /* Detail: chart column left (~65%), verdict/chips column right (~35%, sticky). */
+  .detail-cols { display: grid; grid-template-columns: minmax(0, 13fr) minmax(0, 7fr); gap: 14px; align-items: start; }
+  .detail-main, .detail-side { display: block; min-width: 0; }
+  .detail-side { position: sticky; top: 65px; max-height: calc(100vh - 82px); overflow-y: auto; padding-right: 2px; scrollbar-width: thin; }
+  .detail-head { top: 53px; }
+  .dh-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); font-size: 13px; }
+  .dh-name { font-size: 21px; }
+  .dh-price { font-size: 30px; }
+  .sticky-bar { width: min(1240px, calc(100vw - 32px)); top: 60px; }
+
+  /* Penguin: two columns — 持股/精選/策略/紀錄 left, 當沖/提醒/掃描 right. */
+  #penguin-root { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; grid-auto-flow: dense; }
+  #penguin-root > .card { margin-bottom: 0; }
+  #penguin-root > .card:first-child { grid-column: 1 / -1; }
+  #penguin-root > .card:nth-child(2), #penguin-root > .card:nth-child(3),
+  #penguin-root > .card:nth-child(8), #penguin-root > .card:nth-child(9),
+  #penguin-root > .card:nth-child(10):not(:last-child) { grid-column: 1; }
+  #penguin-root > .card:nth-child(4), #penguin-root > .card:nth-child(5),
+  #penguin-root > .card:nth-child(6), #penguin-root > .card:nth-child(7),
+  #penguin-root > .card:last-child { grid-column: 2; }
+
+  /* After-hours + info: cards in two columns. */
+  #after-root { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; grid-auto-flow: dense; }
+  #after-root > .card { margin-bottom: 0; }
+  #after-root > .note { grid-column: 1 / -1; }
+  #view-info { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 14px; align-items: start; }
+  #view-info .card { margin-bottom: 0; }
+  #view-info .card:last-child { grid-column: 1 / -1; }
+
+  /* International: US list two columns. */
+  #us-list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; }
+  #us-list .stock-row { border-bottom: 1px solid var(--border); }
+
+  .share-modal-box { width: min(640px, 100%); }
+  .kv-table { font-size: 14px; }
+  .two-col { gap: 16px; }
+}
+
+@media (min-width: 1440px) {
+  body { font-size: 17px; }
+  #watch-list { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #intl-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  /* Ranking becomes a two-column grid (rank order down the left column). */
+  #ranking-list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: repeat(50, auto); grid-auto-flow: column; column-gap: 32px; }
+  #search-results { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; }
+  canvas.chart { height: 500px; }
+}
+
+@media (hover: hover) and (min-width: 1024px) {
+  .stock-row:hover, .rank-row:hover { background: var(--card2); }
+  .tile:hover, .watch-tile:hover { border-color: var(--accent); }
+  .tab:hover { color: var(--text); }
+  .mini-btn:hover, .nav-btn:hover, .chip-btn:hover, .period-tools button:hover, .icon-btn:hover { border-color: var(--accent); color: var(--text); }
+  .pick-head:hover .pick-name { color: var(--accent); }
+}
+

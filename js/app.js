@@ -3224,14 +3224,17 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       return;
     }
     const advice = c.verdict ? c.verdict.priceAdvice : null;
-    let html = '';
+    // Desktop two-column: charts left, verdict/chips right (wrappers are
+    // display:contents on mobile, so the mobile layout is unchanged).
+    let mainHtml = '';
+    let sideHtml = '';
     // minutes
-    html += '<div class="card"><div class="card-head"><h2>分時走勢</h2><span class="muted" id="minutes-note"></span>' +
+    mainHtml += '<div class="card"><div class="card-head"><h2>分時走勢</h2><span class="muted" id="minutes-note"></span>' +
       '<button class="mini-btn" id="sig-toggle">訊號：' + (showSignalsPref() ? '開' : '關') + '</button></div>' +
       '<canvas class="minutes" id="minutes-canvas"></canvas><div id="sig-list"></div></div>';
     // K chart
     const savedSub = LS.get('detail_subplot', 'volume');
-    html += '<div class="card" id="k-card"><div class="card-head"><h2>技術線型評比</h2><span class="muted">資料日 ' + Fmt.dateSlash(c.dataDate) + '</span>' +
+    mainHtml += '<div class="card" id="k-card"><div class="card-head"><h2>技術線型評比</h2><span class="muted">資料日 ' + Fmt.dateSlash(c.dataDate) + '</span>' +
       '<button class="mini-btn" id="chart-full">全螢幕</button></div>' +
       '<div class="period-tools" id="k-period-tools">' +
       '<button data-kp="min">即時</button><button data-kp="day" class="active">日</button><button data-kp="week">週</button><button data-kp="month">月</button></div>' +
@@ -3244,26 +3247,26 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       '<button class="chip-btn" id="chart-reset">重置縮放</button></div>' +
       '<div class="note">預設顯示約 60 根日K（3 個月）；雙指縮放、拖曳平移、點選看 OHLC、雙擊重置。紅漲綠跌（台股慣例）。止損/停利虛線僅在價格範圍內顯示。</div></div>';
     // verdict + score
-    html += '<div class="card"><div class="card-head"><h2>老王線型評比</h2><span class="muted">十日線一條線判讀</span></div>' + verdictHtml(c.verdict) + '</div>';
-    html += '<div class="card">' + scoreCardHtml('多空評分（0–100）', c.score, c.dataDate) +
+    sideHtml += '<div class="card"><div class="card-head"><h2>老王線型評比</h2><span class="muted">十日線一條線判讀</span></div>' + verdictHtml(c.verdict) + '</div>';
+    sideHtml += '<div class="card">' + scoreCardHtml('多空評分（0–100）', c.score, c.dataDate) +
       '<div class="note">線型趨勢 40＋量能 20＋籌碼 20＋動能 20。' + (c.chips && c.chips.tier === 'INSUFFICIENT' ? '籌碼資料不足，以中性計（不猜測）。' : '') + '虛擬參考，非投資建議。</div></div>';
     // 法人近20日（無資料時不顯示空卡）
     if (c.series && c.series.length) {
-      html += '<div class="card"><div class="card-head"><h2>三大法人近 20 日</h2><span class="muted" id="insti-note"></span></div><div id="insti-box"></div></div>';
+      sideHtml += '<div class="card"><div class="card-head"><h2>三大法人近 20 日</h2><span class="muted" id="insti-note"></span></div><div id="insti-box"></div></div>';
     }
     // margin / sbl / valuation / holder
-    html += '<div class="card"><div class="card-head"><h2>融資融券・借券・估值・大戶</h2></div><div id="extra-box"><div class="loading">載入中…</div></div></div>';
-    html += '<div class="card"><div class="card-head"><h2>主力券商進出</h2></div><div id="mainforce-box"><div class="loading">載入中…</div></div></div>';
+    sideHtml += '<div class="card"><div class="card-head"><h2>融資融券・借券・估值・大戶</h2></div><div id="extra-box"><div class="loading">載入中…</div></div></div>';
+    sideHtml += '<div class="card"><div class="card-head"><h2>主力券商進出</h2></div><div id="mainforce-box"><div class="loading">載入中…</div></div></div>';
     // sector peers
     const sec = S.sectorInfo.get(d.code);
     if (sec) {
       const peers = [...S.sectorInfo.entries()].filter(([code, s]) => s.industry === sec.industry && code !== d.code).slice(0, 10);
       if (peers.length) {
-        html += '<div class="card"><div class="card-head"><h2>同產業：' + esc(sec.industry) + '</h2></div>' +
+        sideHtml += '<div class="card"><div class="card-head"><h2>同產業：' + esc(sec.industry) + '</h2></div>' +
           peers.map(([code, s]) => stockRowHtml(code, s.name, s.ex, null)).join('') + '</div>';
       }
     }
-    body.innerHTML = html;
+    body.innerHTML = '<div class="detail-cols"><div class="detail-main">' + mainHtml + '</div><div class="detail-side">' + sideHtml + '</div></div>';
     paintDayCandles(body);
     MiniBars.refresh(body);
     // chart wiring
@@ -3529,8 +3532,8 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       '<span class="dh-price ' + chgClass(q && q.prevClose ? q.price - q.prevClose : null) + '">' + Fmt.price(q ? q.price : null) + '</span>' +
       '<span class="dh-chg ' + chgClass(q && q.prevClose ? q.price - q.prevClose : null) + '">' + (q ? Fmt.pct(D.quoteChangePct(q)) : '') + '</span></div>' +
       '<div class="note">資料來源：鉅亨即時・' + sessionLabel() + '</div></div>' +
-      '<div class="card"><div class="card-head"><h2>分時走勢</h2><span class="muted" id="minutes-note"></span></div><canvas class="minutes" id="minutes-canvas"></canvas><div id="sig-list"></div></div>' +
-      '<div id="index-body"><div class="card"><div class="loading">指數日K載入中…</div></div></div>';
+      '<div class="detail-cols"><div class="detail-main"><div class="card"><div class="card-head"><h2>分時走勢</h2><span class="muted" id="minutes-note"></span></div><canvas class="minutes" id="minutes-canvas"></canvas><div id="sig-list"></div></div>' +
+      '<div id="index-body"><div class="card"><div class="loading">指數日K載入中…</div></div></div></div><div class="detail-side" id="index-side"></div></div>';
     $('d-back').addEventListener('click', () => showView('home'));
     const renderIndexMinutes = (points, dateIso) => {
       const mc = $('minutes-canvas');
@@ -3578,7 +3581,9 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
         if (!body) return false;
         body.innerHTML =
           '<div class="card"><div class="card-head"><h2>技術線型評比</h2><span class="muted">資料日 ' + Fmt.dateSlash(liveBars.length ? liveBars[liveBars.length - 1].date : null) + '</span></div>' +
-          '<canvas class="chart" id="k-canvas"></canvas><div class="ohlc-readout" id="ohlc-readout"></div></div>' +
+          '<canvas class="chart" id="k-canvas"></canvas><div class="ohlc-readout" id="ohlc-readout"></div></div>';
+        const idxSide = $('index-side');
+        if (idxSide) idxSide.innerHTML =
           '<div class="card"><div class="card-head"><h2>老王線型評比（指數）</h2></div>' + verdictHtml(verdict) + '</div>' +
           '<div class="card">' + scoreCardHtml('大盤多空評分（0–100）', score, liveBars.length ? liveBars[liveBars.length - 1].date : null) + '</div>';
         S.chart = window.KChart.create($('k-canvas'), {
@@ -3611,7 +3616,9 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
           const verdict = window.PatternVerdict.analyze(liveBars, ind, score, null, false, true);
           $('index-body').innerHTML =
             '<div class="card"><div class="card-head"><h2>技術線型評比</h2><span class="muted">資料日 ' + Fmt.dateSlash(liveBars[liveBars.length - 1].date) + '</span></div>' +
-            '<canvas class="chart" id="k-canvas"></canvas><div class="ohlc-readout" id="ohlc-readout"></div></div>' +
+            '<canvas class="chart" id="k-canvas"></canvas><div class="ohlc-readout" id="ohlc-readout"></div></div>';
+          const otcSide = $('index-side');
+          if (otcSide) otcSide.innerHTML =
             '<div class="card"><div class="card-head"><h2>老王線型評比（指數）</h2></div>' + verdictHtml(verdict) + '</div>' +
             '<div class="card">' + scoreCardHtml('櫃買多空評分（0–100）', score, liveBars[liveBars.length - 1].date) + '</div>';
           S.chart = window.KChart.create($('k-canvas'), {
@@ -3641,8 +3648,8 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       '<div><span class="k">基差</span> <span class="v">' + (basis != null ? (basis >= 0 ? '+' : '') + basis.toFixed(1) : '--') + '</span></div>' +
       '<div><span class="k">來源</span> <span class="v">鉅亨期貨</span></div></div>' +
       '<div class="note">正基差（期貨高於現貨）通常代表市場偏多情緒，負基差偏保守；仍須配合現貨籌碼判讀。台指期含夜盤（15:00–05:00），非日盤時段與加權指數（日盤收盤）比較的基差僅供參考。</div></div>' +
-      '<div class="card"><div class="card-head"><h2>分時走勢</h2><span class="muted" id="minutes-note"></span></div><canvas class="minutes" id="minutes-canvas"></canvas><div id="sig-list"></div></div>' +
-      '<div class="card"><div class="card-head"><h2>法人未平倉</h2></div><div id="txf-futures"><div class="loading">載入中…</div></div></div>';
+      '<div class="detail-cols"><div class="detail-main"><div class="card"><div class="card-head"><h2>分時走勢</h2><span class="muted" id="minutes-note"></span></div><canvas class="minutes" id="minutes-canvas"></canvas><div id="sig-list"></div></div></div>' +
+      '<div class="detail-side"><div class="card"><div class="card-head"><h2>法人未平倉</h2></div><div id="txf-futures"><div class="loading">載入中…</div></div></div></div></div>';
     $('d-back').addEventListener('click', () => showView('home'));
     const renderTxfMinutes = (points, dateIso) => {
       const mc = $('minutes-canvas');
@@ -3704,8 +3711,8 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       '<span class="dh-chg ' + chgClass(q ? q.change : null) + '">' + (q ? Fmt.pct(q.changePct) : '--') + '</span>' +
       '<span class="session-chip">' + esc(sess.label) + '</span></div>' +
       (q ? '<div class="note">來源：' + esc(q.source) + '・昨收 ' + Fmt.price(q.prevClose) + (q.volume ? '・量 ' + Fmt.int(q.volume) : '') + '・' + esc(sess.next) + '</div>' : '') + '</div>' +
-      '<div class="card"><div class="card-head"><h2>分時走勢</h2><span class="muted" id="us-minutes-note"></span></div><canvas class="minutes" id="us-minutes-canvas"></canvas></div>' +
-      '<div id="us-body"><div class="card"><div class="loading">日K載入中…</div></div></div>';
+      '<div class="detail-cols"><div class="detail-main"><div class="card"><div class="card-head"><h2>分時走勢</h2><span class="muted" id="us-minutes-note"></span></div><canvas class="minutes" id="us-minutes-canvas"></canvas></div>' +
+      '<div id="us-body"><div class="card"><div class="loading">日K載入中…</div></div></div></div><div class="detail-side" id="us-side"></div></div>';
     $('d-back').addEventListener('click', () => showView('intl'));
     const usNav = delta => {
       const n = usList.length;
@@ -3745,7 +3752,9 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       '<div class="card"><div class="card-head"><h2>技術線型評比</h2><span class="muted">資料日 ' + Fmt.dateSlash(bars[bars.length - 1].date) + '</span></div>' +
       '<div class="period-tools" id="us-period-tools"><button data-up="day" class="active">日</button><button data-up="week">週</button><button data-up="month">月</button></div>' +
       '<canvas class="chart" id="k-canvas"></canvas><div class="ohlc-readout" id="ohlc-readout"></div>' +
-      '<div class="note">美股日K來源：FinMind。紅漲綠跌（台股慣例）。</div></div>' +
+      '<div class="note">美股日K來源：FinMind。紅漲綠跌（台股慣例）。</div></div>';
+    const usSide = $('us-side');
+    if (usSide) usSide.innerHTML =
       '<div class="card"><div class="card-head"><h2>老王線型評比</h2></div>' + verdictHtml(verdict) + '</div>' +
       '<div class="card">' + scoreCardHtml('多空評分（0–100）', score, bars[bars.length - 1].date) +
       '<div class="market-oneliner">' + esc(trendTxt) + '</div>' +
@@ -3849,7 +3858,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.8（2026-12-21）・與 App v1.5.6.50 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+15分K小圖/當沖精選五檔/量價方向修正/卡位提醒 09:15 起）。';
+    $('about-version').textContent = '網頁版 v1.1.9（2026-12-21）・與 App v1.5.6.50 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+15分K小圖/當沖精選五檔/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
@@ -4015,7 +4024,32 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
   $('search-input').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
   $('search-input').addEventListener('input', onSearchInput);
   $('btn-holder-refresh').addEventListener('click', () => renderHolder(true));
-  window.addEventListener('resize', () => { if (S.chart) S.chart.draw(); });
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    if (S.chart) S.chart.draw();
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      paintDayCandles(document);
+      MiniBars.refresh(document);
+      if (!$('view-home').classList.contains('hidden')) renderHomeChart().catch(() => {});
+      if (S.detail && S.detail.kind === 'tw') {
+        const cur = MinuteStore.latest(S.detail.code);
+        const mc = $('minutes-canvas');
+        if (cur && mc) renderMinutesWithSignals(mc, cur.points, (quoteOf(S.detail.code) || {}).prevClose, { listEl: $('sig-list') });
+      }
+    }, 250);
+  });
+  // Desktop keyboard: ←/→ switch 上一檔/下一檔 in detail (not while typing).
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    if ($('view-detail').classList.contains('hidden')) return;
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+    const delta = e.key === 'ArrowLeft' ? -1 : 1;
+    if (S.detail && S.detail.kind === 'tw') { e.preventDefault(); navDetail(delta); return; }
+    const btn = $(delta < 0 ? 'd-prev' : 'd-next');
+    if (btn) { e.preventDefault(); btn.click(); }
+  });
   boot().catch(e => {
     hideProgress();
     toast('載入失敗：' + e.message);
