@@ -37,6 +37,10 @@ await page.route(/^https?:\/\//, async (route) => {
 await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
 await page.waitForSelector('.tab-penguin', { timeout: 15000 });
 await page.waitForFunction(() => typeof window.__titleBadgeRefresh === 'function', null, { timeout: 15000 });
+// SW first-install controllerchange auto-reloads once; let it settle.
+await page.waitForTimeout(2500);
+await page.waitForSelector('.tab-penguin', { timeout: 15000 });
+await page.waitForFunction(() => typeof window.__titleBadgeRefresh === 'function', null, { timeout: 15000 });
 
 const title = () => page.title();
 const badgeText = () => page.evaluate(() => { const b = document.querySelector('.tab-penguin .tab-badge'); return b ? b.textContent : null; });
@@ -64,27 +68,34 @@ check('badge 2', (await badgeText()) === '2', await badgeText());
 await page.waitForFunction(() => document.querySelector('link[rel="icon"]').getAttribute('href').startsWith('data:image/png'), null, { timeout: 5000 }).catch(() => {});
 check('favicon badged (data URL)', (await faviconHref()).startsWith('data:image/png'), (await faviconHref()).slice(0, 40));
 
-// 3. Opening penguin page marks seen → title plain, badge gone, favicon restored.
+// 3. Per-item ack (2026-12-21): opening penguin page no longer bulk-clears;
+// acking each item via 「我知道了」/全部知道了 clears title+badge+favicon.
 await page.click('.tab-penguin');
+await page.waitForSelector('#signal-alerts-box [data-ack-btn]', { timeout: 10000 }).catch(() => {});
+check('title still （2）after penguin view (no bulk clear)', (await title()) === '（2）台股即時看盤', await title());
+await page.evaluate(() => window.__ackAllNotifs());
 await page.waitForFunction(() => document.title === '台股即時看盤', null, { timeout: 10000 }).catch(() => {});
-check('title plain after penguin view', (await title()) === '台股即時看盤', await title());
-check('badge cleared after penguin view', (await badgeText()) === null);
+check('title plain after ack-all', (await title()) === '台股即時看盤', await title());
+check('badge cleared after ack-all', (await badgeText()) === null);
 check('favicon restored', (await faviconHref()) === 'assets/icon-192.png', await faviconHref());
 
-// 4. 卡位 alert counts too (badge parity): 1 signal + 1 卡位 → （2）; penguin view clears signal only → （1）.
+// 4. 卡位 alert counts too: 1 signal + 1 卡位 → （2）; acking the signal only → （1）.
 await page.click('[data-view="home"]');
+await page.evaluate(() => localStorage.removeItem('twweb_notif_acks'));
 await seed(1, 1);
 await page.evaluate(() => window.__titleBadgeRefresh());
 check('title （2）signal+卡位', (await title()) === '（2）台股即時看盤', await title());
 await page.click('.tab-penguin');
+await page.waitForSelector('#signal-alerts-box [data-ack-btn]', { timeout: 10000 }).catch(() => {});
+await page.click('#signal-alerts-box [data-ack-btn]');
 await page.waitForFunction(() => document.title === '（1）台股即時看盤', null, { timeout: 10000 }).catch(() => {});
-check('title （1）after view （卡位 remains, badge parity)', (await title()) === '（1）台股即時看盤', await title());
-check('badge 1 (parity)', (await badgeText()) === '1', await badgeText());
+check('title （1）after ack signal only （卡位 remains)', (await title()) === '（1）台股即時看盤', await title());
+check('badge 1', (await badgeText()) === '1', await badgeText());
 
-// 5. Reload with stored unread → prefix present on load.
+// 5. Reload with stored unacked → prefix present on load.
 await page.reload({ waitUntil: 'domcontentloaded' });
 await page.waitForFunction(() => document.title === '（1）台股即時看盤', null, { timeout: 15000 }).catch(() => {});
-check('title （1）after reload (stored unread)', (await title()) === '（1）台股即時看盤', await title());
+check('title （1）after reload (stored unacked)', (await title()) === '（1）台股即時看盤', await title());
 
 // 6. Cap: 12 unread → title shows full count, badge caps at 9+.
 await page.evaluate(() => {
@@ -93,6 +104,7 @@ await page.evaluate(() => {
   for (let i = 0; i < 12; i++) sig.list.push({ code: '23' + (10 + i), name: '測試', side: 'BUY', type: 'vwap', desc: 'x', time: '09:20', seen: false });
   localStorage.setItem('twweb_signal_alerts', JSON.stringify(sig));
   localStorage.removeItem('twweb_alerts');
+  localStorage.removeItem('twweb_notif_acks');
   window.__titleBadgeRefresh();
 });
 check('title （12）full count', (await title()) === '（12）台股即時看盤', await title());

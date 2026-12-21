@@ -1037,24 +1037,32 @@
     const rowsHtml = list.map(a => {
       const q = quoteOf(a.code);
       const sincePct = q && q.price != null && a.priceSeen ? (q.price / a.priceSeen - 1) * 100 : null;
-      return '<div class="trade-row" data-alert-code="' + esc(a.code) + '" data-alert-ex="' + esc(a.ex) + '">' +
-        '<div class="t-head"><b>' + esc(a.name) + '（' + esc(a.code) + '）</b><span class="muted">' + esc(a.timeHhMm) + '</span>' +
-        '<span class="amber">' + esc(a.pattern) + '</span></div>' +
+      const nid = alertNotifId(a);
+      const acked = isAcked(nid);
+      return '<div class="trade-row ' + (acked ? 'notif-acked' : 'notif-unread') + '" data-alert-code="' + esc(a.code) + '" data-alert-ex="' + esc(a.ex) + '" data-notif-id="' + esc(nid) + '">' +
+        '<div class="t-head">' + (acked ? '' : '<span class="unread-dot"></span>') + '<b>' + esc(a.name) + '（' + esc(a.code) + '）</b><span class="muted">' + esc(a.timeHhMm) + '</span>' +
+        '<span class="amber">' + esc(a.pattern) + '</span>' + ackBtnHtml(nid, acked) + '</div>' +
         '<div class="t-reason">提醒價 ' + Fmt.price(a.priceSeen) + '（' + Fmt.pct(a.changePct) + '）・評分 ' + a.score +
         '・止損 ' + Fmt.price(a.stopPrice) + '・目標 ' + Fmt.price(a.targetPrice) + (a.targetKind ? '（' + esc(a.targetKind) + '）' : '') +
         '・風險報酬比 ' + (a.riskRewardRatio != null ? window.RiskReward.format(a.riskRewardRatio) : '--') +
         (sincePct != null ? '・提醒後 <span class="' + chgClass(sincePct) + '">' + Fmt.pct(sincePct) + '</span>' : '') +
         (a.heldByPenguin ? '・企鵝已持有' : '') + (a.upgraded ? '・升級強勢啟動' : '') + '</div></div>';
     }).join('');
-    card.innerHTML = '<div class="card-head"><h2>今日卡位提醒</h2><button class="mini-btn" id="btn-notify">開啟通知</button></div>' + rowsHtml +
+    card.innerHTML = '<div class="card-head"><h2>今日卡位提醒</h2><button class="mini-btn ack-all-btn">全部知道了</button><button class="mini-btn" id="btn-notify">開啟通知</button></div>' + rowsHtml +
       '<div class="note">網頁版提醒只在頁面開啟時掃描（每 5 分鐘）；iPhone 需「加入主畫面」並允許通知才可能收到推播，頁面關閉時不會掃描。虛擬提醒，非投資建議。</div>';
     const bindAlertRows = root => root.querySelectorAll('[data-alert-code]').forEach(el => {
-      el.addEventListener('click', () => openDetail(el.getAttribute('data-alert-code'), el.getAttribute('data-alert-ex'), alertListCtx));
+      el.addEventListener('click', e => {
+        if (e.target.closest('[data-ack-btn]')) return;
+        ackNotif(el.getAttribute('data-notif-id'));
+        renderAlerts();
+        openDetail(el.getAttribute('data-alert-code'), el.getAttribute('data-alert-ex'), alertListCtx);
+      });
     });
     bindAlertRows(card);
     const pbox = $('alerts-box');
     if (pbox) { pbox.innerHTML = rowsHtml; bindAlertRows(pbox); }
     renderSignalAlerts();
+    updatePenguinBadge();
     const nb = $('btn-notify');
     if (nb) nb.addEventListener('click', async () => {
       if (!('Notification' in window)) { toast('此瀏覽器不支援通知'); return; }
@@ -1069,16 +1077,26 @@
     const st = signalAlertsState();
     if (!st.list.length) { box.innerHTML = '<div class="loading">今日尚無盤中訊號（頁面開啟時每 5 分鐘掃描自選＋精選＋持股）。</div>'; return; }
     const ctx = st.list.map(a => ({ code: a.code, name: a.name, ex: metaOf(a.code).ex }));
-    box.innerHTML = st.list.slice().reverse().map(a =>
-      '<div class="trade-row" data-sig-code="' + esc(a.code) + '"><div class="t-head">' +
+    box.innerHTML = st.list.slice().reverse().map(a => {
+      const nid = sigNotifId(a);
+      const acked = sigAcked(a);
+      return '<div class="trade-row ' + (acked ? 'notif-acked' : 'notif-unread') + '" data-sig-code="' + esc(a.code) + '" data-notif-id="' + esc(nid) + '"><div class="t-head">' +
+      (acked ? '' : '<span class="unread-dot"></span>') +
       '<span class="sig-chip ' + (a.side === 'BUY' ? 'up' : 'down') + '">' + (a.side === 'BUY' ? '盤中轉強' : '盤中轉弱') + '</span>' +
-      '<b>' + esc(a.name) + '（' + esc(a.code) + '）</b><span class="muted">' + esc(a.time) + '</span></div>' +
+      '<b>' + esc(a.name) + '（' + esc(a.code) + '）</b><span class="muted">' + esc(a.time) + '</span>' + ackBtnHtml(nid, acked) + '</div>' +
       '<div class="t-reason">' + esc(a.desc) +
       (a.stop != null ? '・止損 ' + Fmt.price(a.stop) : '') + (a.target != null ? '・停利 ' + Fmt.price(a.target) : '') +
-      (a.rr != null ? '・風險報酬比 約 ' + a.rr.toFixed(1) + ':1' : '') + '</div></div>').join('');
+      (a.rr != null ? '・風險報酬比 約 ' + a.rr.toFixed(1) + ':1' : '') + '</div></div>';
+    }).join('');
     box.querySelectorAll('[data-sig-code]').forEach(el => {
-      el.addEventListener('click', () => openDetail(el.getAttribute('data-sig-code'), metaOf(el.getAttribute('data-sig-code')).ex, ctx));
+      el.addEventListener('click', e => {
+        if (e.target.closest('[data-ack-btn]')) return;
+        ackNotif(el.getAttribute('data-notif-id'));
+        renderSignalAlerts();
+        openDetail(el.getAttribute('data-sig-code'), metaOf(el.getAttribute('data-sig-code')).ex, ctx);
+      });
     });
+    updatePenguinBadge();
   }
 
   // ---------- rendering: watchlist ----------
@@ -1956,11 +1974,60 @@ link.setAttribute('href', faviconCache[label]);
 img.src = faviconOrigHref;
 } catch (e) { /* title prefix still works without favicon badge */ }
 }
-function updatePenguinBadge() {
-const st = signalAlertsState();
+// Per-notification acknowledgment (user 2026-12-21): each reminder has a
+// 「我知道了」 button; badge + tab-title count = unacknowledged items.
+// Ack state persists in localStorage by notification id (date+code+type+time).
+function notifAcks() {
+const a = LS.get('notif_acks', null);
+if (!a || a.date !== D.todayIso() || !Array.isArray(a.ids)) return { date: D.todayIso(), ids: [] };
+return a;
+}
+function sigNotifId(a) { return 'sig|' + D.todayIso() + '|' + a.code + '|' + a.side + '|' + a.type + '|' + a.time; }
+function alertNotifId(a, fallbackDate) {
+return 'alert|' + (a.dateIso || fallbackDate || D.todayIso()) + '|' + a.code + '|' + (a.pattern || a.kind || '') + '|' + (a.timeHhMm || a.time || '');
+}
+function isAcked(id) { return notifAcks().ids.includes(id); }
+function sigAcked(a) { return !!a.seen || isAcked(sigNotifId(a)); }
+function ackNotif(id) {
+if (!id) return;
+const a = notifAcks();
+if (!a.ids.includes(id)) { a.ids.push(id); LS.set('notif_acks', a); }
+updatePenguinBadge();
+}
+function ackAllNotifs() {
+const set = new Set(notifAcks().ids);
+signalAlertsState().list.forEach(a => set.add(sigNotifId(a)));
 const alerts = LS.get('alerts', { date: D.todayIso(), list: [] });
-const unseen = st.list.filter(a => !a.seen).length + ((alerts.date === D.todayIso() ? alerts.list.length : 0));
+(alerts.list || []).forEach(a => set.add(alertNotifId(a, alerts.date)));
+(S.alertsToday || []).forEach(a => set.add(alertNotifId(a)));
+LS.set('notif_acks', { date: D.todayIso(), ids: [...set] });
+updatePenguinBadge();
+renderAlerts();
+renderSignalAlerts();
+}
+function unackedNotifCount() {
+const st = signalAlertsState();
+let n = st.list.filter(a => !sigAcked(a)).length;
+const alerts = LS.get('alerts', { date: D.todayIso(), list: [] });
+if (alerts.date === D.todayIso()) n += (alerts.list || []).filter(a => !isAcked(alertNotifId(a, alerts.date))).length;
+return n;
+}
+function ackBtnHtml(id, acked) {
+return acked ? '<span class="ack-done">已確認</span>'
+: '<button class="ack-btn" data-ack-btn="' + esc(id) + '">我知道了</button>';
+}
+if (!window.__ackDelegated) {
+window.__ackDelegated = true;
+document.addEventListener('click', e => {
+const b = e.target.closest('[data-ack-btn]');
+if (b) { e.stopPropagation(); ackNotif(b.getAttribute('data-ack-btn')); renderAlerts(); renderSignalAlerts(); return; }
+if (e.target.closest('.ack-all-btn')) ackAllNotifs();
+});
+}
+function updatePenguinBadge() {
+const unseen = unackedNotifCount();
 updateTitleBadge(unseen);
+document.querySelectorAll('.ack-all-btn').forEach(b => { b.style.display = unseen > 0 ? '' : 'none'; });
 const tab = document.querySelector('.tab-penguin');
 if (!tab) return;
 let badge = tab.querySelector('.tab-badge');
@@ -1970,6 +2037,9 @@ badge.textContent = unseen > 9 ? '9+' : String(unseen);
 } else if (badge) badge.remove();
 }
 window.__titleBadgeRefresh = updatePenguinBadge; // test/debug hook
+window.__ackNotif = ackNotif;
+window.__ackAllNotifs = ackAllNotifs;
+window.__unackedNotifCount = unackedNotifCount;
 async function buildCandidates(allowClose) {
 // Daily candidates from pool Top100 using cached bars + live quotes.
 const candidates = {};
@@ -2273,11 +2343,11 @@ html += '<div class="card"><div class="card-head"><h2>每日精選五檔・科�
 // day-trade picks （當沖精選五檔， dls_1212 method; virtual screen only)
 html += '<div class="card"><div class="card-head"><h2>當沖精選五檔（虛擬）</h2></div><div id="daytrade-box"></div></div>';
 // alerts: 卡位提醒 + 盤中訊號通知 (in-page equivalents of APK notifications)
-html += '<div class="card"><div class="card-head"><h2>卡位提醒（虛擬）</h2>' +
+html += '<div class="card"><div class="card-head"><h2>卡位提醒（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button>' +
 '<button class="mini-btn" id="alert-toggle">提醒：' + (LS.get('alert_notify', true) !== false ? '開' : '關') + '</button></div><div id="alerts-box"></div>' +
 '<div class="note">盤中掃描 09:15–13:00 每 5 分鐘（共 46 次），符合卡位條件（站回轉強/強勢啟動＋風險報酬比 ≥2:1＋站上均價線）的股票會出現在這裡；09:15/09:20/09:25 三次早盤掃描只提醒不買賣，企鵝買賣仍從 09:30 掃描開始；每檔每日一次。虛擬提醒・非投資建議，買不買自己判斷。網頁版僅在頁面開啟時掃描。</div>' +
 '<div class="note">' + esc(alertStatusText()) + '</div></div>';
-html += '<div class="card"><div class="card-head"><h2>盤中訊號通知（虛擬）</h2>' +
+html += '<div class="card"><div class="card-head"><h2>盤中訊號通知（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button>' +
 '<button class="mini-btn" id="signal-toggle">通知：' + (signalNotifyOn() ? '開' : '關') + '</button></div><div id="signal-alerts-box"></div>' +
 '<div class="note">自選＋精選＋企鵝持股的盤中買/賣訊號（5 分 K 確認）：買訊全部通知、賣訊僅自選與持股；每（股，型態）每日一次。頁面開啟時才掃描。</div></div>';
 // scans
@@ -2352,9 +2422,8 @@ LS.set('signal_notify', !signalNotifyOn());
 stg.textContent = '通知：' + (signalNotifyOn() ? '開' : '關');
 toast(signalNotifyOn() ? '盤中訊號通知已開啟' : '盤中訊號通知已關閉');
 });
-// Viewing the penguin page marks signal alerts seen.
-const sigSt = signalAlertsState();
-if (sigSt.list.some(a => !a.seen)) { sigSt.list.forEach(a => { a.seen = true; }); LS.set('signal_alerts', sigSt); }
+// Per-item ack replaces bulk mark-seen: opening this page no longer clears
+// unread; each notification is acked via its 「我知道了」 button (or 全部知道了）.
 updatePenguinBadge();
 const savedPreview = LS.get('paper_preview', null);
 if (savedPreview) $('preview-box').innerHTML = previewHtml(savedPreview);
@@ -3953,7 +4022,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.12（2026-12-21）・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/當沖精選五檔/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準）。';
+    $('about-version').textContent = '網頁版 v1.1.13（2026-12-21）・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/當沖精選五檔/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
