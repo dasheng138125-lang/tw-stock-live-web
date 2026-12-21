@@ -310,7 +310,11 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
 .watch-tile:active { background: var(--border); }
 .watch-tile.turning { border-color: var(--amber); box-shadow: inset 0 0 0 1px rgba(232,199,102,.35); }
 .wt-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.wt-name { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Watch-tile low-R:R slot: fixed-size tag, empty slot takes no space,
+   name shrinks/ellipsizes after it (never covered at 360px). */
+.wt-lowrr-slot { flex: 0 0 auto; }
+.wt-lowrr-slot:empty { display: none; }
+.wt-name { min-width: 0; font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wt-code { color: var(--muted); font-size: 11.5px; margin-top: 1px; }
 .wt-mid { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .wt-pb { flex: 1; min-width: 0; }

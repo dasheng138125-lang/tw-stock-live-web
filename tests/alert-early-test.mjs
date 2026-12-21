@@ -115,8 +115,8 @@ check('app alert done on penguin scan', app.includes("alog[today][slotLabel] = {
 check('app card text 09:15 46', app.includes('盤中掃描 09:15–13:00 每 5 分鐘（共 46 次）'));
 check('app status text', app.includes('alertStatusText()'));
 const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-check('sw v30', sw.includes('twstock-web-v39') && sw.includes('?v=39'));
-check('about v1.1.21', app.includes('網頁版 v1.1.30') && app.includes('App v1.5.6.51'));
+check('sw v30', sw.includes('twstock-web-v40') && sw.includes('?v=40'));
+check('about v1.1.21', app.includes('網頁版 v1.1.31') && app.includes('App v1.5.6.51'));
 
 console.log(`ALERT-EARLY pass=${pass} fail=${fail}`);
 process.exit(fail ? 1 : 0);

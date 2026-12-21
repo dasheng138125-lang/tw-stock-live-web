@@ -1,4 +1,4 @@
-// Ranking low-R:R 「低」 tag (web v1.1.30 / SW v39, user 2026-12-21
+// Ranking low-R:R 「低」 tag (web v1.1.31 / SW v39, user 2026-12-21
 // 17:14: 「在成值排行前面如果它是低風報比就多一個低字」).
 // Run: node tests/rank-lowrr-test.mjs
 import fs from 'node:fs';
@@ -61,8 +61,8 @@ check('updateScoreCell refreshes tag slot as advice lands',
 check('all modes share one render path (tag in every mode)',
   app.includes('ordered.map((r, i) => stockRowHtml(r.code, r.name, r.ex, i + 1))'));
 check('ranking note explains the 低 tag', app.includes('名稱前「低」＝目前價位建議風險報酬比低於 2:1'));
-check('watch tiles untouched (no lowrr in watch tile markup)',
-  !/wt-meta[\s\S]{0,200}lowRRTagHtml/.test(app));
+check('watch tiles share the tag (v1.1.31: slot before wt-name)',
+  app.includes('<span class="wt-lowrr-slot">\' + lowRRTagHtml(code) + \'</span><span class="wt-name">'));
 
 // ---------- layout: 360px name never covered ----------
 check('CSS lowrr-mark compact amber chip',
@@ -72,8 +72,8 @@ check('name still ellipsizes after inline tag', css.includes('.s-name { font-siz
 check('s-main can shrink (tag+name fit 360px row)', css.includes('.s-main { flex: 1; min-width: 0; }'));
 check('tag has breathing room before name', css.includes('margin-right: 4px'));
 
-check('SW v39', sw.includes('twstock-web-v39') && sw.includes('?v=39'));
-check('about v1.1.30 + 低風報比 note', app.includes('網頁版 v1.1.30') && app.includes('排行低風報比標記'));
+check('SW v39', sw.includes('twstock-web-v40') && sw.includes('?v=40'));
+check('about v1.1.31 + 低風報比 note', app.includes('網頁版 v1.1.31') && app.includes('排行低風報比標記'));
 
 console.log(`\nrank-lowrr: pass=${pass} fail=${fail}`);
 process.exit(fail ? 1 : 0);

@@ -465,13 +465,14 @@
     const ch = ScoreCache.get(code, expectedDataDate(code));
     return ch ? ch.score.total : null;
   }
-  // Low-R:R marker (user 2026-12-21 17:14): ranking rows flag stocks
-  // whose current price-advice R:R is below the standing 2:1 gate
-  // with a compact 「低」 tag before the name. Source = the same
-  // verdict PriceAdvice the detail page shows, memoized in S.computed
-  // by the ranking score pipeline (zero extra fetches); the score
-  // cache carries the ratio for instant revisits. No advice /
-  // 資料不足 (NOBUY or <25 bars) -> no tag, never guessed.
+  // Low-R:R marker (user 2026-12-21 17:14 ranking; 17:27 watchlist):
+  // ranking rows and watchlist tiles flag stocks whose current
+  // price-advice R:R is below the standing 2:1 gate with a compact
+  // 「低」 tag before the name. Source = the same verdict PriceAdvice
+  // the detail page shows, memoized in S.computed by the score
+  // pipelines (zero extra fetches); the score cache carries the
+  // ratio for instant revisits. No advice / 資料不足 (NOBUY or
+  // <25 bars) -> no tag, never guessed.
   function adviceRRValueOf(code) {
     const c = S.computed.get(String(code).toUpperCase());
     if (c) {
@@ -517,8 +518,11 @@
     const html = scoreBadgeHtml(code);
     document.querySelectorAll('.stock-row[data-code="' + code + '"] .s-score')
       .forEach(el => { el.innerHTML = html; });
-    // Advice lands with the score: refresh the low-R:R tag slot too.
+    // Advice lands with the score: refresh the low-R:R tag slots too
+    // (ranking rows and watchlist tiles share the same source).
     document.querySelectorAll('.stock-row[data-code="' + code + '"] .s-lowrr-slot')
+      .forEach(el => { el.innerHTML = lowRRTagHtml(code); });
+    document.querySelectorAll('.watch-tile[data-code="' + code + '"] .wt-lowrr-slot')
       .forEach(el => { el.innerHTML = lowRRTagHtml(code); });
     updateRankingProgress();
     // Score mode: newly resolved scores change the order — re-sort
@@ -1425,7 +1429,8 @@
     if (q && q.livePrice == null && price != null) metaBits.push('昨收 ' + Fmt.mmdd(D.rocToIso(q.date || '')));
     else if (q && q.date) metaBits.push(Fmt.mmdd(D.rocToIso(q.date)));
     return '<div class="watch-tile' + (turning ? ' turning' : '') + '" data-code="' + esc(code) + '" data-ex="' + esc(m.ex) + '">' +
-      '<div class="wt-top"><span class="wt-name">' + esc(m.name) + '</span>' + (turning ? '<span class="turn-badge">★轉強</span>' : '') +
+      // Low-R:R 「低」 tag before the name, same rules as ranking rows.
+      '<div class="wt-top"><span class="wt-lowrr-slot">' + lowRRTagHtml(code) + '</span><span class="wt-name">' + esc(m.name) + '</span>' + (turning ? '<span class="turn-badge">★轉強</span>' : '') +
       (watchEditing ? '<span class="wt-tools"><button data-move="-1" data-code="' + esc(code) + '" aria-label="上移">↑</button><button data-move="1" data-code="' + esc(code) + '" aria-label="下移">↓</button><button data-del="' + esc(code) + '" aria-label="移除">✕</button></span>' : '') + '</div>' +
       '<div class="wt-code">' + esc(code) + (m.ex === 'otc' ? '・上櫃' : '') + '</div>' +
       '<div class="wt-mid"><div class="wt-pb"><div class="wt-price ' + chgClass(chg) + '">' + Fmt.price(price) + '</div>' +
@@ -1470,7 +1475,7 @@
     });
     paintDayCandles(el);
     MiniDaily.refresh(el);
-    $('watch-note').textContent = '評分與總覽共用同一套計算（同股同分）；★轉強＝站回轉強/強勢啟動；大K棒為當日K（黃虛線昨收），小圖為近三個月日K（黃線十日線，盤中含今日形成K棒）。資料來源：' + (S.quoteSource || '載入中') + '・' + sessionLabel() + '。';
+    $('watch-note').textContent = '評分與總覽共用同一套計算（同股同分）；名稱前「低」＝目前價位建議風險報酬比低於 2:1（評分算完後顯示，虛擬參考）；★轉強＝站回轉強/強勢啟動；大K棒為當日K（黃虛線昨收），小圖為近三個月日K（黃線十日線，盤中含今日形成K棒）。資料來源：' + (S.quoteSource || '載入中') + '・' + sessionLabel() + '。';
     $('btn-watch-edit').textContent = watchEditing ? '完成' : '編輯';
     renderTightCard();
   }
@@ -4495,7 +4500,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.30（2026-12-21）・排行低風報比標記：成交值/分數/漲幅排行中，名稱前加「低」字代表目前價位建議風險報酬比低於 2:1（點按/停留可看比率，評分算完後顯示，資料不足不標）・排行切換：成交值排行旁新增「成交值｜分數｜漲幅」切換（分數＝前200池依評分高至低，評分未出/資料不足排最後；漲幅＝依今日漲幅排序；選過的模式會記住當預設）・緊急修正：首次開啟時若股票清單抓取被中斷，排行池可能整天只剩上櫃股（已修正：清單快取改以成交值覆蓋率驗收、異常快取自動重抓、上市候選為零時自動重試）；美股評分修復（FinMind 美股欄位大小寫不符導致評分永遠載入中，現已正常顯示並快取）；法人資料未發布日改為 30 分鐘內只探測一次，不再重複抓取；上櫃快照索引與結算報價去重，開頁更省流量・效能瘦身：伺服器同步改依 5 分鐘發布節奏輪詢（盤中 2 分鐘、盤外 5 分鐘、背景分頁不抓）、評分只在完成K棒變化時重算（盤中僅更新形成K棒）、詳情切換只抓該檔報價、非顯示頁面不重繪、開頁先讀伺服器精選省去本機重算、美股報價合併抓取、分線快取延長、融券/主力/EPS 加快取；移除抓不到的期貨卡（期交所來源未開放跨站讀取）・盤整訊號突破升級：盤整區間的均價線穿越訊號若 60 分鐘內順勢走出 ≥1% 且未跌回均價線另一側，升級為「後續突破確認」卡位點並通知（區間門檻改依時間分級 1.0%/1.2%/1.5%，早盤不再誤埋真突破；鴻海 09:45 買點於 10:05 升級確認）・改名「達達即時看盤」：網站品牌、標題與分享卡同步更名，補上搜尋引擎說明（meta/robots/sitemap）讓 Google 找得到，網址不變・企鵝掃描狀態分清楚：企鵝頁新增「伺服器掃描（定時執行・不需開頁面）」區塊，顯示伺服器卡位（46 班）與企鵝（43 班）每班已執行/未執行與上次/下次時間；本機掃描格改名「本機企鵝掃描（頁面開啟才執行）」，伺服器企鵝啟動後本機紀錄收進「本機企鵝（舊）」；伺服器企鵝啟動前的班次標「待啟動」不算未執行；伺服器資料逾時顯示「伺服器資料未到・本機模式」・盤後K棒快取：收盤後官方日K未發布前，今日K棒以收盤價暫代並存入快取（金色虛框標示），抓不到資料時用快取顯示，官方資料到達後自動替換，隔天早上重開也還在・伺服器同步掃描：伺服器每 5 分鐘掃描發布共用資料，所有裝置看到同一份精選/卡位/訊號/企鵝（伺服器企鵝 12/22 09:30 啟動），伺服器資料逾時自動退回本機計算並標示・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數/卡位提醒僅科技股（電子八大類，依證交所/櫃買官方產業別，無產業資料者不提醒並註記檔數）/通知清單只顯示最新 10 則，其餘收在「更多」裡，未讀藏在更多裡時按鈕會註記未讀數/緊盯：自選頁查詢下方挑特別關注的股票，轉強/轉弱（盤中訊號、型態轉強、評分站上60/跌破40、跌破十日線）即時通知，企鵝頁有緊盯通知清單/訊號跨裝置一致：盤中訊號與緊盯訊號事件依當日全部分線重算合併，晚開頁面也重建同一份清單，10 分鐘前的舊訊號只列清單不跳通知；精選範圍釘在基準日快照；企鵝成交與卡位提醒仍以掃描當下為準、錯過不補單/盤中訊號通知僅科技股（電子八大類，依官方產業別，無產業資料者不通知並註記檔數；緊盯通知不受篩選影響，個股詳情盤中標記照常顯示/當沖精選五檔已移除（2026-12-21 使用者：參考性不大）/盤中訊號品質門檻：反向訊號 30 分鐘內需量比 ≥2.5× 且收盤離均價線 ≥0.3% 才確認；當日區間門檻依時間分級（10:00 前 1.0%、11:00 前 1.2%、之後 1.5%）且貼著均價線的穿越訊號屬盤整洗盤，只在個股圖灰色標記、不進盤中/緊盯通知，真突破區間（收盤超出當日高低點 ≥0.3%）才通知；盤整穿越後 60 分鐘內順勢 ≥1% 且未跌回均價線另一側者升級為後續突破確認卡位點並通知；買訊風險報酬比 <1:1 只列清單標「風報比低」，不計未讀不跳通知；盤整日交替訊號 ≥4 次時詳情清單頂部顯示盤整洗盤摘要/掃描池擴大為成交值前200（卡位提醒、企鵝候選、大戶比對、每日精選與成交值排行皆為前200；今日精選存檔不變，下一輪重算起用前200池）。';
+    $('about-version').textContent = '網頁版 v1.1.31（2026-12-21）・自選低風報比標記：自選股磚名稱前加「低」字代表目前價位建議風險報酬比低於 2:1（與排行同一規則：點按/停留可看比率，評分算完後顯示，資料不足不標）・排行低風報比標記：成交值/分數/漲幅排行中，名稱前加「低」字代表目前價位建議風險報酬比低於 2:1（點按/停留可看比率，評分算完後顯示，資料不足不標）・排行切換：成交值排行旁新增「成交值｜分數｜漲幅」切換（分數＝前200池依評分高至低，評分未出/資料不足排最後；漲幅＝依今日漲幅排序；選過的模式會記住當預設）・緊急修正：首次開啟時若股票清單抓取被中斷，排行池可能整天只剩上櫃股（已修正：清單快取改以成交值覆蓋率驗收、異常快取自動重抓、上市候選為零時自動重試）；美股評分修復（FinMind 美股欄位大小寫不符導致評分永遠載入中，現已正常顯示並快取）；法人資料未發布日改為 30 分鐘內只探測一次，不再重複抓取；上櫃快照索引與結算報價去重，開頁更省流量・效能瘦身：伺服器同步改依 5 分鐘發布節奏輪詢（盤中 2 分鐘、盤外 5 分鐘、背景分頁不抓）、評分只在完成K棒變化時重算（盤中僅更新形成K棒）、詳情切換只抓該檔報價、非顯示頁面不重繪、開頁先讀伺服器精選省去本機重算、美股報價合併抓取、分線快取延長、融券/主力/EPS 加快取；移除抓不到的期貨卡（期交所來源未開放跨站讀取）・盤整訊號突破升級：盤整區間的均價線穿越訊號若 60 分鐘內順勢走出 ≥1% 且未跌回均價線另一側，升級為「後續突破確認」卡位點並通知（區間門檻改依時間分級 1.0%/1.2%/1.5%，早盤不再誤埋真突破；鴻海 09:45 買點於 10:05 升級確認）・改名「達達即時看盤」：網站品牌、標題與分享卡同步更名，補上搜尋引擎說明（meta/robots/sitemap）讓 Google 找得到，網址不變・企鵝掃描狀態分清楚：企鵝頁新增「伺服器掃描（定時執行・不需開頁面）」區塊，顯示伺服器卡位（46 班）與企鵝（43 班）每班已執行/未執行與上次/下次時間；本機掃描格改名「本機企鵝掃描（頁面開啟才執行）」，伺服器企鵝啟動後本機紀錄收進「本機企鵝（舊）」；伺服器企鵝啟動前的班次標「待啟動」不算未執行；伺服器資料逾時顯示「伺服器資料未到・本機模式」・盤後K棒快取：收盤後官方日K未發布前，今日K棒以收盤價暫代並存入快取（金色虛框標示），抓不到資料時用快取顯示，官方資料到達後自動替換，隔天早上重開也還在・伺服器同步掃描：伺服器每 5 分鐘掃描發布共用資料，所有裝置看到同一份精選/卡位/訊號/企鵝（伺服器企鵝 12/22 09:30 啟動），伺服器資料逾時自動退回本機計算並標示・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數/卡位提醒僅科技股（電子八大類，依證交所/櫃買官方產業別，無產業資料者不提醒並註記檔數）/通知清單只顯示最新 10 則，其餘收在「更多」裡，未讀藏在更多裡時按鈕會註記未讀數/緊盯：自選頁查詢下方挑特別關注的股票，轉強/轉弱（盤中訊號、型態轉強、評分站上60/跌破40、跌破十日線）即時通知，企鵝頁有緊盯通知清單/訊號跨裝置一致：盤中訊號與緊盯訊號事件依當日全部分線重算合併，晚開頁面也重建同一份清單，10 分鐘前的舊訊號只列清單不跳通知；精選範圍釘在基準日快照；企鵝成交與卡位提醒仍以掃描當下為準、錯過不補單/盤中訊號通知僅科技股（電子八大類，依官方產業別，無產業資料者不通知並註記檔數；緊盯通知不受篩選影響，個股詳情盤中標記照常顯示/當沖精選五檔已移除（2026-12-21 使用者：參考性不大）/盤中訊號品質門檻：反向訊號 30 分鐘內需量比 ≥2.5× 且收盤離均價線 ≥0.3% 才確認；當日區間門檻依時間分級（10:00 前 1.0%、11:00 前 1.2%、之後 1.5%）且貼著均價線的穿越訊號屬盤整洗盤，只在個股圖灰色標記、不進盤中/緊盯通知，真突破區間（收盤超出當日高低點 ≥0.3%）才通知；盤整穿越後 60 分鐘內順勢 ≥1% 且未跌回均價線另一側者升級為後續突破確認卡位點並通知；買訊風險報酬比 <1:1 只列清單標「風報比低」，不計未讀不跳通知；盤整日交替訊號 ≥4 次時詳情清單頂部顯示盤整洗盤摘要/掃描池擴大為成交值前200（卡位提醒、企鵝候選、大戶比對、每日精選與成交值排行皆為前200；今日精選存檔不變，下一輪重算起用前200池）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
