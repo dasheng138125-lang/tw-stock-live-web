@@ -17,6 +17,21 @@
 //     divergence sell at 09:25 purely against opening volume);
 // (d) hold-confirmed candidates pass the opening guard (two-bar
 //     confirmation already serves the anti-whipsaw purpose).
+//
+// Quality gate (2026-12-21, 2412 whipsawed around VWAP all day with 9
+// alternating signals in a 1.16% range — acting on them wastes time):
+// (e) whipsaw guard: an opposite-direction signal <30 min after the
+//     previous accepted signal needs volMult ≥2.5× AND the 5-min close
+//     ≥0.3% beyond VWAP on the new side (replaces the old 20-min /
+//     two-bar + ≥1.5× reversal rule);
+// (f) range-bound suppression: while the day range so far is <1.5% of
+//     prevClose AND price sits within ±0.3% of VWAP, VWAP-cross signals
+//     （站上/跌破均價線、回測均價線守住） are 盤整洗盤 — still drawn
+//     (dimmed) but notifyEligible=false, so they never enter 盤中訊號通知
+//     or 緊盯通知. Breakout types notify in that context only when the
+//     close is ≥0.3% beyond the prior day high/low (genuine range break).
+// prevClose arrives via compute/replay opts ({prevClose}); without it
+// the range gate stays inert (legacy callers/tests unchanged).
 (function (global) {
   'use strict';
   const BUCKET_SEC = 300;
@@ -26,6 +41,14 @@
   const OPENING_GUARD_SEC = 900;
   const CONFIRM_VOL_MULT = 1.5;
   const PENDING_MAX_BARS = 6;
+  const WHIPSAW_SEC = 1800;
+  const WHIPSAW_VOL_MULT = 2.5;
+  const WHIPSAW_VWAP_DIST = 0.003;
+  const RANGE_PCT_MAX = 1.5;
+  const RANGE_VWAP_DIST = 0.003;
+  const BREAKOUT_BEYOND = 0.003;
+  const VWAP_CROSS_TYPES = ['站上均價線', '跌破均價線', '回測均價線守住'];
+  const BREAKOUT_TYPES = ['開盤區間突破', '爆量突破', '跌破開盤低點'];
 
   function fmtPrice(v) {
     if (v == null || !isFinite(v)) return '—';
@@ -103,6 +126,71 @@
     return buy ? '；加強確認：連續兩根5分K站上均價線，' + fmtMult(mult)
                : '；加強確認：連續兩根5分K跌破均價線，' + fmtMult(mult);
   }
+  // Directional distance beyond VWAP (fraction): positive = close is on
+  // the signal's side of VWAP by that much.
+  function vwapDist(b, buy) {
+    if (!b || b.vwap == null || !(b.vwap > 0)) return null;
+    return buy ? b.close / b.vwap - 1 : 1 - b.close / b.vwap;
+  }
+  // Whipsaw guard confirmation: heavy volume AND a close decisively
+  // beyond VWAP (not a one-tick poke across the line).
+  function whipsawConfirmed(bars, i, buy) {
+    const b = bars[i];
+    if (!b) return false;
+    const d = vwapDist(b, buy);
+    return (b.volMult || 0) >= WHIPSAW_VOL_MULT && d != null && d >= WHIPSAW_VWAP_DIST;
+  }
+  function whipsawNote(bars, i, buy) {
+    const b = bars[i];
+    const d = vwapDist(b, buy);
+    return '；反轉加強確認：' + fmtMult(b.volMult) + '、收盤離均價線 ' +
+      (d == null ? '—' : (d * 100).toFixed(2) + '%');
+  }
+  // Range-bound quality annotation, computed on the candidate's own bar:
+  // day range so far (through bar i) vs prevClose, VWAP distance, and for
+  // breakout types how far the close is beyond the prior day extreme.
+  function annotateQuality(cand, bars, i, prevClose) {
+    const b = bars[i];
+    cand.notifyEligible = true;
+    cand.quality = 'normal';
+    if (prevClose == null || !(prevClose > 0) || !b) return cand;
+    let hi = -Infinity, lo = Infinity, priorHigh = -Infinity, priorLow = Infinity;
+    for (let j = 0; j <= i; j++) {
+      if (bars[j].high > hi) hi = bars[j].high;
+      if (bars[j].low < lo) lo = bars[j].low;
+      if (j < i) {
+        if (bars[j].high > priorHigh) priorHigh = bars[j].high;
+        if (bars[j].low < priorLow) priorLow = bars[j].low;
+      }
+    }
+    cand.rangePct = (hi - lo) / prevClose * 100;
+    cand.dayHigh = hi;
+    cand.dayLow = lo;
+    const d = vwapDist(b, cand.buy);
+    cand.vwapDistPct = d == null ? null : d * 100;
+    const rangeContext = cand.rangePct < RANGE_PCT_MAX && d != null && Math.abs(d) <= RANGE_VWAP_DIST;
+    if (BREAKOUT_TYPES.includes(cand.type)) {
+      const beyond = cand.buy
+        ? (priorHigh > 0 && isFinite(priorHigh) ? b.close / priorHigh - 1 : null)
+        : (priorLow > 0 && isFinite(priorLow) ? 1 - b.close / priorLow : null);
+      cand.breakoutBeyondPct = beyond == null ? null : beyond * 100;
+      cand.genuineBreakout = beyond != null && beyond >= BREAKOUT_BEYOND;
+      cand.quality = 'breakout';
+      if (rangeContext && !cand.genuineBreakout) {
+        cand.rangeBound = true;
+        cand.quality = 'range';
+        cand.notifyEligible = false;
+      }
+    } else if (VWAP_CROSS_TYPES.includes(cand.type) && rangeContext) {
+      cand.rangeBound = true;
+      cand.quality = 'range';
+      cand.notifyEligible = false;
+    }
+    return cand;
+  }
+  function finalizeReason(cand, extraNote) {
+    return cand.reason + (extraNote || '') + (cand.rangeBound ? '；盤整區間・參考性低' : '');
+  }
 
   function dedupeAndCap(markers) {
     const byKey = new Map();
@@ -120,13 +208,18 @@
       if (!structural && lastSame && m.epochSec - lastSame.epochSec < DEDUPE_SEC) continue;
       kept.push(m);
     }
+    // Cap keeps notify-eligible markers ahead of range-bound ones so a
+    // washout day cannot crowd a genuine breakout out of the chart.
+    const capScore = m => (m.notifyEligible === false ? 0 : 1000) + (m.strength || 0);
     const cap = list => list.length <= MAX_PER_SIDE ? list
-      : list.slice().sort((a, b) => b.strength - a.strength).slice(0, MAX_PER_SIDE);
+      : list.slice().sort((a, b) => capScore(b) - capScore(a)).slice(0, MAX_PER_SIDE);
     return cap(kept.filter(m => m.buy)).concat(cap(kept.filter(m => !m.buy)))
       .sort((a, b) => a.epochSec - b.epochSec);
   }
 
-  function compute(points, sessionStartEpoch) {
+  function compute(points, sessionStartEpoch, opts) {
+    const prevClose = opts == null ? null
+      : (typeof opts === 'number' ? opts : (opts.prevClose != null ? opts.prevClose : null));
     const bars = aggregate(points, sessionStartEpoch);
     if (bars.length < 4) return [];
     const accepted = [];
@@ -223,6 +316,7 @@
       const guarded = b.endEpoch <= sessionStartEpoch + OPENING_GUARD_SEC
         ? cands.filter(c => (c.volMult || 0) >= CONFIRM_VOL_MULT || c.confirmed2) : cands;
 
+      for (const c of guarded) annotateQuality(c, bars, i, prevClose);
       const bySide = new Map();
       for (const c of guarded) {
         if (!bySide.has(c.buy) || c.strength > bySide.get(c.buy).strength) bySide.set(c.buy, c);
@@ -231,21 +325,31 @@
       let acceptedBuyThisBar = null;
       for (const cand of collapsed) {
         const opp = [...accepted].reverse().find(x => x.buy !== cand.buy);
-        const within = opp && (cand.epochSec - opp.epochSec <= HYSTERESIS_SEC);
+        // Whipsaw guard: an opposite signal <30 min after the previous
+        // accepted signal must clear volMult ≥2.5× AND ≥0.3% beyond VWAP;
+        // otherwise it waits as pending instead of flipping the marker.
+        const within = opp && (cand.epochSec - opp.epochSec < WHIPSAW_SEC);
         if (!within) {
-          accepted.push(cand); acceptedBuyThisBar = cand.buy; pending = null;
-        } else if (strongConfirmed(bars, i, cand.buy)) {
-          accepted.push(Object.assign({}, cand, { reason: cand.reason + confirmNote(cand.buy, cand.volMult) }));
+          accepted.push(Object.assign({}, cand, { reason: finalizeReason(cand) }));
+          acceptedBuyThisBar = cand.buy; pending = null;
+        } else if (whipsawConfirmed(bars, i, cand.buy)) {
+          accepted.push(Object.assign({}, cand, { reason: finalizeReason(cand, whipsawNote(bars, i, cand.buy)) }));
           acceptedBuyThisBar = cand.buy;
           if (pending && pending.buy === cand.buy) pending = null;
         } else {
-          pending = { buy: cand.buy, type: cand.type, reason: cand.reason, strength: cand.strength, sinceBarIdx: i };
+          pending = { buy: cand.buy, cand, sinceBarIdx: i };
         }
       }
       const p = pending;
       if (p && acceptedBuyThisBar !== p.buy) {
-        if (strongConfirmed(bars, i, p.buy)) {
-          accepted.push({ epochSec: b.endEpoch, buy: p.buy, type: p.type, reason: p.reason + confirmNote(p.buy, b.volMult), price: b.close, volMult: b.volMult, strength: p.strength });
+        const opp = [...accepted].reverse().find(x => x.buy !== p.buy);
+        const dist = vwapDist(b, p.buy);
+        const windowPassed = opp && (b.endEpoch - opp.epochSec >= WHIPSAW_SEC) && dist != null && dist > 0;
+        if (whipsawConfirmed(bars, i, p.buy) || windowPassed) {
+          accepted.push(Object.assign({}, p.cand, {
+            epochSec: b.endEpoch, price: b.close, volMult: b.volMult,
+            reason: finalizeReason(p.cand, whipsawConfirmed(bars, i, p.buy) ? whipsawNote(bars, i, p.buy) : '')
+          }));
           pending = null;
         } else if (i - p.sinceBarIdx > PENDING_MAX_BARS || reversalFailed(bars, i, p.buy)) {
           pending = null;
@@ -299,7 +403,7 @@
   // when it opened. Prefix k = points up to bar k's end (compute() only
   // reads closed buckets, so the first point of bar k+1 merely closes
   // bar k without leaking its prices into bar k's VWAP).
-  function replay(points, sessionStartEpoch) {
+  function replay(points, sessionStartEpoch, opts) {
     const bars = aggregate(points, sessionStartEpoch);
     if (bars.length < 4) return [];
     const pts = (points || []).filter(p => p.close > 0 && p.epochSec >= sessionStartEpoch)
@@ -308,7 +412,7 @@
     for (let k = 4; k <= bars.length; k++) {
       const endK = bars[k - 1].endEpoch;
       const prefix = pts.filter(p => p.epochSec <= endK);
-      for (const m of compute(prefix, sessionStartEpoch)) {
+      for (const m of compute(prefix, sessionStartEpoch, opts)) {
         const key = (m.buy ? 'B' : 'S') + '|' + m.type + '|' + m.epochSec;
         if (!byKey.has(key)) byKey.set(key, m);
       }
@@ -342,18 +446,49 @@
   }
 
   const NOTIFY_WINDOW_SEC = 600;
+  // Notification quality levels (2026-12-21 whipsaw/range gate):
+  //  - 'range': 盤整洗盤 signal — never enters the notification list
+  //    (merge drops it and removes a same-id legacy record);
+  //  - 'lowRR': buy signal with R:R < 1:1 — list-only: shown dimmed
+  //    marked 風報比低， excluded from badge/title counts, never toasts;
+  //  - 'normal': full notification behavior. Sell signals are never
+  //    R:R-downgraded.
+  function recordRR(r) {
+    if (!r) return null;
+    if (r.rr != null) return r.rr;
+    if (r.side === 'BUY' && r.price > 0 && r.stop > 0 && r.stop < r.price && r.target > r.price) {
+      return (r.target - r.price) / (r.price - r.stop);
+    }
+    return null;
+  }
+  function notificationLevel(r) {
+    if (!r) return 'normal';
+    if (r.rangeBound || r.quality === 'range') return 'range';
+    const rr = recordRR(r);
+    if (r.side === 'BUY' && rr != null && rr < 1) return 'lowRR';
+    return 'normal';
+  }
   function mergeSignals(existing, replayed, nowSec, notifyWindowSec) {
     const win = notifyWindowSec != null ? notifyWindowSec : NOTIFY_WINDOW_SEC;
     const byId = new Map();
     for (const r of (existing || [])) if (r && r.id) byId.set(r.id, r);
-    const fresh = [], notify = [];
+    const fresh = [], notify = [], removed = [];
     for (const r of (replayed || [])) {
       if (!r || !r.id) continue;
       const prev = byId.get(r.id);
+      const level = notificationLevel(r);
+      if (level === 'range') {
+        // Range-bound signals stay on the detail chart only; a legacy
+        // record created before this gate is cleaned out of the list.
+        if (prev) { byId.delete(r.id); removed.push(prev); }
+        continue;
+      }
+      r.lowRR = level === 'lowRR';
+      r.countsUnread = level === 'normal';
       if (!prev) {
         byId.set(r.id, r);
         fresh.push(r);
-        if (r.epochSec != null && nowSec - r.epochSec <= win) notify.push(r);
+        if (level === 'normal' && r.epochSec != null && nowSec - r.epochSec <= win) notify.push(r);
       } else {
         if (r.desc) prev.desc = r.desc;
         if (r.price != null) prev.price = r.price;
@@ -361,12 +496,16 @@
         if (r.target != null) prev.target = r.target;
         if (r.rr != null) prev.rr = r.rr;
         if (r.industry) prev.industry = r.industry;
+        prev.rangeBound = false;
+        prev.quality = r.quality || prev.quality || 'normal';
+        prev.lowRR = level === 'lowRR';
+        prev.countsUnread = level === 'normal';
         if (prev.epochSec == null && r.epochSec != null) prev.epochSec = r.epochSec;
       }
     }
     const list = [...byId.values()].sort((a, b) =>
       ((a.epochSec || 0) - (b.epochSec || 0)) || String(a.id).localeCompare(String(b.id)));
-    return { list, fresh, notify };
+    return { list, fresh, notify, removed };
   }
 
   function describe(m, indexMode, hm) {
@@ -374,7 +513,8 @@
     return hm + ' ' + side + '・' + m.type + '・價 ' + fmtPrice(m.price) + '・' + m.reason;
   }
 
-  const api = { compute, replay, mergeSignals, techGate, NOTIFY_WINDOW_SEC, aggregate, dedupeAndCap, layoutMarkerChips, describe, fmtPrice, fmtMult };
+  const api = { compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, dedupeAndCap, layoutMarkerChips, describe, fmtPrice, fmtMult,
+    WHIPSAW_SEC, WHIPSAW_VOL_MULT, WHIPSAW_VWAP_DIST, RANGE_PCT_MAX, RANGE_VWAP_DIST, BREAKOUT_BEYOND, VWAP_CROSS_TYPES, BREAKOUT_TYPES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.IntradaySignals = api;
 })(typeof window !== 'undefined' ? window : globalThis);

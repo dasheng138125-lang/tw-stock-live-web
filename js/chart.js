@@ -519,7 +519,9 @@
         .map(c => ({ left: c.left + padL, top: c.top + padT, width: c.width, height: c.height }));
       anchors.forEach((a, i) => {
         const c = chips[i];
-        const color = a.buy ? UP : DOWN;
+        // Range-bound （盤整洗盤） markers stay visible but gray/dimmed:
+        // they are reference noise, not actionable signals.
+        const color = (a.m && (a.m.rangeBound || a.m.notifyEligible === false)) ? '#7d838d' : (a.buy ? UP : DOWN);
         // triangle at anchor point
         ctx.fillStyle = color;
         ctx.beginPath();

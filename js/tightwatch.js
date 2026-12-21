@@ -35,7 +35,10 @@
 
     // 盤中訊號 (confirmed 5-min signals; reversal strengthening is inside
     // IntradaySignals.compute, mirrored by the existing 盤中訊號通知 dedupe).
+    // Range-bound （盤整洗盤） signals are chart-only: they never become
+    // 緊盯 events (same quality gate as 盤中訊號通知）.
     for (const s of (snap.signals || [])) {
+      if (s.rangeBound || s.notifyEligible === false) continue;
       if (s.buy) push('UP', 'signal', s.type,
         '盤中買訊・' + s.type + '・價 ' + fmtPrice(s.price) + '・' + s.reason, s.price, s.epochSec);
       else push('DOWN', 'signal', s.type,
@@ -111,7 +114,8 @@
 
   function latestSignal(signals) {
     if (!signals || !signals.length) return null;
-    return signals[signals.length - 1];
+    const usable = signals.filter(s => !s.rangeBound && s.notifyEligible !== false);
+    return usable.length ? usable[usable.length - 1] : null;
   }
 
   const api = { evaluate, statusLine, latestSignal, STRONG_PATTERNS, SCORE_UP, SCORE_DOWN, fmtPrice };

@@ -20,8 +20,9 @@ function check(name, cond, extra = '') {
 const START = Date.UTC(2026, 11, 21, 1, 0, 0) / 1000;
 const NOW = START + 9120; // 11:32
 
-// 5-min bar specs [close, volume]: sell 09:25, reversal buy 09:35,
-// 爆量突破 10:05, 跌破均價線 11:00, reversal buy 11:30.
+// 5-min bar specs [close, volume]: sell 09:25, weak reversal buy ~09:35
+// (withheld by the 2026-12-21 whipsaw guard: vol <2.5x), 爆量突破 10:05,
+// 跌破均價線 11:05, weak reversal buy ~11:30 (also withheld).
 const BARS = [
   [100, 1000], [100.2, 1000], [100.1, 1000], [100.3, 1000],
   [99.4, 2000],
@@ -78,14 +79,18 @@ check('convergence: A and B identical signal id sets',
   JSON.stringify(ids(aList)) === JSON.stringify(ids(bList)),
   `A=${ids(aList)} B=${ids(bList)}`);
 check('expected sell 09:25 present', bList.some(r => r.side === 'SELL' && r.time === '09:25'));
-check('expected reversal buy 09:35 present', bList.some(r => r.side === 'BUY' && r.time === '09:35'));
-check('expected buy 11:30 present', bList.some(r => r.side === 'BUY' && r.time === '11:30'));
+check('weak reversal buy 09:35 withheld by whipsaw guard', !bList.some(r => r.side === 'BUY' && r.time === '09:35'));
+check('strong 爆量突破 buy 10:05 present', bList.some(r => r.side === 'BUY' && r.time === '10:05'));
+check('weak reversal buy 11:30 withheld by whipsaw guard', !bList.some(r => r.side === 'BUY' && r.epochSec >= START + 7200));
 check('at least 4 signals reconstructed', bList.length >= 4, 'n=' + bList.length);
 
 // --- Notification gating: B must not burst stale toasts ---
 check('B notify only within 10 min', bMerged.notify.every(r => NOW - r.epochSec <= 600),
   JSON.stringify(bMerged.notify.map(r => r.time)));
-check('B notify includes the 11:30 buy', bMerged.notify.some(r => r.time === '11:30'));
+check('B notify empty at 11:32 (latest signal 11:05 is >10 min old)', bMerged.notify.length === 0,
+  JSON.stringify(bMerged.notify.map(r => r.time)));
+const bMerged1110 = IS.mergeSignals([], toRecs(bMarkers, '6488'), START + 8100);
+check('B notify at 11:10 includes the 11:05 sell', bMerged1110.notify.some(r => r.time === '11:05'));
 check('B fresh includes old signals silently',
   bMerged.fresh.some(r => r.time === '09:25') && !bMerged.notify.some(r => r.time === '09:25'));
 check('A notified the 09:25 sell at its 09:35 scan',
@@ -125,7 +130,7 @@ check('tight MA10: all-day below does not fire', !ev2.events.some(e => e.kind ==
 // --- Wiring / fairness invariants (static) ---
 const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
 const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-check('app uses replay for signal scan', app.includes('IntradaySignals.replay(sess.points, sess.start)'));
+check('app uses replay for signal scan', app.includes('IntradaySignals.replay(sess.points, sess.start, { prevClose: q.prevClose })'));
 check('app merges by signal id', app.includes('IntradaySignals.mergeSignals(st.list, replayed, now)'));
 check('scope includes tight codes', app.includes('...tightSet'));
 check('picks scope pinned to basis day', app.includes('picksScopeCodes') && app.includes('latestBasisDay'));
@@ -135,8 +140,8 @@ check('card text states replay vs scan-time fairness',
   app.includes('訊號依當日分線重算，換裝置也一致；企鵝成交與卡位提醒仍以掃描當下為準'));
 check('penguin missed-slot fairness untouched', app.includes("st: 'missed'") && app.includes('markMissedSlots'));
 check('卡位 scan-time only untouched', app.includes('runAlertScan') && app.includes("log[today][slotLabel] = { st: 'missed'"));
-check('sw v28', sw.includes('twstock-web-v28') && sw.includes('?v=28'));
-check('about v1.1.19', app.includes('網頁版 v1.1.19') && app.includes('訊號跨裝置一致'));
+check('sw v30', sw.includes('twstock-web-v30') && sw.includes('?v=30'));
+check('about v1.1.21', app.includes('網頁版 v1.1.21') && app.includes('訊號跨裝置一致'));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

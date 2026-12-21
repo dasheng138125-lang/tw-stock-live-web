@@ -321,7 +321,19 @@ canvas.minutes { width: 100%; height: 180px; display: block; }
 }
 .sig-chip.up { background: #b71c1c; color: #fff; }
 .sig-chip.down { background: #1b5e20; color: #fff; }
+.sig-chip.range { background: #555b63; color: #d7dae0; }
 .sig-desc { color: var(--text); }
+.sig-row.range { opacity: .62; }
+.sig-range-summary {
+  margin: 6px 0 2px; padding: 6px 8px; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--card2); color: var(--muted);
+  font-size: 12.5px; font-weight: 700;
+}
+.trade-row.notif-lowrr { opacity: .62; }
+.lowrr-tag {
+  display: inline-block; padding: 1px 7px; border-radius: 7px;
+  background: #555b63; color: #e3e6eb; font-size: 11px; font-weight: 800;
+}
 
 /* 緊盯 (close-watch): picker chips + compact rows under 查詢股票. */
 .watch-side { display: contents; }

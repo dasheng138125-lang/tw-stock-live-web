@@ -47,7 +47,8 @@ check('gate: empty scope safe', IS.techGate([], industryOf, TECH8).tech.length =
 
 // ---------- generation simulation (mirrors app.js scanIntradaySignals) ----------
 // 2026-12-21 09:00 Taipei = 01:00 UTC; fixture bars yield SELL 09:25,
-// reversal BUY 09:35, BUY 11:30 (same fixture as signal-replay-test).
+// weak reversal BUYs withheld by the whipsaw guard, 爆量突破 BUY 10:05
+// (same fixture as signal-replay-test).
 const START = Date.UTC(2026, 11, 21, 1, 0, 0) / 1000;
 const NOW = START + 9120; // 11:32
 const BARS = [
@@ -102,7 +103,9 @@ check('missing-industry 00878: no entry', !merged.list.some(r => r.code === '008
 check('missing counted = 1', gen.missing.length === 1 && gen.missing[0] === '00878');
 check('tech 2301: sell entry present', merged.list.some(r => r.code === '2301' && r.side === 'SELL' && r.time === '09:25'));
 check('tech 2301: rec carries industry', merged.list.every(r => r.industry === '電腦及週邊設備業'));
-check('tech 2301: 11:30 buy notifies (within window)', merged.notify.some(r => r.code === '2301' && r.time === '11:30'));
+check('tech 2301: 爆量突破 buy 10:05 present', merged.list.some(r => r.code === '2301' && r.side === 'BUY' && r.time === '10:05'));
+const merged1110 = IS.mergeSignals([], gen.recs, START + 8100);
+check('tech 2301: 11:05 sell notifies within window', merged1110.notify.some(r => r.code === '2301' && r.time === '11:05'));
 
 // ---------- history preserved: pre-deploy non-tech entries stay ----------
 const legacy = [{ id: 'sig|2026-12-21|2881|SELL|跌破均價線|10:30', code: '2881', name: '富邦金',
@@ -128,7 +131,8 @@ check('緊盯 non-tech 2603: buy fires 緊盯轉強', tightEv2.events.some(e => 
 const markers = IS.compute(synthPoints(NOW), START);
 check('detail markers: compute yields SELL 09:25 (ungated)', markers.some(m => !m.buy &&
   (m.epochSec - START) === 1500), JSON.stringify(markers.map(m => [m.buy, m.epochSec - START])));
-check('detail markers: compute yields BUY 11:30', markers.some(m => m.buy && (m.epochSec - START) === 9000));
+check('detail markers: compute yields BUY 10:05 breakout (weak 11:30 reversal withheld)',
+  markers.some(m => m.buy && (m.epochSec - START) === 3900) && !markers.some(m => m.buy && (m.epochSec - START) === 9000));
 
 // ---------- wiring (static) ----------
 const app = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
@@ -142,15 +146,15 @@ check('app tracks scope missing count', app.includes('S.signalScopeMissing = gat
 check('app missing-industry note in signal list', app.includes('產業資料不足 ') && app.includes('監控範圍內無官方產業別者不通知'));
 check('card subtitle 僅科技股', app.includes('盤中訊號通知・僅科技股（電子八大類）（虛擬）'));
 check('card note states gate + tight/markers exempt',
-  app.includes('緊盯股票的轉強/轉弱走「緊盯通知」，不受科技股篩選影響；個股詳情的盤中標記照常顯示'));
-check('detail path still computes markers directly', app.includes('IntradaySignals.compute(sessPts, sess.start)'));
+  app.includes('緊盯股票的轉強/轉弱走「緊盯通知」，不受科技股篩選影響（盤整洗盤訊號同樣不進緊盯通知）；個股詳情的盤中標記照常顯示'));
+check('detail path still computes markers directly', app.includes('IntradaySignals.compute(sessPts, sess.start, { prevClose })'));
 check('detail signal list header intact', app.includes('今日盤中訊號：尚無確認訊號'));
-check('tight snapshot replay ungated', app.includes('snap.signals = window.IntradaySignals.replay(sess.points, sess.start)'));
+check('tight snapshot replay ungated', app.includes('snap.signals = window.IntradaySignals.replay(sess.points, sess.start, { prevClose: q.prevClose })'));
 check('tightwatch engine has no tech gate', !tight.includes('techGate') && !tight.includes('TECH8'));
-check('gate used once (notification pipeline only)', (app.match(/techGate\(/g) || []).length === 1,
+check('gate used in notification pipelines only (local scan + server feed)', (app.match(/techGate\(/g) || []).length === 2,
   String((app.match(/techGate\(/g) || []).length));
-check('sw v28', sw.includes('twstock-web-v28') && sw.includes('?v=28'));
-check('about v1.1.19 + signal tech note', app.includes('網頁版 v1.1.19') && app.includes('盤中訊號通知僅科技股'));
+check('sw v30', sw.includes('twstock-web-v30') && sw.includes('?v=30'));
+check('about v1.1.21 + signal tech note', app.includes('網頁版 v1.1.21') && app.includes('盤中訊號通知僅科技股'));
 
 console.log(`\nSIGNAL-TECH pass=${pass} fail=${fail}`);
 process.exit(fail ? 1 : 0);
