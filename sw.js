@@ -10,11 +10,12 @@
 // files cache-first keyed by the exact ?g=<generatedAt> URL so a regenerated
 // snapshot never mixes a new date axis with stale per-stock arrays.
 // v28: day-trade picks card removed (user 2026-12-21) — card, nightly screen, stage checks and js/daytrade.js deleted; stored archive untouched.
-const CACHE = 'twstock-web-v28';
+// v29: intraday signal quality gate (user 2026-12-21) — 30-min whipsaw guard (vol ≥2.5× + ≥0.3% beyond VWAP), range-bound （盤整洗盤） markers dimmed and excluded from notifications, buy R:R <1:1 list-only （風報比低， no badge/toast), range alternation summary on detail.
+const CACHE = 'twstock-web-v29';
 const SHELL = [
-  './', './index.html', './css/app.css?v=28',
-  './js/indicators.js?v=28', './js/score.js?v=28', './js/verdict.js?v=28', './js/livejudge.js?v=28', './js/intradaysignals.js?v=28', './js/tightwatch.js?v=28',
-  './js/weeklypicks.js?v=28', './js/paper.js?v=28', './js/data.js?v=28', './js/chart.js?v=28', './js/app.js?v=28',
+  './', './index.html', './css/app.css?v=29',
+  './js/indicators.js?v=29', './js/score.js?v=29', './js/verdict.js?v=29', './js/livejudge.js?v=29', './js/intradaysignals.js?v=29', './js/tightwatch.js?v=29',
+  './js/weeklypicks.js?v=29', './js/paper.js?v=29', './js/data.js?v=29', './js/chart.js?v=29', './js/app.js?v=29',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
   './data/sector_map.json', './data/industry_map.json', './data/tdcc-snapshot.json', './data/index-bars.json', './manifest.webmanifest'
 ];
@@ -51,6 +52,20 @@ self.addEventListener('fetch', e => {
         }))
       );
     }
+    return;
+  }
+  if (url.pathname.endsWith('/data/live_feed.json')) {
+    // Server sync feed: always network-first (freshness is the point);
+    // cache only as offline fallback.
+    e.respondWith(
+      fetch(e.request).then(resp => {
+        if (resp && resp.ok) {
+          const copy = resp.clone();
+          caches.open(CACHE).then(c => c.put(e.request, copy));
+        }
+        return resp;
+      }).catch(() => caches.match(e.request, { ignoreSearch: true }))
+    );
     return;
   }
   const isShellCode = /\.(html|css|js)$/.test(url.pathname) || url.pathname.endsWith('/');

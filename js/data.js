@@ -899,9 +899,12 @@
       const name = String(r.name || '');
       const netLots = Math.trunc((longNum(r.buy) - longNum(r.sell)) / 1000);
       if (!byDate[date]) byDate[date] = { date, foreignLots: 0, trustLots: 0, dealerLots: 0, totalLots: 0 };
-      if (name.includes('外資')) byDate[date].foreignLots += netLots;
-      else if (name.includes('投信')) byDate[date].trustLots += netLots;
-      else if (name.includes('自營')) byDate[date].dealerLots += netLots;
+      // FinMind returns English names (Foreign_Investor / Investment_Trust /
+      // Dealer_self / Dealer_Hedging); older payloads used Chinese. Match
+      // both — matching Chinese only silently zeroed every OTC series.
+      if (name.includes('外資') || name.startsWith('Foreign')) byDate[date].foreignLots += netLots;
+      else if (name.includes('投信') || name.includes('Investment_Trust')) byDate[date].trustLots += netLots;
+      else if (name.includes('自營') || name.startsWith('Dealer')) byDate[date].dealerLots += netLots;
     }
     return Object.values(byDate).map(d => Object.assign(d, { totalLots: d.foreignLots + d.trustLots + d.dealerLots }))
       .sort((a, b) => a.date < b.date ? -1 : 1);
@@ -910,7 +913,7 @@
   /** Per-stock 法人 series for the given trading dates (oldest first). Cached per stock. */
   async function fetchInstiSeries(code, ex, tradingDates, opts) {
     opts = opts || {};
-    const cacheKey = 'insti_' + code.toLowerCase();
+    const cacheKey = 'insti2_' + code.toLowerCase();
     const cached = LS.get(cacheKey, null);
     const byDate = new Map();
     if (cached && cached.series) for (const s of cached.series) byDate.set(s.date, s);
@@ -957,7 +960,7 @@
     return series;
   }
   function mergeInstiCache(code, points) {
-    const cacheKey = 'insti_' + code.toLowerCase();
+    const cacheKey = 'insti2_' + code.toLowerCase();
     const cached = LS.get(cacheKey, null);
     const byDate = new Map();
     if (cached && cached.series) for (const s of cached.series) byDate.set(s.date, s);
@@ -966,7 +969,7 @@
     LS.set(cacheKey, { savedDate: todayIso(), series });
   }
   function cachedInstiSeries(code) {
-    const cached = LS.get('insti_' + code.toLowerCase(), null);
+    const cached = LS.get('insti2_' + code.toLowerCase(), null);
     return cached && cached.series ? cached.series : null;
   }
 
