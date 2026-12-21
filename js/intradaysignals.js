@@ -1,8 +1,22 @@
 // Intraday buy/sell markers — faithful JS port of APK IntradaySignals.kt
-// (v1.5.6.42 + v1.5.6.43 hysteresis/opening guard). Pure: points in,
-// markers out. Points: {epochSec, open, high, low, close, volume} ascending,
-// one trading day. Signals confirm only on CLOSED 5-min bars, so markers
-// never repaint.
+// (v1.5.6.42 + v1.5.6.43 hysteresis/opening guard + v1.5.6.51 early-cross
+// fix). Pure: points in, markers out. Points: {epochSec, open, high, low,
+// close, volume} ascending, one trading day. Signals confirm only on
+// CLOSED 5-min bars, so markers never repaint.
+//
+// v51 fix (2026-12-21, 2301 crossed VWAP ~09:10 but no signal all morning):
+// (a) volMult baseline excludes bar0 (opening auction volume dwarfed every
+//     early bar, so the ≥1.2× gate was unreachable in the first ~30 min)
+//     and needs only ≥1 prior bar (was ≥3, making first-15-min crosses
+//     mathematically impossible — the cross event was missed forever);
+// (b) 站上/跌破均價線 gain a hold-confirmation path: cross 1 bar ago +
+//     second consecutive bar on the new side + VWAP slope turned + volume
+//     ≥0.8× (not collapsing) confirms at the second bar — a cross whose
+//     VWAP was still falling at the cross bar no longer vanishes;
+// (c) 高檔量縮背離 push-volume tracking skips bar0 (2454 fired a false
+//     divergence sell at 09:25 purely against opening volume);
+// (d) hold-confirmed candidates pass the opening guard (two-bar
+//     confirmation already serves the anti-whipsaw purpose).
 (function (global) {
   'use strict';
   const BUCKET_SEC = 300;
@@ -58,9 +72,11 @@
       });
     }
     return raw.map((b, i) => {
-      const prior = raw.slice(Math.max(0, i - 12), i);
+      // Baseline excludes bar0: opening-auction volume dwarfs later bars
+      // and made early multiples systematically tiny (v51).
+      const prior = raw.slice(Math.max(1, i - 12), i);
       let mult = null;
-      if (prior.length >= 3) {
+      if (prior.length >= 1) {
         const avg = prior.reduce((s, x) => s + x.volume, 0) / prior.length;
         if (avg > 0 && b.volume > 0) mult = b.volume / avg;
       }
@@ -124,8 +140,8 @@
       const priorLow = i === 0 ? Infinity : Math.min(...bars.slice(0, i).map(x => x.low));
       const mult = b.volMult;
       const cands = [];
-      const M = (buy, type, reason, strength) =>
-        ({ epochSec: b.endEpoch, buy, type, reason, price: b.close, volMult: mult, strength });
+      const M = (buy, type, reason, strength, confirmed2) =>
+        ({ epochSec: b.endEpoch, buy, type, reason, price: b.close, volMult: mult, strength, confirmed2: !!confirmed2 });
 
       // ---- 買點 ----
       if (i >= 3 && !orBreakDone && b.close > orHigh && (mult || 0) >= 1.5) {
@@ -137,6 +153,20 @@
       }
       if (prev && vwap != null && prevVwap != null && prev.close <= prevVwap && b.close > vwap && vwap > prevVwap && (mult || 0) >= 1.2) {
         cands.push(M(true, '站上均價線', '站上均價線 ' + fmtPrice(vwap) + ' 且均價線上揚，' + fmtMult(mult), (mult || 1.2) + 0.5));
+      }
+      // 站上均價線 hold-confirmation (v51): crossed on the previous bar
+      // but slope/volume failed there; a second consecutive bar above
+      // VWAP with the slope now up and volume not collapsing confirms.
+      if (i >= 2 && vwap != null && prevVwap != null) {
+        const b2 = bars[i - 2];
+        const prevPathA = b2.vwap != null && b2.close <= b2.vwap && prev.close > prevVwap &&
+          prevVwap > b2.vwap && (prev.volMult || 0) >= 1.2;
+        if (!prevPathA && b2.vwap != null && b2.close <= b2.vwap &&
+            prev.close > prevVwap && b.close > vwap && vwap > prevVwap && (mult || 0) >= 0.8) {
+          cands.push(M(true, '站上均價線',
+            '站上均價線 ' + fmtPrice(vwap) + ' 後連續兩根5分K守住且均價線上揚，' + fmtMult(mult),
+            (mult || 0.8) + 0.5, true));
+        }
       }
       if (prev && vwap != null && prevVwap != null && b.close > vwap && prev.close <= prevVwap) {
         let touchIdx = null;
@@ -166,12 +196,27 @@
       if (prev && vwap != null && prevVwap != null && prev.close >= prevVwap && b.close < vwap && (mult || 0) >= 1.2) {
         cands.push(M(false, '跌破均價線', '跌破均價線 ' + fmtPrice(vwap) + '，' + fmtMult(mult), (mult || 1.2) + 0.5));
       }
+      // 跌破均價線 hold-confirmation (v51, mirror of the buy path).
+      if (i >= 2 && vwap != null && prevVwap != null) {
+        const b2 = bars[i - 2];
+        const prevPathA = b2.vwap != null && b2.close >= b2.vwap && prev.close < prevVwap &&
+          (prev.volMult || 0) >= 1.2;
+        if (!prevPathA && b2.vwap != null && b2.close >= b2.vwap &&
+            prev.close < prevVwap && b.close < vwap && (mult || 0) >= 0.8) {
+          cands.push(M(false, '跌破均價線',
+            '跌破均價線 ' + fmtPrice(vwap) + ' 後連續兩根5分K未收回，' + fmtMult(mult),
+            (mult || 0.8) + 0.5, true));
+        }
+      }
       if (i >= 3 && b.high > priorHigh && pushVol > 0 && b.volume > 0 && b.volume < 0.5 * pushVol) {
         cands.push(M(false, '高檔量縮背離', '創盤中新高但量縮（' + fmtMult(mult) + '，不及前波推升量一半）', 1.2));
       }
 
+      // Opening guard: single-bar events in the first 15 min need ≥1.5×
+      // volume; hold-confirmed (two-bar) candidates already carry the
+      // anti-whipsaw confirmation and pass (v51).
       const guarded = b.endEpoch <= sessionStartEpoch + OPENING_GUARD_SEC
-        ? cands.filter(c => (c.volMult || 0) >= CONFIRM_VOL_MULT) : cands;
+        ? cands.filter(c => (c.volMult || 0) >= CONFIRM_VOL_MULT || c.confirmed2) : cands;
 
       const bySide = new Map();
       for (const c of guarded) {
@@ -201,7 +246,9 @@
           pending = null;
         }
       }
-      if (b.high > pushHigh) { pushHigh = b.high; pushVol = b.volume; }
+      // Push tracking skips bar0: opening-auction volume is not a
+      // "push" any later bar can match (v51 false-divergence fix).
+      if (i >= 1 && b.high > pushHigh) { pushHigh = b.high; pushVol = b.volume; }
     }
     return dedupeAndCap(accepted);
   }

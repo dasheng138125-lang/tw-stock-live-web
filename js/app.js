@@ -451,7 +451,10 @@
     try {
       const bars = await D.fetchBars(code, ex, { monthsBack: opts.full ? 13 : 6 });
       const quote = quoteOf(code);
-      const liveBars = window.LiveJudge.withLiveBarPaced(bars, quote);
+      // Score/verdict basis = last completed close; today's forming
+      // candle is chart-only (chartBars, 2026-12-21 fix).
+      const liveBars = window.LiveJudge.completedBars(bars);
+      const chartBars = window.LiveJudge.withFormingBar(bars, quote);
       const ind = window.Indicators.compute(liveBars);
       let series = D.cachedInstiSeries(code);
       const needChips = !series || series.length < 10 || (series.length && series[series.length - 1].date < (liveBars.length ? liveBars[liveBars.length - 1].date : ''));
@@ -467,7 +470,7 @@
       }
       const score = window.BullBear.score(liveBars, ind, chips);
       const verdict = window.PatternVerdict.analyze(liveBars, ind, score, series, false, false);
-      const out = { code, ex, bars, liveBars, ind, score, verdict, chips, series, quote,
+      const out = { code, ex, bars, liveBars, chartBars, ind, score, verdict, chips, series, quote,
         dataDate: liveBars.length ? liveBars[liveBars.length - 1].date : null };
       S.computed.set(key, out);
       ScoreCache.set(code, out.dataDate, quote ? quote.price : null, score);
@@ -478,7 +481,8 @@
     const c = S.computed.get(code.toUpperCase());
     if (!c) return null;
     const quote = quoteOf(code);
-    const liveBars = window.LiveJudge.withLiveBarPaced(c.bars, quote);
+    const liveBars = window.LiveJudge.completedBars(c.bars);
+    const chartBars = window.LiveJudge.withFormingBar(c.bars, quote);
     const ind = window.Indicators.compute(liveBars);
     let chips = null;
     if (c.series && c.series.length) {
@@ -488,7 +492,7 @@
     }
     const score = window.BullBear.score(liveBars, ind, chips);
     const verdict = window.PatternVerdict.analyze(liveBars, ind, score, c.series, false, false);
-    const out = Object.assign({}, c, { liveBars, ind, score, verdict, chips, quote,
+    const out = Object.assign({}, c, { liveBars, chartBars, ind, score, verdict, chips, quote,
       dataDate: liveBars.length ? liveBars[liveBars.length - 1].date : null });
     S.computed.set(code.toUpperCase(), out);
     return out;
@@ -675,7 +679,7 @@
   }
   function marketScoreFromBars(bars) {
     if (!bars || !bars.length) return null;
-    const liveBars = window.LiveJudge.withLiveBarPaced(bars, quoteOf('t00'));
+    const liveBars = window.LiveJudge.completedBars(bars);
     const ind = window.Indicators.compute(liveBars);
     const base = window.BullBear.scoreIndex(liveBars, ind);
     const breadth = S.breadthPct;
@@ -770,7 +774,7 @@
     // APK compact one-liner: 月線位置・漲跌家數傾向.
     const bars = S.indexBars;
     if (!bars || bars.length < 20) return '';
-    const live = window.LiveJudge.withLiveBarPaced(bars, quoteOf('t00'));
+    const live = window.LiveJudge.completedBars(bars);
     const ma20 = live.slice(-20).reduce((s, b) => s + b.close, 0) / 20;
     const last = live[live.length - 1].close;
     const pos = last >= ma20 ? '站上月線' : '跌破月線';
@@ -805,34 +809,15 @@
   // ---------- home market chart （即時/日/週/月 + breadth) ----------
   let homePeriod = 'day';
   let homeChart = null;
+  let homeAgg = [];
   function aggregateBars(bars, period) {
-    if (period === 'day') return bars;
-    const keyOf = d => {
-      if (period === 'month') return d.slice(0, 7);
-      const dt = new Date(d + 'T00:00:00Z');
-      const dow = (dt.getUTCDay() + 6) % 7; // Mon=0
-      dt.setUTCDate(dt.getUTCDate() - dow);
-      return dt.toISOString().slice(0, 10);
-    };
-    const out = [];
-    let cur = null, curKey = null;
-    for (const b of bars) {
-      const k = keyOf(b.date);
-      if (k !== curKey) {
-        if (cur) out.push(cur);
-        cur = { date: b.date, open: b.open, high: b.high, low: b.low, close: b.close, volumeShares: b.volumeShares || 0, isLive: !!b.isLive };
-        curKey = k;
-      } else {
-        cur.date = b.date;
-        cur.high = Math.max(cur.high, b.high);
-        cur.low = Math.min(cur.low, b.low);
-        cur.close = b.close;
-        cur.volumeShares += b.volumeShares || 0;
-        cur.isLive = !!b.isLive;
-      }
-    }
-    if (cur) out.push(cur);
-    return out;
+    return window.KChart.aggregateBars(bars, period);
+  }
+  // Chart 資料日 label: forming candle present -> today（盤中）.
+  function chartDataLabel(chartBars) {
+    if (!chartBars || !chartBars.length) return '資料日 --';
+    const last = chartBars[chartBars.length - 1];
+    return '資料日 ' + Fmt.dateSlash(last.date) + (last.isLive ? '（盤中）' : '');
   }
   async function renderHomeChart() {
     const status = $('home-chart-status');
@@ -882,21 +867,24 @@
         } else status.textContent = '日K資料載入中…';
         return;
       }
-      const live = window.LiveJudge.withLiveBarPaced(bars, q);
+      const live = window.LiveJudge.withFormingBar(bars, q);
       const agg = aggregateBars(live, homePeriod);
+      homeAgg = agg;
       if (!homeChart) {
         homeChart = window.KChart.create(kCanvas, {
           onSelect: bar => {
-            const idx = agg.findIndex(b => b.date === bar.date);
-            const prev = idx > 0 ? agg[idx - 1] : null;
+            const idx = homeAgg.findIndex(b => b.date === bar.date);
+            const prev = idx > 0 ? homeAgg[idx - 1] : null;
             const chgPct = prev ? (bar.close / prev.close - 1) * 100 : null;
-            $('home-ohlc').innerHTML = '<b>' + Fmt.dateSlash(bar.date) + '</b> 開 <b>' + Fmt.price(bar.open) + '</b> 高 <b>' + Fmt.price(bar.high) + '</b> 低 <b>' + Fmt.price(bar.low) + '</b> 收 <b class="' + chgClass(chgPct) + '">' + Fmt.price(bar.close) + '（' + Fmt.pct(chgPct) + '）</b>';
+            $('home-ohlc').innerHTML = '<b>' + Fmt.dateSlash(bar.date) + '</b> 開 <b>' + Fmt.price(bar.open) + '</b> 高 <b>' + Fmt.price(bar.high) + '</b> 低 <b>' + Fmt.price(bar.low) + '</b> 收 <b class="' + chgClass(chgPct) + '">' + Fmt.price(bar.close) + '（' + Fmt.pct(chgPct) + '）</b>' + (bar.isLive ? '・盤中即時' : '');
           }
         });
+        homeChart.setData(agg, {});
+      } else {
+        homeChart.updateBars(agg, {});
       }
-      homeChart.setData(agg, {});
       status.textContent = '加權指數' + (homePeriod === 'day' ? '日K' : homePeriod === 'week' ? '週K' : '月K') +
-        '・資料日 ' + Fmt.dateSlash(live[live.length - 1].date) +
+        '・' + chartDataLabel(live) +
         (S.indexBarsStale ? '・顯示快取（背景更新中）' : '・更新於 ' + TT.hms(D.nowSec()));
     }
     renderHomeBreadth();
@@ -1885,10 +1873,45 @@ updatePenguinBadge();
 }
 return fresh;
 }
+// Browser-tab title unread prefix (user 2026-12-21): （N）台股即時看盤 when
+// unread reminders exist, so a background tab still shows the count. Mirrors
+// the penguin tab badge exactly (same unseen source, same clear moment).
+const BASE_TITLE = '台股即時看盤';
+let faviconOrigHref = null;
+const faviconCache = {};
+function updateTitleBadge(unseen) {
+document.title = unseen > 0 ? '（' + unseen + '）' + BASE_TITLE : BASE_TITLE;
+const link = document.querySelector('link[rel="icon"]');
+if (!link) return;
+if (faviconOrigHref == null) faviconOrigHref = link.getAttribute('href');
+if (!(unseen > 0)) { if (link.getAttribute('href') !== faviconOrigHref) link.setAttribute('href', faviconOrigHref); return; }
+const label = unseen > 9 ? '9+' : String(unseen);
+if (faviconCache[label]) { link.setAttribute('href', faviconCache[label]); return; }
+try {
+const img = new Image();
+img.onload = () => {
+try {
+const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64;
+const g = cv.getContext('2d');
+g.drawImage(img, 0, 0, 64, 64);
+g.fillStyle = '#e53935';
+g.beginPath(); g.arc(46, 18, 17, 0, Math.PI * 2); g.fill();
+g.fillStyle = '#fff';
+g.font = 'bold ' + (label.length > 1 ? 20 : 24) + 'px sans-serif';
+g.textAlign = 'center'; g.textBaseline = 'middle';
+g.fillText(label, 46, 19);
+faviconCache[label] = cv.toDataURL('image/png');
+link.setAttribute('href', faviconCache[label]);
+} catch (e) { /* title prefix still works without favicon badge */ }
+};
+img.src = faviconOrigHref;
+} catch (e) { /* title prefix still works without favicon badge */ }
+}
 function updatePenguinBadge() {
 const st = signalAlertsState();
 const alerts = LS.get('alerts', { date: D.todayIso(), list: [] });
 const unseen = st.list.filter(a => !a.seen).length + ((alerts.date === D.todayIso() ? alerts.list.length : 0));
+updateTitleBadge(unseen);
 const tab = document.querySelector('.tab-penguin');
 if (!tab) return;
 let badge = tab.querySelector('.tab-badge');
@@ -1897,6 +1920,7 @@ if (!badge) { badge = document.createElement('span'); badge.className = 'tab-bad
 badge.textContent = unseen > 9 ? '9+' : String(unseen);
 } else if (badge) badge.remove();
 }
+window.__titleBadgeRefresh = updatePenguinBadge; // test/debug hook
 async function buildCandidates(allowClose) {
 // Daily candidates from pool Top100 using cached bars + live quotes.
 const candidates = {};
@@ -3234,7 +3258,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       '<canvas class="minutes" id="minutes-canvas"></canvas><div id="sig-list"></div></div>';
     // K chart
     const savedSub = LS.get('detail_subplot', 'volume');
-    mainHtml += '<div class="card" id="k-card"><div class="card-head"><h2>技術線型評比</h2><span class="muted">資料日 ' + Fmt.dateSlash(c.dataDate) + '</span>' +
+    mainHtml += '<div class="card" id="k-card"><div class="card-head"><h2>技術線型評比</h2><span class="muted" id="k-data-date">' + chartDataLabel(c.chartBars || c.liveBars) + '</span>' +
       '<button class="mini-btn" id="chart-full">全螢幕</button></div>' +
       '<div class="period-tools" id="k-period-tools">' +
       '<button data-kp="min">即時</button><button data-kp="day" class="active">日</button><button data-kp="week">週</button><button data-kp="month">月</button></div>' +
@@ -3245,7 +3269,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       [['volume', '成交量'], ['macd', 'MACD'], ['kd', 'KD'], ['rsi', 'RSI'], ['insti', '法人'], ['holder', '大戶比率']].map(([k, label]) =>
         '<button class="chip-btn' + (k === savedSub ? ' active' : '') + '" data-sub="' + k + '">' + label + '</button>').join('') +
       '<button class="chip-btn" id="chart-reset">重置縮放</button></div>' +
-      '<div class="note">預設顯示約 60 根日K（3 個月）；雙指縮放、拖曳平移、點選看 OHLC、雙擊重置。紅漲綠跌（台股慣例）。止損/停利虛線僅在價格範圍內顯示。</div></div>';
+      '<div class="note">預設顯示約 60 根日K（3 個月）；雙指縮放、拖曳平移、點選看 OHLC、雙擊重置。紅漲綠跌（台股慣例）。止損/停利虛線僅在價格範圍內顯示。盤中今日K棒即時形成（金框標示，均線含今日即時價）；評分與評比仍以最後完成收盤為準。</div></div>';
     // verdict + score
     sideHtml += '<div class="card"><div class="card-head"><h2>老王線型評比</h2><span class="muted">十日線一條線判讀</span></div>' + verdictHtml(c.verdict) + '</div>';
     sideHtml += '<div class="card">' + scoreCardHtml('多空評分（0–100）', c.score, c.dataDate) +
@@ -3281,7 +3305,8 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       if (prevIso && holderByDate[prevIso] == null) holderByDate[prevIso] = ch.pctPrev;
       if (latestIso) holderByDate[latestIso] = ch.pctNow;
     }
-    let kBars = c.liveBars;
+    let kPeriod = 'day';
+    let kBars = c.chartBars || c.liveBars;
     const readoutFor = (bar) => {
       const el = $('ohlc-readout');
       if (!el) return;
@@ -3302,6 +3327,20 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       if (kBars.length) readoutFor(kBars[kBars.length - 1]);
     };
     applyKData();
+    // Live forming-candle refresh (quote ticks): rebuild chart bars
+    // from the fresh quote and update in place, keeping zoom/pan.
+    S.detailChartRefresh = () => {
+      const cc = S.computed.get(d.code.toUpperCase());
+      if (!cc || !S.chart) return;
+      const fresh = window.LiveJudge.withFormingBar(cc.bars, quoteOf(d.code));
+      cc.chartBars = fresh;
+      kBars = aggregateBars(fresh, kPeriod);
+      S.chart.updateBars(kBars, { instiByDate, holderByDate,
+        stopPrice: advice ? advice.stopPrice : null, targetPrice: advice ? advice.targetPrice : null,
+        breakoutTargetPrice: advice ? advice.breakoutTargetPrice : null });
+      const lbl = $('k-data-date');
+      if (lbl) lbl.textContent = chartDataLabel(fresh);
+    };
     $('k-period-tools').querySelectorAll('[data-kp]').forEach(btn => {
       btn.addEventListener('click', () => {
         const p = btn.getAttribute('data-kp');
@@ -3311,7 +3350,8 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
           if (mc) mc.scrollIntoView({ behavior: 'smooth', block: 'center' });
           return;
         }
-        kBars = aggregateBars(c.liveBars, p);
+        kPeriod = p;
+        kBars = aggregateBars(c.chartBars || c.liveBars, p);
         applyKData();
       });
     });
@@ -3409,7 +3449,10 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     // 總量/量增量縮 (broker header): today lots vs yesterday full-day lots.
     let volText = '';
     if (q && q.volumeLots != null && c.bars.length >= 2) {
-      const yLots = Math.round(c.bars[c.bars.length - (c.liveBars.length > c.bars.length ? 1 : 2)].volumeShares / 1000);
+      // Yesterday = last completed bar before today (liveBars are
+      // completed-only since the 2026-12-21 forming-bar fix).
+      const yBar = [...c.liveBars].reverse().find(b => b.date < D.todayIso()) || c.liveBars[c.liveBars.length - 1];
+      const yLots = yBar ? Math.round(yBar.volumeShares / 1000) : 0;
       if (yLots > 0) {
         const pct = (q.volumeLots - yLots) / yLots * 100;
         // Basis labeled: this % is vs yesterday; the verdict's
@@ -3572,7 +3615,8 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       loadIndexMinutes();
       const renderIndexBody = bars => {
         if (!bars || !bars.length) return false;
-        const liveBars = window.LiveJudge.withLiveBarPaced(bars, q);
+        const liveBars = window.LiveJudge.completedBars(bars);
+        const chartBars = window.LiveJudge.withFormingBar(bars, q);
         const ind = window.Indicators.compute(liveBars);
         const ms = marketScoreFromBars(bars);
         const score = ms ? ms.score : window.BullBear.scoreIndex(liveBars, ind);
@@ -3580,16 +3624,16 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
         const body = $('index-body');
         if (!body) return false;
         body.innerHTML =
-          '<div class="card"><div class="card-head"><h2>技術線型評比</h2><span class="muted">資料日 ' + Fmt.dateSlash(liveBars.length ? liveBars[liveBars.length - 1].date : null) + '</span></div>' +
+          '<div class="card"><div class="card-head"><h2>技術線型評比</h2><span class="muted">' + chartDataLabel(chartBars) + '</span></div>' +
           '<canvas class="chart" id="k-canvas"></canvas><div class="ohlc-readout" id="ohlc-readout"></div></div>';
         const idxSide = $('index-side');
         if (idxSide) idxSide.innerHTML =
           '<div class="card"><div class="card-head"><h2>老王線型評比（指數）</h2></div>' + verdictHtml(verdict) + '</div>' +
           '<div class="card">' + scoreCardHtml('大盤多空評分（0–100）', score, liveBars.length ? liveBars[liveBars.length - 1].date : null) + '</div>';
         S.chart = window.KChart.create($('k-canvas'), {
-          onSelect: bar => { $('ohlc-readout').innerHTML = '<b>' + Fmt.dateSlash(bar.date) + '</b> 開 <b>' + Fmt.price(bar.open) + '</b> 高 <b>' + Fmt.price(bar.high) + '</b> 低 <b>' + Fmt.price(bar.low) + '</b> 收 <b>' + Fmt.price(bar.close) + '</b>'; }
+          onSelect: bar => { $('ohlc-readout').innerHTML = '<b>' + Fmt.dateSlash(bar.date) + '</b> 開 <b>' + Fmt.price(bar.open) + '</b> 高 <b>' + Fmt.price(bar.high) + '</b> 低 <b>' + Fmt.price(bar.low) + '</b> 收 <b>' + Fmt.price(bar.close) + '</b>' + (bar.isLive ? '・盤中即時' : ''); }
         });
-        S.chart.setData(liveBars, {});
+        S.chart.setData(chartBars, {});
         return true;
       };
       // Cache-first paint, then live refresh in place (never a stuck 載入中）.
@@ -3610,21 +3654,22 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       try {
         const bars = await D.fetchOtcIndexBars();
         if (bars && bars.length >= 25) {
-          const liveBars = window.LiveJudge.withLiveBarPaced(bars, q);
+          const liveBars = window.LiveJudge.completedBars(bars);
+          const chartBars = window.LiveJudge.withFormingBar(bars, q);
           const ind = window.Indicators.compute(liveBars);
           const score = window.BullBear.scoreIndex(liveBars, ind);
           const verdict = window.PatternVerdict.analyze(liveBars, ind, score, null, false, true);
           $('index-body').innerHTML =
-            '<div class="card"><div class="card-head"><h2>技術線型評比</h2><span class="muted">資料日 ' + Fmt.dateSlash(liveBars[liveBars.length - 1].date) + '</span></div>' +
+            '<div class="card"><div class="card-head"><h2>技術線型評比</h2><span class="muted">' + chartDataLabel(chartBars) + '</span></div>' +
             '<canvas class="chart" id="k-canvas"></canvas><div class="ohlc-readout" id="ohlc-readout"></div></div>';
           const otcSide = $('index-side');
           if (otcSide) otcSide.innerHTML =
             '<div class="card"><div class="card-head"><h2>老王線型評比（指數）</h2></div>' + verdictHtml(verdict) + '</div>' +
             '<div class="card">' + scoreCardHtml('櫃買多空評分（0–100）', score, liveBars[liveBars.length - 1].date) + '</div>';
           S.chart = window.KChart.create($('k-canvas'), {
-            onSelect: bar => { $('ohlc-readout').innerHTML = '<b>' + Fmt.dateSlash(bar.date) + '</b> 開 <b>' + Fmt.price(bar.open) + '</b> 高 <b>' + Fmt.price(bar.high) + '</b> 低 <b>' + Fmt.price(bar.low) + '</b> 收 <b>' + Fmt.price(bar.close) + '</b>'; }
+            onSelect: bar => { $('ohlc-readout').innerHTML = '<b>' + Fmt.dateSlash(bar.date) + '</b> 開 <b>' + Fmt.price(bar.open) + '</b> 高 <b>' + Fmt.price(bar.high) + '</b> 低 <b>' + Fmt.price(bar.low) + '</b> 收 <b>' + Fmt.price(bar.close) + '</b>' + (bar.isLive ? '・盤中即時' : ''); }
           });
-          S.chart.setData(liveBars, {});
+          S.chart.setData(chartBars, {});
         } else {
           $('index-body').innerHTML = '<div class="card"><div class="note">櫃買指數日K資料來源未開放（TPEx 封鎖跨站讀取），僅顯示分時走勢。</div></div>';
         }
@@ -3858,10 +3903,11 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.9（2026-12-21）・與 App v1.5.6.50 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+15分K小圖/當沖精選五檔/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔）。';
+    $('about-version').textContent = '網頁版 v1.1.10（2026-12-21）・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+15分K小圖/當沖精選五檔/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
+    updatePenguinBadge(); // tab badge + （N）title prefix reflect stored unread on load
     markMissedSlots();
     // Cache-first first paint: market score, pool, quotes, ranking scores
     // render from local cache immediately; network refreshes behind them.
@@ -3939,6 +3985,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
         renderDetailHead();
         if (S.judge && S.judge.result) await runJudge();
         else renderDetailBody(false);
+        if (S.detailChartRefresh) S.detailChartRefresh();
       }
       toast('已更新 ' + TT.hms(D.nowSec()).slice(0, 5));
     } catch (e) {
@@ -3974,8 +4021,11 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
         const bNow = breadthPctFromQuotes();
         if (bNow != null) { S.breadthPct = bNow; computeMarketScore(); }
         renderTiles(); renderRanking(); renderWatch();
-        if (!$('view-home').classList.contains('hidden') && homePeriod === 'min') renderHomeChart().catch(() => {});
-        if (S.detail && S.detail.kind === 'tw') renderDetailHead();
+        if (!$('view-home').classList.contains('hidden')) renderHomeChart().catch(() => {});
+        if (S.detail && S.detail.kind === 'tw') {
+          renderDetailHead();
+          if (S.detailChartRefresh) S.detailChartRefresh();
+        }
       } catch (e) { /* next tick retries */ }
     }
   }

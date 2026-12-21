@@ -9,7 +9,7 @@
 // v10: OTC bars snapshot (data/otc-bars/) — index network-first, per-stock
 // files cache-first keyed by the exact ?g=<generatedAt> URL so a regenerated
 // snapshot never mixes a new date axis with stale per-stock arrays.
-const CACHE = 'twstock-web-v18';
+const CACHE = 'twstock-web-v19';
 const SHELL = [
   './', './index.html', './css/app.css?v=18',
   './js/indicators.js?v=18', './js/score.js?v=18', './js/verdict.js?v=18', './js/livejudge.js?v=18', './js/intradaysignals.js?v=18',

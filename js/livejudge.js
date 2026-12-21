@@ -87,6 +87,54 @@
   function withLiveBarPaced(bars, q, nowSec) {
     return paceLiveBarVolume(withLiveBar(bars, q), nowSec == null ? Math.floor(Date.now() / 1000) : nowSec);
   }
+
+  // ---- chart forming bar (2026-12-21 fix: 當日K棒沒出來) ----
+  // Root cause: quote dates arrive as YYYYMMDD (Cnyes ymdOf) while
+  // bars use ISO dates, and withLiveBar compared them raw
+  // ('20261221' !== '2026-12-21'), so today's candle never appended.
+  // Scoring stays on completed bars (last completed close — the
+  // established web methodology); only the K chart gains today's
+  // forming candle, whose close feeds the chart's MA/Bollinger.
+  function quoteDateIso(q) {
+    const raw = String((q && q.date) || '').replace(/[^0-9]/g, '');
+    if (raw.length !== 8) return '';
+    return raw.slice(0, 4) + '-' + raw.slice(4, 6) + '-' + raw.slice(6, 8);
+  }
+  // Bars usable for score/verdict: completed trading days only. A
+  // today-dated bar fetched mid-session is still forming, so it is
+  // excluded during the trading window and included once the
+  // session ends (official close). Future-dated rows are dropped.
+  function completedBars(bars, nowSec) {
+    const now = nowSec == null ? Math.floor(Date.now() / 1000) : nowSec;
+    const today = taipeiDateIso(now);
+    const inWin = inTradingWindow(now);
+    return (bars || []).filter(b => b && b.date && b.date <= today && !(inWin && b.date === today));
+  }
+  // Chart bars: completed bars plus today's forming candle during
+  // 09:00–13:30 on a trading day (quote dated today with a live
+  // price). OHLC from the quote (open = today's open, high/low =
+  // intraday extremes, close = current price); volume is the actual
+  // cumulative volume (display, not pace-projected). After the
+  // close the official today bar stands alone (deduped by date via
+  // completedBars); weekends/holidays produce no phantom candle
+  // because the quote is not dated today.
+  function withFormingBar(bars, q, nowSec) {
+    const now = nowSec == null ? Math.floor(Date.now() / 1000) : nowSec;
+    const base = completedBars(bars, now);
+    if (!inTradingWindow(now)) return base;
+    if (!q || q.livePrice == null || !(q.livePrice > 0)) return base;
+    const today = taipeiDateIso(now);
+    if (quoteDateIso(q) !== today) return base;
+    const live = q.livePrice;
+    const open = q.open != null && q.open > 0 ? q.open : live;
+    let high = q.high != null && q.high > 0 ? q.high : live;
+    let low = q.low != null && q.low > 0 ? q.low : live;
+    high = Math.max(high, open, live);
+    low = Math.min(low, open, live);
+    const existing = (bars || []).find(b => b && b.date === today);
+    const vol = Math.max((q.volumeLots || 0) * 1000, existing ? (existing.volumeShares || 0) : 0);
+    return base.concat([{ date: today, open, high, low, close: live, volumeShares: vol, isLive: true }]);
+  }
   function paceRatio(cumVolShares, avg20PriorShares, nowSec) {
     if (cumVolShares <= 0 || avg20PriorShares <= 0) return null;
     return (cumVolShares / sessionElapsedFraction(nowSec)) / avg20PriorShares;
@@ -389,5 +437,5 @@
 
   global.TaipeiTime = { taipeiParts, taipeiDateIso, sessionStartEpoch, inTradingWindow, hms };
   global.PaperIntraday = { compute: intradayCompute, computeAlert: intradayComputeAlert, sessionStartEpoch };
-  global.LiveJudge = { judge, lines, inTradingWindow, taipeiDateIso, hms, withLiveBar, withLiveBarPaced, paceLiveBarVolume, paceFractionAtMinute, sessionStartEpoch };
+  global.LiveJudge = { judge, lines, inTradingWindow, taipeiDateIso, hms, withLiveBar, withLiveBarPaced, paceLiveBarVolume, paceFractionAtMinute, sessionStartEpoch, quoteDateIso, completedBars, withFormingBar };
 })(window);

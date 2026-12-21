@@ -73,6 +73,7 @@ async function fetchMinutes(symbol) {
 }
 try {
   const pts2330 = await fetchMinutes('TSE:2330:STOCK');
+  if (pts2330.length < 50) throw new Error('12/18 minutes no longer retained by Cnyes (' + pts2330.length + ' pts)');
   const m2330 = IS.compute(pts2330, START);
   console.log('2330 12/18 markers:', m2330.map(m => `${m.buy ? '買' : '賣'} ${m.type} 價${m.price} @${new Date(m.epochSec * 1000).toISOString().slice(11, 16)}Z`).join(' | ') || '(none)');
   check('2330: exactly one marker', m2330.length === 1, 'got ' + m2330.length);
@@ -82,6 +83,43 @@ try {
   console.log('2357 12/18 markers:', m2357.map(m => `${m.buy ? '買' : '賣'} ${m.type} 價${m.price} @${new Date(m.epochSec * 1000).toISOString().slice(11, 16)}Z`).join(' | ') || '(none)');
   check('2357: no opposite markers within 20min', !m2357.some(m => m2357.some(o => o.buy !== m.buy && Math.abs(o.epochSec - m.epochSec) <= 1200 && o.epochSec < m.epochSec)));
 } catch (e) { console.log('real-data fetch skipped:', e.message); }
+
+// --- real 2026-12-21 morning (v51 early-cross fix) ---
+// 2301 crossed VWAP at the 09:05-09:10 bar (VWAP still falling, volMult
+// was null under the old ≥3-prior rule) -> old engine: no signal ever.
+// v51: hold-confirmation fires 買點 09:15. 2454 old engine fired a false
+// 高檔量縮背離 sell at 09:25 (push volume = opening bar); v51: 買點 09:20.
+// 2317: 賣點 09:20 跌破均價線， weak-volume cross back up withheld.
+// 2330: below VWAP all morning, never crossed -> no markers.
+const START21 = Date.UTC(2026, 11, 21, 1, 0, 0) / 1000;
+async function fetchMinutes21(symbol) {
+  const url = `https://ws.api.cnyes.com/ws/api/v1/charting/history?symbol=${symbol}&resolution=1&from=${START21 - 86400}&to=${START21 + 86400}`;
+  const r = await fetch(url, { headers: { Origin: 'https://dasheng138125-lang.github.io' } });
+  const j = await r.json();
+  const d = j.data; const pts = [];
+  for (let i = 0; i < d.t.length; i++) {
+    if (d.c[i] == null) continue;
+    pts.push({ epochSec: Math.trunc(d.t[i]), open: d.o[i] ?? d.c[i], high: d.h[i] ?? d.c[i], low: d.l[i] ?? d.c[i], close: d.c[i], volume: d.v[i] || 0 });
+  }
+  // as-of 09:25 snapshot (bar4 closes with the 09:25 point)
+  return pts.sort((a, b) => a.epochSec - b.epochSec).filter(p => p.epochSec >= START21 && p.epochSec < START21 + 1560);
+}
+try {
+  const m2301 = IS.compute(await fetchMinutes21('TSE:2301:STOCK'), START21);
+  console.log('2301 12/21 markers:', m2301.map(m => `${m.buy ? '買' : '賣'} ${m.type} @${(m.epochSec - START21) / 60}min`).join(' | ') || '(none)');
+  check('2301: buy 09:15 站上均價線 (hold-confirm)', m2301.some(m => m.buy && m.type === '站上均價線' && m.epochSec === START21 + 900));
+  check('2301: no sell', !m2301.some(m => !m.buy));
+  const m2454 = IS.compute(await fetchMinutes21('TSE:2454:STOCK'), START21);
+  console.log('2454 12/21 markers:', m2454.map(m => `${m.buy ? '買' : '賣'} ${m.type} @${(m.epochSec - START21) / 60}min`).join(' | ') || '(none)');
+  check('2454: buy 09:20 站上均價線', m2454.some(m => m.buy && m.type === '站上均價線' && m.epochSec === START21 + 1200));
+  check('2454: no false divergence sell', !m2454.some(m => !m.buy));
+  const m2317 = IS.compute(await fetchMinutes21('TSE:2317:STOCK'), START21);
+  console.log('2317 12/21 markers:', m2317.map(m => `${m.buy ? '買' : '賣'} ${m.type} @${(m.epochSec - START21) / 60}min`).join(' | ') || '(none)');
+  check('2317: sell 09:20 跌破均價線', m2317.some(m => !m.buy && m.type === '跌破均價線' && m.epochSec === START21 + 1200));
+  check('2317: weak cross-back buy withheld', !m2317.some(m => m.buy));
+  const m2330b = IS.compute(await fetchMinutes21('TSE:2330:STOCK'), START21);
+  check('2330 12/21: no markers (never crossed)', m2330b.length === 0, 'got ' + m2330b.length);
+} catch (e) { console.log('12/21 fetch skipped:', e.message); }
 
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

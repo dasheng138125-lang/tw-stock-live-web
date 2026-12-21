@@ -50,6 +50,27 @@
       draw();
       emitSelect();
     }
+    // Replace bars in place (live forming-candle refresh): keep the
+    // user's zoom/pan; follow the right edge and the selection only
+    // when they were already on the last bar.
+    function updateBars(newBars, extras) {
+      const oldLen = bars.length;
+      const wasAtEnd = viewEnd >= oldLen;
+      const wasLastSel = selected === oldLen - 1;
+      bars = newBars || [];
+      if (extras) {
+        if (extras.instiByDate) instiByDate = extras.instiByDate;
+        if (extras.holderByDate) holderByDate = extras.holderByDate;
+        if ('stopPrice' in extras) stopPrice = extras.stopPrice ?? null;
+        if ('targetPrice' in extras) targetPrice = extras.targetPrice ?? null;
+        if ('breakoutTargetPrice' in extras) breakoutTargetPrice = extras.breakoutTargetPrice ?? null;
+      }
+      viewEnd = wasAtEnd ? bars.length : Math.min(viewEnd, bars.length);
+      selected = wasLastSel ? bars.length - 1 : Math.min(selected, bars.length - 1);
+      clampView();
+      draw();
+      emitSelect();
+    }
     function setSubplot(type) { subplot = type; draw(); }
     function setLevels(stop, target) { stopPrice = stop ?? null; targetPrice = target ?? null; draw(); }
     function resetView() { viewCount = Math.min(60, bars.length || 60); viewEnd = bars.length; selected = bars.length - 1; clampView(); draw(); emitSelect(); }
@@ -402,7 +423,7 @@
     }, { passive: false });
     canvas.style.touchAction = 'none';
 
-    return { setData, setSubplot, setLevels, resetView, draw, zoom, panBars };
+    return { setData, updateBars, setSubplot, setLevels, resetView, draw, zoom, panBars };
   }
 
   // ---- intraday minute chart (price + VWAP + prevClose + markers) ----
@@ -637,5 +658,39 @@
     return true;
   }
 
-  global.KChart = { create, drawMinutes, aggregateMiniCandles, drawMiniBars, drawDayCandle };
+  // Aggregate daily bars into weekly/monthly candles. The current
+  // period's candle is built from the daily bars it contains, so a
+  // forming (isLive) daily bar updates the current week/month
+  // candle and marks it isLive.
+  function aggregateBars(bars, period) {
+    if (period === 'day') return bars;
+    const keyOf = d => {
+      if (period === 'month') return d.slice(0, 7);
+      const dt = new Date(d + 'T00:00:00Z');
+      const dow = (dt.getUTCDay() + 6) % 7; // Mon=0
+      dt.setUTCDate(dt.getUTCDate() - dow);
+      return dt.toISOString().slice(0, 10);
+    };
+    const out = [];
+    let cur = null, curKey = null;
+    for (const b of bars) {
+      const k = keyOf(b.date);
+      if (k !== curKey) {
+        if (cur) out.push(cur);
+        cur = { date: b.date, open: b.open, high: b.high, low: b.low, close: b.close, volumeShares: b.volumeShares || 0, isLive: !!b.isLive };
+        curKey = k;
+      } else {
+        cur.date = b.date;
+        cur.high = Math.max(cur.high, b.high);
+        cur.low = Math.min(cur.low, b.low);
+        cur.close = b.close;
+        cur.volumeShares += b.volumeShares || 0;
+        cur.isLive = !!b.isLive;
+      }
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+
+  global.KChart = { create, drawMinutes, aggregateMiniCandles, drawMiniBars, drawDayCandle, aggregateBars };
 })(window);
