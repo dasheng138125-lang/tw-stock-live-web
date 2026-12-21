@@ -89,7 +89,9 @@
     const b = bars[i], p = bars[i - 1];
     if (b.vwap == null || p.vwap == null) return false;
     const sideOk = buy ? (p.close > p.vwap && b.close > b.vwap) : (p.close < p.vwap && b.close < b.vwap);
-    return sideOk && (b.volMult || 0) >= CONFIRM_VOL_MULT;
+    // Volume ≥1.5× on either confirmation bar (v51): a volume-led
+    // reversal whose second bar fades still counts.
+    return sideOk && Math.max(b.volMult || 0, p.volMult || 0) >= CONFIRM_VOL_MULT;
   }
   function reversalFailed(bars, i, pendingBuy) {
     if (i < 1) return false;
@@ -112,7 +114,10 @@
     const kept = [];
     for (const m of sorted) {
       const lastSame = [...kept].reverse().find(x => x.buy === m.buy);
-      if (lastSame && m.epochSec - lastSame.epochSec < DEDUPE_SEC) continue;
+      // Opening-range breaks are once-a-day structural events: never
+      // merged away by an earlier same-side marker (v51).
+      const structural = m.type === '開盤區間突破' || m.type === '跌破開盤低點';
+      if (!structural && lastSame && m.epochSec - lastSame.epochSec < DEDUPE_SEC) continue;
       kept.push(m);
     }
     const cap = list => list.length <= MAX_PER_SIDE ? list
