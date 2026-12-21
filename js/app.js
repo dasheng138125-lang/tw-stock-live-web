@@ -534,12 +534,25 @@
       const score = window.BullBear.score(liveBars, ind, chips);
       const verdict = window.PatternVerdict.analyze(liveBars, ind, score, series, false, false);
       const out = { code, ex, bars, liveBars, chartBars, ind, score, verdict, chips, series, quote,
-        dataDate: liveBars.length ? liveBars[liveBars.length - 1].date : null };
+        dataDate: liveBars.length ? liveBars[liveBars.length - 1].date : null,
+        _liveKey: liveMemoKey(liveBars, series, bars) };
       S.computed.set(key, out);
       ScoreCache.set(code, out.dataDate, quote ? quote.price : null, score);
       MiniDaily.paintCode(code); // bars landed: mini daily chart can draw now
       return out;
     } finally { S.computing.delete(key); }
+  }
+  // Score/verdict basis = completed bars + chips series, neither of
+  // which can change intraday; the memo key captures exactly those
+  // inputs so a quote cycle can skip the full pipeline (~200 codes x
+  // Indicators/Chips/Score/Verdict every 30s) and only move the
+  // forming candle. A new completed bar (post-close official bar via
+  // ensureComputed refetch) or a fresher chips series changes the key
+  // and the full pipeline runs again — scores stay correct by basis.
+  function liveMemoKey(liveBars, series, bars) {
+    return (liveBars.length ? liveBars[liveBars.length - 1].date : '') + '|' + liveBars.length + '|' +
+      (series && series.length ? series.length + '@' + series[series.length - 1].date : '0') + '|' +
+      (bars ? bars.length : 0);
   }
   function recomputeWithLive(code) {
     const c = S.computed.get(code.toUpperCase());
@@ -547,6 +560,15 @@
     const quote = quoteOf(code);
     const liveBars = window.LiveJudge.completedBars(c.bars);
     const chartBars = window.LiveJudge.withFormingBar(c.bars, quote);
+    const key = liveMemoKey(liveBars, c.series, c.bars);
+    if (c._liveKey === key) {
+      // Basis unchanged: refresh only the forming-bar paint data and
+      // the live quote. Callers repaint visible minis once per cycle
+      // (MiniDaily.repaintVisible) instead of 200 paintCode scans.
+      const out = Object.assign({}, c, { liveBars, chartBars, quote });
+      S.computed.set(code.toUpperCase(), out);
+      return out;
+    }
     const ind = window.Indicators.compute(liveBars);
     let chips = null;
     if (c.series && c.series.length) {
@@ -557,14 +579,28 @@
     const score = window.BullBear.score(liveBars, ind, chips);
     const verdict = window.PatternVerdict.analyze(liveBars, ind, score, c.series, false, false);
     const out = Object.assign({}, c, { liveBars, chartBars, ind, score, verdict, chips, quote,
-      dataDate: liveBars.length ? liveBars[liveBars.length - 1].date : null });
+      dataDate: liveBars.length ? liveBars[liveBars.length - 1].date : null, _liveKey: key });
     S.computed.set(code.toUpperCase(), out);
-    MiniDaily.paintCode(code); // forming candle moved with the fresh quote
     return out;
   }
 
   // ---------- quotes / ranking ----------
-  async function refreshQuotes(extraPairs) {
+  // In-flight dedupe: tick, scans, settlement and detail nav all call
+  // refreshQuotes; overlapping calls share one promise instead of
+  // double-fetching ~210 quotes. The shared scope already includes
+  // S.detail's code, so a detail nav joining an in-flight refresh
+  // still gets its symbol.
+  let quotesInFlight = null;
+  let lastFullQuoteAt = 0;
+  function refreshQuotes(extraPairs) {
+    if (quotesInFlight) return quotesInFlight;
+    quotesInFlight = refreshQuotesInner(extraPairs).finally(() => {
+      quotesInFlight = null;
+      lastFullQuoteAt = Date.now();
+    });
+    return quotesInFlight;
+  }
+  async function refreshQuotesInner(extraPairs) {
     const pairs = [];
     const seen = new Set();
     const add = (code, ex) => {
@@ -597,6 +633,17 @@
     LS.set('quotes_cache_v1', { savedAt: Date.now(), quotes: S.quotes, source });
     updateRanking();
     return quotes;
+  }
+  // Detail nav quote: opening a stock must not refetch all ~210 pool
+  // quotes. If the last full refresh is <30s old the on-screen quote
+  // is already current; otherwise fetch just this symbol (the 30s
+  // tick keeps the pool fresh behind the detail view).
+  async function refreshDetailQuote(code, ex) {
+    if (Date.now() - lastFullQuoteAt < 30000 && quoteOf(code)) return;
+    try {
+      const r = await D.fetchQuotes([{ code, ex }]);
+      Object.assign(S.quotes, r.quotes);
+    } catch (e) { /* keep cached quote; detail labels its date */ }
   }
 
   // A pool quote is usable when it carries a price and (in session) volume/turnover.
@@ -711,13 +758,21 @@
         openUsDetail({ symbol: us, name: t ? t.name : us, kind: 'INDEX', fetchSymbol: us, yahooSymbol: us });
       });
     });
-    // US tile quotes (QQQ/EWJ/EWY) load lazily, then re-render once.
-    for (const sym of ['QQQ', 'EWJ', 'EWY']) {
-      if (!S.usQuotes[sym]) {
-        D.fetchUsQuote({ symbol: sym, kind: 'INDEX', fetchSymbol: sym }).then(q => {
-          if (q) { S.usQuotes[sym] = q; if (!$('view-home').classList.contains('hidden')) renderTiles(); }
-        }).catch(() => {});
-      }
+    // US tile quotes (QQQ/EWJ/EWY) load lazily in ONE batched request,
+    // then re-render once. The 60s memo in data.js dedupes these with
+    // the intl tiles/watchlist; the in-flight flag stops repeated
+    // renderTiles calls from firing duplicates before it resolves.
+    const usMissing = ['QQQ', 'EWJ', 'EWY'].filter(sym => !S.usQuotes[sym]);
+    if (usMissing.length && !renderTiles._usInFlight) {
+      renderTiles._usInFlight = true;
+      D.fetchUsQuotes(usMissing.map(sym => ({ symbol: sym, kind: 'INDEX', fetchSymbol: sym })))
+        .then(quotes => {
+          let changed = false;
+          for (const sym of usMissing) if (quotes[sym]) { S.usQuotes[sym] = quotes[sym]; changed = true; }
+          if (changed && !$('view-home').classList.contains('hidden')) renderTiles();
+        })
+        .catch(() => {})
+        .finally(() => { renderTiles._usInFlight = false; });
     }
   }
   function scoreCardHtml(title, score, dataDate) {
@@ -1765,11 +1820,27 @@ return st;
 // not yet — otherwise two devices scan different scopes and their
 // signal lists diverge (e.g. 環球晶 in 精選 on one device only).
 let picksScopePromise = null;
+// Boot deferral: when the feed is stale at boot, local picks compute
+// at idle / penguin-tab open instead of on the boot path. While
+// deferred, signal scope uses the latest archived picks (full-day
+// signal replay converges once picks land; trades never depend on
+// this scope).
+let picksDeferred = false;
+async function ensurePicks() {
+  picksDeferred = false;
+  const W = window.WeeklyPicksEngine;
+  const basisDay = W.latestBasisDay(D.todayIso(), taipeiNowMinutes());
+  const entry = S.picksArchive.find(x => W.archiveDateOf(x) === basisDay);
+  if (entry && feedFresh()) return entry;
+  if (!picksScopePromise) picksScopePromise = computePicks(false).catch(() => null).finally(() => { picksScopePromise = null; });
+  await picksScopePromise;
+  return S.picksArchive.find(x => W.archiveDateOf(x) === basisDay) || entry || null;
+}
 async function picksScopeCodes() {
 const W = window.WeeklyPicksEngine;
 const basisDay = W.latestBasisDay(D.todayIso(), taipeiNowMinutes());
 let entry = S.picksArchive.find(x => W.archiveDateOf(x) === basisDay);
-if (!entry) {
+if (!entry && !picksDeferred) {
 if (!picksScopePromise) picksScopePromise = computePicks(false).catch(() => null).finally(() => { picksScopePromise = null; });
 await picksScopePromise;
 entry = S.picksArchive.find(x => W.archiveDateOf(x) === basisDay);
@@ -1807,6 +1878,14 @@ function signalNotifyOn() { return LS.get('signal_notify', true) !== false; }
 // fallback, labeled 本機計算. Notifications keep the 10-min gate; ack /
 // badge / title behavior unchanged.
 let lastFeedFetchAt = 0;
+// Poll cadence aligned to the server's 5-min publish cycle: 120s in
+// session keeps worst-case staleness ~7 min incl. CDN lag (freshness
+// gate is 12 min); 300s off-session. Hidden tabs do not poll at all —
+// one fetch on visibility return instead of a 1.4 MB download+parse
+// every minute in the background.
+const FEED_POLL_IN_SESSION_MS = 120000;
+const FEED_POLL_OFF_SESSION_MS = 300000;
+function feedPollIntervalMs() { return inSession() ? FEED_POLL_IN_SESSION_MS : FEED_POLL_OFF_SESSION_MS; }
 function feedFresh() {
   if (!S.feed || S.feed.date !== D.todayIso()) return false;
   if (inSession()) return D.nowSec() - S.feed.generatedAt <= 720;
@@ -1835,9 +1914,13 @@ async function fetchFeed() {
 }
 function maybeFetchFeed() {
   if (!S.booted) return;
-  if (Date.now() - lastFeedFetchAt < 60000) return;
+  if (document.hidden) return; // visibility return fetches once (below)
+  if (Date.now() - lastFeedFetchAt < feedPollIntervalMs()) return;
   fetchFeed().catch(() => {});
 }
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && S.booted && Date.now() - lastFeedFetchAt >= 30000) fetchFeed().catch(() => {});
+});
 function applyFeed() {
   if (!feedFresh()) return;
   const W = window.WeeklyPicksEngine;
@@ -2034,7 +2117,11 @@ async function tightSnapshot(code, withMinutes) {
     const f = S.feed.signalsByCode[String(code).toUpperCase()];
     return { code, price: f.price, prevClose: f.prevClose, score: f.score,
       pattern: f.pattern || '', ma10Price: f.ma10Price,
-      signals: f.rawSignals || [], bars5: f.bars5 || [] };
+      // Feed `signals` spreads the raw engine signal first, so it is a
+      // superset of the old `rawSignals` (dropped server-side
+      // 2026-12-21 to halve signalsByCode); rawSignals fallback keeps
+      // a not-yet-republished feed working.
+      signals: f.signals || f.rawSignals || [], bars5: f.bars5 || [] };
   }
   let c = S.computed.get(String(code).toUpperCase());
   if (!c) { try { c = await ensureComputed(code, meta.ex); } catch (e) { /* badge shows 資料不足 */ } }
@@ -2834,7 +2921,7 @@ return '<div class="card-head"><h2>' + esc(title) + '</h2></div><div class="two-
 }
 // After-hours cache with publish-time validity （盤後固定資料）: a section is
 // refetched only when a newer publish boundary has passed for it.
-const AFTER_PUBLISH = { trust: 14 * 60 + 50, bfi: 15 * 60, bfiSeries: 15 * 60, insti: 15 * 60, futures: 15 * 60, margin: 21 * 60, marginSeries: 21 * 60 };
+const AFTER_PUBLISH = { trust: 14 * 60 + 50, bfi: 15 * 60, bfiSeries: 15 * 60, insti: 15 * 60, margin: 21 * 60, marginSeries: 21 * 60 };
 function afterExpectedDate(publishMin) {
 let d = D.todayIso();
 if (D.dowMon1(d) <= 5 && taipeiNowMinutes() < publishMin) d = D.addDaysIso(d, -1);
@@ -2843,7 +2930,6 @@ return d;
 }
 function afterSectionDate(key, val) {
 if (!val) return null;
-if (key === 'futures') return val.days && val.days.length ? val.days[val.days.length - 1].date.replace(/\//g, '-') : null;
 if (Array.isArray(val)) return val.length ? val[val.length - 1].date : null;
 return val.date || null;
 }
@@ -2872,8 +2958,9 @@ return '<div class="mini-bars">' + values.map((v, i) =>
 async function loadAfterData() {
 const cache = LS.get('after_cache_v1', null);
 const data = cache && cache.data ? cache.data : {};
+if ('futures' in data) { delete data.futures; LS.set('after_cache_v1', { savedAt: Date.now(), data }); }
 const fetchers = { bfi: () => D.fetchLatestBfi82u(), bfiSeries: () => D.fetchBfiSeries(15), insti: () => D.fetchLatestInstiDay(), trust: () => D.fetchLatestTrust(),
-margin: () => D.fetchMarginSnapshot(), marginSeries: () => D.fetchMarginSeries(), futures: () => D.fetchFuturesLatest('TXF') };
+margin: () => D.fetchMarginSnapshot(), marginSeries: () => D.fetchMarginSeries() };
 const stale = Object.keys(fetchers).filter(k => {
 const sd = afterSectionDate(k, data[k]);
 return !sd || sd < afterExpectedDate(AFTER_PUBLISH[k]);
@@ -2896,7 +2983,7 @@ renderAfterHtml(data, false);
 }
 function renderAfterHtml(data, fromCache) {
 const root = $('after-root');
-const { bfi, bfiSeries, insti, trust, futures } = data;
+const { bfi, bfiSeries, insti, trust } = data;
 const margin = data.margin || { market: null, stocks: [], date: null };
 const marginSeries = data.marginSeries || [];
 let html = fromCache ? '<div class="note">盤後固定資料（快取）・背景更新中…</div>' : '';
@@ -2955,40 +3042,6 @@ html += '<h3 class="sub-h">自選股融資</h3>' + watchMargin.map(r =>
 }
 }
 html += '<div class="note">證交所 MI_MARGN（約 20:30–21:00 公布，上市；上櫃融資來源未開放跨站讀取）。證交所未公布個股融資金額，無個股融資維持率。</div></div>';
-// ---- 台指期法人未平倉 ----
-html += '<div class="card"><div class="card-head"><h2>台指期法人未平倉</h2><span class="muted">' + esc((futures && futures.source) || '') + '</span>' + shareBtn('futures') + '<button class="mini-btn" id="futures-retry">重試</button></div>';
-if (futures && futures.days.length) {
-const lastDay = futures.days[futures.days.length - 1];
-const prevDay = futures.days.length >= 2 ? futures.days[futures.days.length - 2] : null;
-const lastIso = lastDay.date.replace(/\//g, '-');
-const expected = afterExpectedDate(AFTER_PUBLISH.futures);
-if (lastIso < expected) html += '<div class="stale-warn">今日未平倉尚未公布（約 15:00 後），先顯示 ' + Fmt.dateSlash(lastIso) + ' 資料與當日交易淨額。</div>';
-const fRow = lastDay.rows.find(r => String(r.party).includes('外資'));
-const fPrev = prevDay ? prevDay.rows.find(r => String(r.party).includes('外資')) : null;
-if (fRow) {
-const dOi = fPrev ? fRow.oiNet - fPrev.oiNet : null;
-html += '<div class="summary-line">外資台指期未平倉' + (fRow.oiNet >= 0 ? '淨多單 ' : '淨空單 ') + Fmt.int(Math.abs(fRow.oiNet)) + ' 口' +
-(dOi != null ? '（較前日' + (dOi >= 0 ? '增加 ' : '減少 ') + Fmt.int(Math.abs(dOi)) + ' 口）' : '') + '：' +
-(fRow.oiNet > 0 && (dOi == null || dOi >= 0) ? '外資期貨偏多，配合現貨買超時多頭較有底氣。' : fRow.oiNet < 0 ? '外資期貨偏空，留意避險賣壓。' : '外資期貨多空接近中性。') + '</div>';
-}
-const now = new Date();
-const isRolloverWeek = (() => { const d = new Date(now.getFullYear(), now.getMonth(), 1); let wed = 0; while (wed < 3) { if (d.getDay() === 3) wed++; if (wed < 3) d.setDate(d.getDate() + 1); } const diff = Math.abs(now - d) / 86400000; return diff <= 4; })();
-if (isRolloverWeek) html += '<div class="note">本週為台指期結算/轉倉週，未平倉變化含轉倉因素，判讀時留意。</div>';
-if (S.txf && S.txf.price != null) {
-html += '<div class="pick-line">台指期近月 <b>' + Fmt.price(S.txf.price) + '</b> <span class="' + chgClass(S.txf.change) + '">' + Fmt.pct(S.txf.changePct) + '</span>（鉅亨期貨）</div>';
-}
-html += '<table class="kv-table"><tr><th>身份別</th><th>交易淨額</th><th>未平倉淨額</th><th>較前日</th><th>多單</th><th>空單</th></tr>' +
-lastDay.rows.map(r => {
-const pr = prevDay ? prevDay.rows.find(x => x.party === r.party) : null;
-const dOi = pr ? r.oiNet - pr.oiNet : null;
-return '<tr><td class="insti-name">' + esc(r.party) + '</td><td>' + instiCell(r.tradeNet) + '</td><td>' + instiCell(r.oiNet) + '</td><td>' + (dOi != null ? instiCell(dOi) : '--') + '</td><td>' + Fmt.int(r.oiLong) + '</td><td>' + Fmt.int(r.oiShort) + '</td></tr>';
-}).join('') + '</table>';
-const totalOi = lastDay.rows.reduce((s, r) => s + (r.oiLong || 0), 0);
-html += '<div class="note">資料日 ' + esc(lastDay.date) + '・單位：口・法人多單合計 ' + Fmt.int(totalOi) + ' 口（全市場未平倉總量來源未開放）。</div>';
-} else {
-html += '<div class="err">期貨法人資料暫時抓不到（期交所來源未開放跨站讀取，備援亦無回應）。<button class="mini-btn" id="futures-retry2">重試</button></div>';
-}
-html += '</div>';
 // ---- 投信排行 (TWT44U with buy/sell detail + streaks filled async) ----
 if (trust && trust.rows.length) {
 const sorted = trust.rows.slice().sort((a, b) => b.netLots - a.netLots);
@@ -3025,10 +3078,6 @@ openDetail(code, metaOf(code).ex, S.ranking);
 root.querySelectorAll('[data-share-after]').forEach(btn => {
 btn.addEventListener('click', () => shareAfterCard(btn.getAttribute('data-share-after'), data));
 });
-const retry = () => { LS.set('after_cache_v1', null); renderAfter(); };
-const fr = $('futures-retry'), fr2 = $('futures-retry2');
-if (fr) fr.addEventListener('click', retry);
-if (fr2) fr2.addEventListener('click', retry);
 fillAfterStreaks(data);
 renderWatchChips(data);
 }
@@ -3127,10 +3176,6 @@ lines.push({ text: '融券餘額 ' + Fmt.lots(m.shortLotsToday) + '（' + Fmt.si
 const inc = data.margin.stocks.map(s => Object.assign({ d: s.marginToday - s.marginPrev }, s)).sort((a, b) => b.d - a.d).slice(0, 5);
 lines.push({ text: '融資增加 Top 5', cls: 'head' });
 for (const r of inc) lines.push({ text: r.name + '（' + r.code + '）' + Fmt.signedInt(r.d) + ' 張', cls: 'up' });
-} else if (kind === 'futures' && data.futures && data.futures.days.length) {
-const lastDay = data.futures.days[data.futures.days.length - 1];
-title = '台指期法人未平倉'; subtitle = '資料日 ' + lastDay.date + '・單位：口';
-for (const r of lastDay.rows) lines.push({ text: r.party + ' 未平倉淨額 ' + Fmt.signedInt(r.oiNet) + '（交易 ' + Fmt.signedInt(r.tradeNet) + '）', cls: r.oiNet >= 0 ? 'up' : 'down' });
 } else if (kind === 'trust' && data.trust) {
 title = '投信買賣超排行'; subtitle = '資料日 ' + Fmt.dateSlash(data.trust.date) + '・TWT44U';
 const sorted = data.trust.rows.slice().sort((a, b) => b.netLots - a.netLots);
@@ -3183,17 +3228,27 @@ return { label: '美股休市', next: '下一個時段：盤前 ' + fmt(240) + '
 async function renderIntl() {
 const el = $('us-list');
 el.innerHTML = '<div class="loading">美股報價載入中…</div>';
+// One batched Cnyes request for the whole watchlist (was 31 singles);
+// INDEX/FUTURES entries without a fetchSymbol keep the FinMind path.
+const batched = await D.fetchUsQuotes(S.usWatchlist).catch(() => ({}));
 await Promise.all(S.usWatchlist.map(async item => {
+const key = (item.fetchSymbol || item.symbol).toUpperCase();
+if (item.kind === 'STOCK' || item.fetchSymbol) { S.usQuotes[item.symbol] = batched[key] || null; return; }
 try { S.usQuotes[item.symbol] = await D.fetchUsQuote(item);} catch (e) { S.usQuotes[item.symbol] = null;}
 }));
 async function renderIntlTiles() {
 const sess = usSessionInfo();
 $('intl-session').textContent = sess.label + '・' + sess.next;
 const box = $('intl-tiles');
+// Tiles share the watchlist batch via the 60s memo (QQQ/EWJ/EWY are
+// fetched once across homepage tiles, intl tiles and the list).
+const tileQuotes = await D.fetchUsQuotes(INTL_TILES).catch(() => ({}));
 const quotes = {};
-await Promise.all(INTL_TILES.map(async t => {
-try { quotes[t.symbol] = await D.fetchUsQuote(t); } catch (e) { quotes[t.symbol] = null; }
-}));
+for (const t of INTL_TILES) {
+const key = (t.fetchSymbol || t.symbol).toUpperCase();
+quotes[t.symbol] = tileQuotes[key] || S.usQuotes[t.symbol] || null;
+if (quotes[t.symbol]) S.usQuotes[t.symbol] = quotes[t.symbol];
+}
 box.innerHTML = INTL_TILES.map(t => {
 const q = quotes[t.symbol];
 if (!q) return '<div class="tile" data-intl="' + t.symbol + '"><div class="t-name">' + esc(t.name) + '（' + t.symbol + '）</div><div class="t-price">--</div><div class="t-chg muted">載入中</div></div>';
@@ -3454,6 +3509,11 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
   // ---------- detail ----------
   const viewScroll = {};
   let activeView = 'home';
+  // Quote-cycle renders touch only the visible view; hidden views are
+  // marked dirty and re-rendered once when shown (showView flush), so
+  // a 30s tick no longer rebuilds 200 ranking rows behind the detail
+  // or penguin page.
+  const viewDirty = { home: false, watch: false };
   function showView(name) {
     viewScroll[activeView] = window.scrollY;
     for (const v of ['home', 'watch', 'penguin', 'after', 'intl', 'info', 'detail']) {
@@ -3466,6 +3526,14 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     $('tabbar').classList.toggle('hidden', name === 'detail');
     activeView = name;
     window.scrollTo(0, name === 'detail' ? 0 : (viewScroll[name] || 0));
+    if (name === 'home' && viewDirty.home) {
+      viewDirty.home = false;
+      renderTiles(); renderRanking(); renderAlerts();
+    }
+    if (name === 'watch' && viewDirty.watch) {
+      viewDirty.watch = false;
+      renderWatch();
+    }
     paintDayCandles(document);
     MiniDaily.refresh(document); // paint mini daily K-bars of the newly shown view
     MiniDaily.repaintVisible(); // already-handled minis: forming candle may have moved
@@ -3674,12 +3742,15 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     showView('detail');
     $('view-detail').innerHTML = '<div id="sticky-bar" class="sticky-bar hidden"></div><div id="detail-head-wrap"></div><div id="detail-body"><div class="card"><div class="loading">個股資料載入中…</div></div></div>';
     renderDetailHead();
-    await refreshQuotes([{ code, ex }]);
+    await refreshDetailQuote(code, ex);
     renderDetailHead();
     await ensureComputed(code, ex, { full: true });
     renderDetailHead();
     renderDetailBody(true);
-    renderRanking(); renderWatch();
+    // Ranking/watch are hidden behind the detail view: mark dirty
+    // instead of rebuilding 200 rows nobody can see (showView flush
+    // re-renders on return; the tick keeps quotes fresh meanwhile).
+    viewDirty.home = true; viewDirty.watch = true;
   }
   function currentView() {
     for (const v of ['home', 'watch', 'penguin', 'after', 'intl', 'info']) {
@@ -3951,20 +4022,21 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       try {
         if (!S.holder) S.holder = await D.fetchHolderChanges();
         const peers = [...S.sectorInfo.entries()].filter(([, s]) => s.industry === sec.industry);
+        // Hoist the holder_snaps parse out of the peer loop: the blob
+        // is multi-MB and was re-parsed once per peer (50-200x per
+        // detail open). D.holderSnaps memoizes the parsed object.
+        const snaps = D.holderSnaps();
+        const weeks = Object.keys(snaps).sort();
+        const lastSnaps = weeks.length ? snaps[weeks[weeks.length - 1]] : {};
         let best = null;
         for (const [code, s] of peers) {
           const pctNow = S.holder && S.holder.pctNow ? S.holder.pctNow[code] : null;
           const ch = S.holder && S.holder.changes[code] ? S.holder.changes[code] : null;
           const pq = quoteOf(code);
           if (pctNow == null || !ch || !pq || pq.price == null) continue;
-          const totalShares = ch.pctNow > 0 ? (ch.dLots * 1000 + 0) : 0; // placeholder guard
-          // total shares ≈ big-holder shares / pct — need shares; use dLots-free estimate via holder snaps
-          const snapShares = (() => {
-            const snaps = LS.get('holder_snaps', {});
-            const weeks = Object.keys(snaps).sort();
-            const last = weeks.length ? snaps[weeks[weeks.length - 1]][code] : null;
-            return last && last[0] > 0 ? last[1] / (last[0] / 100) : null;
-          })();
+          // total shares ≈ big-holder shares / pct (holder snaps estimate)
+          const last = lastSnaps[code];
+          const snapShares = last && last[0] > 0 ? last[1] / (last[0] / 100) : null;
           if (!snapShares) continue;
           const cap = snapShares * pq.price;
           if (!best || cap > best.cap) best = { code, name: s.name, cap };
@@ -4153,8 +4225,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       '<div><span class="k">基差</span> <span class="v">' + (basis != null ? (basis >= 0 ? '+' : '') + basis.toFixed(1) : '--') + '</span></div>' +
       '<div><span class="k">來源</span> <span class="v">鉅亨期貨</span></div></div>' +
       '<div class="note">正基差（期貨高於現貨）通常代表市場偏多情緒，負基差偏保守；仍須配合現貨籌碼判讀。台指期含夜盤（15:00–05:00），非日盤時段與加權指數（日盤收盤）比較的基差僅供參考。</div></div>' +
-      '<div class="detail-cols"><div class="detail-main"><div class="card"><div class="card-head"><h2>分時走勢</h2><span class="muted" id="minutes-note"></span></div><canvas class="minutes" id="minutes-canvas"></canvas><div id="sig-list"></div></div></div>' +
-      '<div class="detail-side"><div class="card"><div class="card-head"><h2>法人未平倉</h2></div><div id="txf-futures"><div class="loading">載入中…</div></div></div></div></div>';
+      '<div class="card"><div class="card-head"><h2>分時走勢</h2><span class="muted" id="minutes-note"></span></div><canvas class="minutes" id="minutes-canvas"></canvas><div id="sig-list"></div></div>';
     $('d-back').addEventListener('click', () => showView('home'));
     const renderTxfMinutes = (points, dateIso) => {
       const mc = $('minutes-canvas');
@@ -4189,18 +4260,6 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
     };
     loadTxfMinutes();
-    const futures = await D.fetchFuturesLatest('TXF');
-    const box = $('txf-futures');
-    if (!box) return;
-    if (futures.days.length) {
-      const lastDay = futures.days[futures.days.length - 1];
-      box.innerHTML = '<table class="kv-table"><tr><th>身份別</th><th>交易淨額</th><th>未平倉淨額</th><th>多單</th><th>空單</th></tr>' +
-        lastDay.rows.map(r => '<tr><td class="insti-name">' + esc(r.party) + '</td><td class="' + chgClass(r.tradeNet) + '">' + Fmt.signedInt(r.tradeNet) + '</td><td class="' + chgClass(r.oiNet) + '">' + Fmt.signedInt(r.oiNet) + '</td><td>' + Fmt.int(r.oiLong) + '</td><td>' + Fmt.int(r.oiShort) + '</td></tr>').join('') +
-        '</table><div class="note">資料日 ' + esc(lastDay.date) + '・' + esc(futures.source) + '・單位：口。</div>';
-    } else {
-      const card = box.closest('.card');
-      if (card) card.remove();
-    }
   }
   async function openUsDetail(item) {
     S.detail = { code: item.symbol, ex: 'us', list: S.usWatchlist.map(x => ({ code: x.symbol, name: x.name, ex: 'us' })),
@@ -4363,7 +4422,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.26（2026-12-21）・盤整訊號突破升級：盤整區間的均價線穿越訊號若 60 分鐘內順勢走出 ≥1% 且未跌回均價線另一側，升級為「後續突破確認」卡位點並通知（區間門檻改依時間分級 1.0%/1.2%/1.5%，早盤不再誤埋真突破；鴻海 09:45 買點於 10:05 升級確認）・改名「達達即時看盤」：網站品牌、標題與分享卡同步更名，補上搜尋引擎說明（meta/robots/sitemap）讓 Google 找得到，網址不變・企鵝掃描狀態分清楚：企鵝頁新增「伺服器掃描（定時執行・不需開頁面）」區塊，顯示伺服器卡位（46 班）與企鵝（43 班）每班已執行/未執行與上次/下次時間；本機掃描格改名「本機企鵝掃描（頁面開啟才執行）」，伺服器企鵝啟動後本機紀錄收進「本機企鵝（舊）」；伺服器企鵝啟動前的班次標「待啟動」不算未執行；伺服器資料逾時顯示「伺服器資料未到・本機模式」・盤後K棒快取：收盤後官方日K未發布前，今日K棒以收盤價暫代並存入快取（金色虛框標示），抓不到資料時用快取顯示，官方資料到達後自動替換，隔天早上重開也還在・伺服器同步掃描：伺服器每 5 分鐘掃描發布共用資料，所有裝置看到同一份精選/卡位/訊號/企鵝（伺服器企鵝 12/22 09:30 啟動），伺服器資料逾時自動退回本機計算並標示・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數/卡位提醒僅科技股（電子八大類，依證交所/櫃買官方產業別，無產業資料者不提醒並註記檔數）/通知清單只顯示最新 10 則，其餘收在「更多」裡，未讀藏在更多裡時按鈕會註記未讀數/緊盯：自選頁查詢下方挑特別關注的股票，轉強/轉弱（盤中訊號、型態轉強、評分站上60/跌破40、跌破十日線）即時通知，企鵝頁有緊盯通知清單/訊號跨裝置一致：盤中訊號與緊盯訊號事件依當日全部分線重算合併，晚開頁面也重建同一份清單，10 分鐘前的舊訊號只列清單不跳通知；精選範圍釘在基準日快照；企鵝成交與卡位提醒仍以掃描當下為準、錯過不補單/盤中訊號通知僅科技股（電子八大類，依官方產業別，無產業資料者不通知並註記檔數；緊盯通知不受篩選影響，個股詳情盤中標記照常顯示/當沖精選五檔已移除（2026-12-21 使用者：參考性不大）/盤中訊號品質門檻：反向訊號 30 分鐘內需量比 ≥2.5× 且收盤離均價線 ≥0.3% 才確認；當日區間門檻依時間分級（10:00 前 1.0%、11:00 前 1.2%、之後 1.5%）且貼著均價線的穿越訊號屬盤整洗盤，只在個股圖灰色標記、不進盤中/緊盯通知，真突破區間（收盤超出當日高低點 ≥0.3%）才通知；盤整穿越後 60 分鐘內順勢 ≥1% 且未跌回均價線另一側者升級為後續突破確認卡位點並通知；買訊風險報酬比 <1:1 只列清單標「風報比低」，不計未讀不跳通知；盤整日交替訊號 ≥4 次時詳情清單頂部顯示盤整洗盤摘要/掃描池擴大為成交值前200（卡位提醒、企鵝候選、大戶比對、每日精選與成交值排行皆為前200；今日精選存檔不變，下一輪重算起用前200池）。';
+    $('about-version').textContent = '網頁版 v1.1.27（2026-12-21）・效能瘦身：伺服器同步改依 5 分鐘發布節奏輪詢（盤中 2 分鐘、盤外 5 分鐘、背景分頁不抓）、評分只在完成K棒變化時重算（盤中僅更新形成K棒）、詳情切換只抓該檔報價、非顯示頁面不重繪、開頁先讀伺服器精選省去本機重算、美股報價合併抓取、分線快取延長、融券/主力/EPS 加快取；移除抓不到的期貨卡（期交所來源未開放跨站讀取）・盤整訊號突破升級：盤整區間的均價線穿越訊號若 60 分鐘內順勢走出 ≥1% 且未跌回均價線另一側，升級為「後續突破確認」卡位點並通知（區間門檻改依時間分級 1.0%/1.2%/1.5%，早盤不再誤埋真突破；鴻海 09:45 買點於 10:05 升級確認）・改名「達達即時看盤」：網站品牌、標題與分享卡同步更名，補上搜尋引擎說明（meta/robots/sitemap）讓 Google 找得到，網址不變・企鵝掃描狀態分清楚：企鵝頁新增「伺服器掃描（定時執行・不需開頁面）」區塊，顯示伺服器卡位（46 班）與企鵝（43 班）每班已執行/未執行與上次/下次時間；本機掃描格改名「本機企鵝掃描（頁面開啟才執行）」，伺服器企鵝啟動後本機紀錄收進「本機企鵝（舊）」；伺服器企鵝啟動前的班次標「待啟動」不算未執行；伺服器資料逾時顯示「伺服器資料未到・本機模式」・盤後K棒快取：收盤後官方日K未發布前，今日K棒以收盤價暫代並存入快取（金色虛框標示），抓不到資料時用快取顯示，官方資料到達後自動替換，隔天早上重開也還在・伺服器同步掃描：伺服器每 5 分鐘掃描發布共用資料，所有裝置看到同一份精選/卡位/訊號/企鵝（伺服器企鵝 12/22 09:30 啟動），伺服器資料逾時自動退回本機計算並標示・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數/卡位提醒僅科技股（電子八大類，依證交所/櫃買官方產業別，無產業資料者不提醒並註記檔數）/通知清單只顯示最新 10 則，其餘收在「更多」裡，未讀藏在更多裡時按鈕會註記未讀數/緊盯：自選頁查詢下方挑特別關注的股票，轉強/轉弱（盤中訊號、型態轉強、評分站上60/跌破40、跌破十日線）即時通知，企鵝頁有緊盯通知清單/訊號跨裝置一致：盤中訊號與緊盯訊號事件依當日全部分線重算合併，晚開頁面也重建同一份清單，10 分鐘前的舊訊號只列清單不跳通知；精選範圍釘在基準日快照；企鵝成交與卡位提醒仍以掃描當下為準、錯過不補單/盤中訊號通知僅科技股（電子八大類，依官方產業別，無產業資料者不通知並註記檔數；緊盯通知不受篩選影響，個股詳情盤中標記照常顯示/當沖精選五檔已移除（2026-12-21 使用者：參考性不大）/盤中訊號品質門檻：反向訊號 30 分鐘內需量比 ≥2.5× 且收盤離均價線 ≥0.3% 才確認；當日區間門檻依時間分級（10:00 前 1.0%、11:00 前 1.2%、之後 1.5%）且貼著均價線的穿越訊號屬盤整洗盤，只在個股圖灰色標記、不進盤中/緊盯通知，真突破區間（收盤超出當日高低點 ≥0.3%）才通知；盤整穿越後 60 分鐘內順勢 ≥1% 且未跌回均價線另一側者升級為後續突破確認卡位點並通知；買訊風險報酬比 <1:1 只列清單標「風報比低」，不計未讀不跳通知；盤整日交替訊號 ≥4 次時詳情清單頂部顯示盤整洗盤摘要/掃描池擴大為成交值前200（卡位提醒、企鵝候選、大戶比對、每日精選與成交值排行皆為前200；今日精選存檔不變，下一輪重算起用前200池）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
@@ -4403,8 +4462,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     showProgress('建立成交值排行候選池…', 0.15);
     S.pool = await D.fetchTurnoverPool((done, total) => showProgress('掃描上櫃成交值 ' + done + '/' + total + '…', 0.15 + 0.25 * done / total));
     showProgress('抓取即時報價…', 0.45);
-    S.txf = await D.fetchTxfQuote();
-    await refreshQuotes();
+    await Promise.all([D.fetchTxfQuote().then(q => { S.txf = q; }), refreshQuotes()]);
     renderTiles();
     renderRanking();
     renderWatch();
@@ -4416,33 +4474,49 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     if (!S.indexBars.length) await refreshMarketScore().catch(() => {});
     computeMarketScore();
     showProgress('計算排行評分（日K＋法人籌碼）…', 0.6);
-    // 法人 prefetch runs concurrently; T86 day-cache dedupes shared fetches.
-    D.prefetchInstiForPool(S.pool.filter(p => p.ex === 'tse').map(p => p.code),
+    // 法人 prefetch at idle, off the boot critical path (its sentinel
+    // cache check is cheap now, but T86 fetches still compete with
+    // scoring); T86 day-cache dedupes shared fetches either way.
+    const idlePrefetch = () => D.prefetchInstiForPool(S.pool.filter(p => p.ex === 'tse').map(p => p.code),
       S.indexBars.slice(-20).map(b => b.date)).catch(() => {});
+    if (window.requestIdleCallback) requestIdleCallback(idlePrefetch, { timeout: 4000 });
+    else setTimeout(idlePrefetch, 2000);
     if (scoringP) await scoringP; else await computeRankingScores();
     renderRanking(); renderWatch();
     hideProgress();
     S.booted = true;
+    // Feed first: when the server feed is fresh its picks/signals are
+    // canonical, so boot skips the local picks computation (200 input
+    // builds + a cold TDCC fetch) entirely. Feed stale -> local picks
+    // deferred to idle / penguin-tab open (ensurePicks), not boot.
+    await fetchFeed().catch(() => {});
     await maybeSettle();
     checkScans();
     scanTightWatch(true).catch(() => {});
-    // picks after scores (uses cached bars/chips); then replay today's
-    // signals from the full minutes so a late-opening device converges
-    // to the same list (old signals list silently, no toast burst).
-    computePicks().then(() => { renderPicks(); scanIntradaySignals(null).catch(() => {}); })
-      .catch(() => { renderPicks(); scanIntradaySignals(null).catch(() => {}); });
     renderPicks();
+    if (feedFresh()) {
+      // applyFeed already merged picks + feed signals; local replay
+      // covers only scope codes the feed does not.
+      scanIntradaySignals(null).catch(() => {});
+    } else {
+      picksDeferred = true;
+      const idlePicks = () => ensurePicks().then(() => { renderPicks(); scanIntradaySignals(null).catch(() => {}); });
+      if (window.requestIdleCallback) requestIdleCallback(idlePicks, { timeout: 6000 });
+      else setTimeout(idlePicks, 3000);
+      scanIntradaySignals(null).catch(() => {});
+    }
   }
   async function manualRefresh() {
     const btn = $('btn-refresh');
     btn.disabled = true;
     try {
-      S.txf = await D.fetchTxfQuote();
-      await refreshQuotes();
+      await Promise.all([D.fetchTxfQuote().then(q => { S.txf = q; }), refreshQuotes()]);
       for (const code of [...S.computed.keys()]) recomputeWithLive(code);
+      MiniDaily.repaintVisible();
       const bNow = breadthPctFromQuotes();
       if (bNow != null) { S.breadthPct = bNow; computeMarketScore(); }
       renderTiles(); renderRanking(); renderWatch(); renderHomeChart().catch(() => {});
+      viewDirty.home = false; viewDirty.watch = false;
       if (S.detail && S.detail.kind === 'tw') {
         renderDetailHead();
         if (S.judge && S.judge.result) await runJudge();
@@ -4469,12 +4543,17 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     if (S.booted && inSession() && document.visibilityState === 'visible' && now - lastQuoteRefresh > 30000) {
       lastQuoteRefresh = now;
       try {
-        S.txf = await D.fetchTxfQuote();
-        await refreshQuotes();
+        // TXF quote and pool quotes are independent: fetch in parallel
+        // instead of serializing the cycle on two round-trips.
+        await Promise.all([D.fetchTxfQuote().then(q => { S.txf = q; }), refreshQuotes()]);
         for (const code of [...S.computed.keys()]) recomputeWithLive(code);
         const bNow = breadthPctFromQuotes();
         if (bNow != null) { S.breadthPct = bNow; computeMarketScore(); }
-        renderTiles(); renderRanking(); renderWatch();
+        // Visible view only; hidden views re-render on switch (dirty).
+        if (activeView === 'home') { renderTiles(); renderRanking(); MiniDaily.repaintVisible(); }
+        else viewDirty.home = true;
+        if (activeView === 'watch') { renderWatch(); MiniDaily.repaintVisible(); }
+        else viewDirty.watch = true;
         evaluateTightCheap();
         maybeReplaySignals();
         if (!$('view-home').classList.contains('hidden')) renderHomeChart().catch(() => {});
@@ -4490,7 +4569,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       const view = tab.getAttribute('data-view');
       S.judge = null;
       showView(view);
-      if (view === 'penguin') { maybeSettle().then(renderPenguin); renderPenguin(); }
+      if (view === 'penguin') { maybeSettle().then(renderPenguin); renderPenguin(); ensurePicks().then(() => { renderPicks(); scanIntradaySignals(null).catch(() => {}); }); }
       if (view === 'after') renderAfter();
       if (view === 'intl') renderIntl();
       if (view === 'info') renderInfo();

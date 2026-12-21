@@ -3,10 +3,11 @@
 //  CORS:* (browser-usable): Cnyes ws.api (quotes/minutes/TXF/US), www.twse.com.tw
 //    rwd tables (STOCK_DAY/T86/TWT44U/BFI82U/MI_MARGN/TWT93U/MI_INDEX/FMTQIK/
 //    MI_5MINS_HIST/BWIBBU_d), TDCC OpenAPI.
-//  No ACAO (browser-blocked): MIS, TWSE OpenAPI, TPEx, TAIFEX, Yahoo, Nasdaq,
-//    news sites/RSS, ForexFactory. Those paths are attempted once, then the
-//    app degrades honestly (Cnyes quotes, FinMind fallbacks, embedded
-//    snapshots, clear labels) — never fabricated data.
+//  No ACAO (browser-blocked): MIS, TWSE OpenAPI, TPEx, Yahoo, Nasdaq,
+//    news sites/RSS, ForexFactory. Blocked paths are not attempted at
+//    all (2026-12-21 slimming); the app degrades honestly (Cnyes quotes,
+//    FinMind fallbacks, embedded snapshots, clear labels) — never
+//    fabricated data.
 (function (global) {
   'use strict';
   const TT = global.TaipeiTime;
@@ -255,7 +256,7 @@
   async function loadSectors() {
     if (sectorCache) return sectorCache;
     try {
-      const json = await fetchJson('data/sector_map.json');
+      const json = await fetchJson('data/sector_map.json?v=36');
       const defs = (json.industries || []).map(ind => ({
         name: ind.name, group: ind.group || '其他',
         stocks: (ind.stocks || []).map(s => ({ code: s.code, name: s.name, ex: s.ex }))
@@ -280,7 +281,7 @@
   async function loadIndustryMap() {
     if (industryCache) return industryCache;
     try {
-      const json = await fetchJson('data/industry_map.json');
+      const json = await fetchJson('data/industry_map.json?v=36');
       industryCache = { date: json.date || null, tech8: json.tech8 || [], industry: json.industry || {} };
     } catch (e) { industryCache = { date: null, tech8: [], industry: {} }; }
     return industryCache;
@@ -401,7 +402,7 @@
   }
 
   // Day-trade screen universe removed 2026-12-21 with the day-trade picks card.
-  // ---------- FinMind (fallback for OTC bars/chips, US bars, news, futures) ----------
+  // ---------- FinMind (fallback for OTC bars/chips, US bars, news) ----------
   let finmindUsable = null;
   let finmindFailures = 0;
   async function finmind(dataset, dataId, startDate, endDate) {
@@ -450,32 +451,10 @@
     }
     return out;
   }
-  function parseTpexStockDay(json) {
-    const root = typeof json === 'string' ? JSON.parse(json) : json;
-    if (!root || String(root.stat || '').toLowerCase() !== 'ok') return [];
-    const table = (root.tables || [])[0];
-    if (!table) return [];
-    const fields = table.fields || [];
-    const idx = name => fields.findIndex(f => String(f).replace(/ /g, '').includes(name));
-    const iDate = idx('日期'), iVol = idx('成交張數'), iOpen = idx('開盤'), iHigh = idx('最高'), iLow = idx('最低'), iClose = idx('收盤');
-    if (iDate < 0 || iClose < 0) return [];
-    const out = [];
-    for (const r of (table.data || [])) {
-      const date = rocToIso(r[iDate]);
-      const close = num(r[iClose]);
-      if (!date || close == null) continue;
-      out.push({ date, open: num(r[iOpen]) ?? close, high: num(r[iHigh]) ?? close,
-        low: num(r[iLow]) ?? close, close, volumeShares: (iVol >= 0 ? longNum(r[iVol]) : 0) * 1000, isLive: false });
-    }
-    return out;
-  }
-
+  // TPEx direct reads are CORS-blocked (no ACAO, verified 2026-12-21):
+  // OTC bars come from the build-time snapshot + FinMind gap-fill only,
+  // never a doomed direct probe.
   async function fetchMonthBars(code, ex, monthIso) {
-    if (ex === 'otc') {
-      const url = 'https://www.tpex.org.tw/www/zh-tw/afterTrading/tradingStock?code=' + code +
-        '&date=' + monthIso.slice(0, 4) + '/' + monthIso.slice(5, 7) + '/01&id=&response=json';
-      return parseTpexStockDay(await fetchJson(url, { timeoutMs: 8000 }));
-    }
     const url = 'https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=' + ymdOf(monthIso) + '&stockNo=' + code + '&response=json';
     return parseTwseStockDay(await fetchJson(url));
   }
@@ -524,7 +503,6 @@
   }
 
   /** ~13 months of daily bars. Listed: TWSE STOCK_DAY. OTC: TPEx snapshot + FinMind gap-fill. Cached per code. */
-  let tpexBarsFailed = false;
   async function fetchBars(code, ex, opts) {
     opts = opts || {};
     const cacheKey = 'bars_' + code.toLowerCase();
@@ -558,21 +536,9 @@
           }
         } catch (e) { /* snapshot bars still serve; the stale-date label stays honest */ }
       }
-      if (bars.length < 60 && !tpexBarsFailed) {
-        // TPEx attempt (currently CORS-blocked): probe one month; on failure,
-        // skip TPEx for every later OTC stock this session (no retry storms).
-        try {
-          const curMonth = monthStartIso(today);
-          const probe = await fetchMonthBars(code, ex, curMonth);
-          if (!probe.length) throw new Error('TPEx empty');
-          const lists = [probe];
-          for (let i = 1; i < 13; i++) {
-            try { lists.push(await fetchMonthBars(code, ex, addMonthsIso(curMonth, -i))); } catch (e) { /* skip */ }
-          }
-          const tp = mergeBars(lists);
-          if (tp.length > bars.length) bars = tp;
-        } catch (e) { tpexBarsFailed = true; }
-      }
+      // No TPEx direct fallback: the endpoint sends no CORS headers, so
+      // a probe would only burn a doomed request per session. Snapshot
+      // + FinMind gap-fill above are the OTC bar sources.
     } else {
       const monthsBack = opts.monthsBack || 13;
       const curMonth = monthStartIso(today);
@@ -677,7 +643,7 @@
   }
   function snapshotIndexBars() {
     if (!_indexSnapshotPromise) {
-      _indexSnapshotPromise = fetchJson('data/index-bars.json', { timeoutMs: 6000 })
+      _indexSnapshotPromise = fetchJson('data/index-bars.json?v=36', { timeoutMs: 6000 })
         .then(parseIndexSnapshot)
         .catch(() => null)
         .then(bars => {
@@ -799,10 +765,10 @@
     pts.sort((a, b) => a.epochSec - b.epochSec);
     return { points: pts, prevClose: prevClose ?? null };
   }
-  const minutesCache = new Map(); // symbol -> {at, value} (20s TTL)
+  const minutesCache = new Map(); // symbol -> {at, value} (60s TTL: signal replay runs every 60s, so a shorter TTL never hit across replays and refetched the full 4-day window each minute)
   async function fetchMinutes(symbol, prevClose) {
     const hit = minutesCache.get(symbol);
-    if (hit && Date.now() - hit.at < 20000) return hit.value;
+    if (hit && Date.now() - hit.at < 60000) return hit.value;
     const now = nowSec();
     // 4-day window covers a normal weekend; widen once to 8 days (long
     // holidays) when the first response has no usable session.
@@ -884,16 +850,16 @@
   async function prefetchInstiForPool(codes, tradingDates) {
     if (!codes || !codes.length || !tradingDates || !tradingDates.length) return;
     const codeSet = new Set(codes.map(c => String(c).toUpperCase()));
-    // Cache-first: only fetch dates that at least one code still misses.
+    // Cache-first with a sentinel check: parse ONE code's cached series
+    // and fetch only dates newer than its last cached date. The old
+    // per-date x per-code check ran ~3,000 LS parses at boot; individual
+    // gaps a sentinel cannot see are healed by fetchInstiSeries during
+    // scoring (same T86 day-cache), so warm behavior is unchanged.
     const expDate = expectedInstiDate();
     const wanted = tradingDates.filter(d => d <= expDate);
-    const datesToFetch = wanted.filter(d => {
-      for (const code of codeSet) {
-        const s = cachedInstiSeries(code);
-        if (!s || !s.some(p => p.date === d)) return true;
-      }
-      return false;
-    });
+    const sentinel = cachedInstiSeries(codes[0]);
+    const sentinelLast = sentinel && sentinel.length ? sentinel[sentinel.length - 1].date : null;
+    const datesToFetch = sentinelLast ? wanted.filter(d => d > sentinelLast) : wanted;
     if (!datesToFetch.length) return;
     const byCode = new Map();
     for (let i = 0; i < datesToFetch.length; i += 5) {
@@ -1189,14 +1155,26 @@
     return { date, rows };
   }
   async function fetchLatestSbl() {
+    // Daily LS cache: SBL （融券） publishes once per trading day, so a
+    // cached day at/after the expected last bar date is final. Without
+    // this, every detail open re-ran the <=8-day probe chain. A null
+    // result is negative-cached for 10 min so pre-publish opens do not
+    // re-probe either.
+    const cached = LS.get('sbl_cache_v1', null);
+    if (cached && cached.day && cached.day.date >= expectedLastBarDate()) return cached.day;
+    if (cached && !cached.day && Date.now() - (cached.savedAt || 0) < 600000) return null;
     let d = todayIso();
     for (let i = 0; i < 8; i++) {
       try {
         const day = parseSblAll(await fetchJson('https://www.twse.com.tw/exchangeReport/TWT93U?response=json&date=' + ymdOf(d)));
-        if (day && Object.keys(day.rows).length) return day;
+        if (day && Object.keys(day.rows).length) {
+          LS.set('sbl_cache_v1', { savedAt: Date.now(), day });
+          return day;
+        }
       } catch (e) { /* probe */ }
       d = addDaysIso(d, -1);
     }
+    LS.set('sbl_cache_v1', { savedAt: Date.now(), day: null });
     return null;
   }
 
@@ -1248,88 +1226,7 @@
     return _breadthInFlight;
   }
 
-  // ---------- futures institutional (TAIFEX blocked → FinMind attempt) ----------
-  function parseTaifexCsv(csv) {
-    const out = [];
-    for (const line of String(csv).split(/\r?\n/)) {
-      const t = line.trim();
-      if (!t || t.startsWith('日期')) continue;
-      const p = t.split(',');
-      if (p.length < 15) continue;
-      const numL = i => { const v = parseInt(String(p[i] || '').replace(/,/g, '').trim(), 10); return isNaN(v) ? 0 : v; };
-      const date = (p[0] || '').trim();
-      if (!/^\d{4}\/\d{2}\/\d{2}$/.test(date)) continue;
-      out.push({ date, product: (p[1] || '').trim(), party: (p[2] || '').trim(),
-        tradeNet: numL(7), oiNet: numL(13), oiLong: numL(9), oiShort: numL(11) });
-    }
-    return out;
-  }
-  function isTaifexErrorPage(text) {
-    const t = String(text).trimStart();
-    return t.startsWith('<') || text.includes('DateTime error') || text.includes('futContractsDateView');
-  }
-  async function fetchFuturesTaifex(commodityId) {
-    const today = todayIso();
-    const ends = [today];
-    let d = today;
-    while (ends.length <= 5) {
-      d = addDaysIso(d, -1);
-      const dow = dowMon1(d);
-      if (dow >= 1 && dow <= 5) ends.push(d);
-    }
-    for (const end of ends) {
-      try {
-        const start = addDaysIso(end, -14).replace(/-/g, '/');
-        const url = 'https://www.taifex.com.tw/cht/3/futContractsDateDown?queryStartDate=' + start +
-          '&queryEndDate=' + end.replace(/-/g, '/') + '&commodityId=' + commodityId;
-        const ctl = new AbortController();
-        const timer = setTimeout(() => ctl.abort(), 12000);
-        let csv;
-        try {
-          const r = await fetch(url, { signal: ctl.signal });
-          if (!r.ok) throw new Error('HTTP ' + r.status);
-          csv = new TextDecoder('big5').decode(await r.arrayBuffer());
-        } finally { clearTimeout(timer); }
-        if (isTaifexErrorPage(csv)) continue;
-        const rows = parseTaifexCsv(csv);
-        const byDate = new Map();
-        for (const r of rows) {
-          if (!byDate.has(r.date)) byDate.set(r.date, []);
-          byDate.get(r.date).push(r);
-        }
-        const days = [...byDate.entries()].map(([date, rs]) => ({ date, product: commodityId, rows: rs }))
-          .sort((a, b) => a.date < b.date ? -1 : 1);
-        if (days.length) return days;
-      } catch (e) { /* try earlier end */ }
-    }
-    return [];
-  }
-  function parseFinmindFutures(rows, commodityId) {
-    const byDate = new Map();
-    for (const r of rows || []) {
-      const date = rocToIso(r.date);
-      if (!date) continue;
-      const party = String(r.institutional_investors || r.name || '');
-      const oiLong = longNum(r.long_open_interest_balance_volume ?? r.long_oi);
-      const oiShort = longNum(r.short_open_interest_balance_volume ?? r.short_oi);
-      const tradeNet = longNum(r.long_deal_volume) - longNum(r.short_deal_volume);
-      const key = date.replace(/-/g, '/');
-      if (!byDate.has(key)) byDate.set(key, []);
-      byDate.get(key).push({ date: key, product: commodityId, party, tradeNet, oiNet: oiLong - oiShort, oiLong, oiShort });
-    }
-    return [...byDate.entries()].map(([date, rs]) => ({ date, product: commodityId, rows: rs }))
-      .sort((a, b) => a.date < b.date ? -1 : 1);
-  }
-  async function fetchFuturesLatest(commodityId) {
-    const taifex = await fetchFuturesTaifex(commodityId);
-    if (taifex.length) return { days: taifex, source: '期交所', error: false };
-    try {
-      const rows = await finmind('TaiwanFuturesInstitutionalInvestors', commodityId, addDaysIso(todayIso(), -21), todayIso());
-      const days = parseFinmindFutures(rows, commodityId);
-      if (days.length) return { days, source: 'FinMind（期交所資料）', error: false };
-    } catch (e) { /* unavailable */ }
-    return { days: [], source: '', error: true };
-  }
+  // Futures institutional data removed 2026-12-21 (source blocks cross-origin reads).
 
   // ---------- TDCC 大戶 ----------
   const BIG_TIERS = { 12: '400,001', 13: '600,001', 14: '800,001', 15: '1,000,001' };
@@ -1375,7 +1272,7 @@
   async function loadTdccSnapshot() {
     if (tdccSnapshotCache) return tdccSnapshotCache;
     try {
-      const snap = await fetchJson('data/tdcc-snapshot.json', { timeoutMs: 15000 });
+      const snap = await fetchJson('data/tdcc-snapshot.json?v=36', { timeoutMs: 15000 });
       tdccSnapshotCache = snap;
       return snap;
     } catch (e) { return null; }
@@ -1477,10 +1374,7 @@
   }
 
   // ---------- US (Cnyes primary; FinMind bars) ----------
-  async function fetchUsQuoteCnyes(symbol) {
-    const json = await fetchJson('https://ws.api.cnyes.com/ws/api/v1/quote/quotes/USS:' + symbol.toUpperCase() + ':STOCK');
-    const data = json && json.data;
-    const r = Array.isArray(data) ? data[0] : data;
+  function usQuoteFromCnyesRow(r, symbol) {
     if (!r) return null;
     const prevClose = num(r['21']);
     const change = num(r['11']);
@@ -1489,6 +1383,63 @@
       changePct: num(r['56']), prevClose, volume: longNum(r['200013']) || longNum(r['800001']) || null,
       open: num(r['12']) != null ? num(r['21']) + num(r['12']) : null,
       epochSec: num(r['200007']) ? Math.trunc(num(r['200007'])) : null, source: '鉅亨美股' };
+  }
+  // 60s memo keyed by Cnyes symbol: homepage tiles, intl tiles and the
+  // watchlist share QQQ/EWJ/EWY — one fetch serves all three surfaces.
+  const usQuoteMemo = new Map(); // SYMBOL -> {at, quote}
+  async function fetchUsQuoteCnyes(symbol) {
+    const sym = symbol.toUpperCase();
+    const hit = usQuoteMemo.get(sym);
+    if (hit && Date.now() - hit.at < 60000) return hit.quote;
+    const json = await fetchJson('https://ws.api.cnyes.com/ws/api/v1/quote/quotes/USS:' + sym + ':STOCK');
+    const data = json && json.data;
+    const r = Array.isArray(data) ? data[0] : data;
+    const q = usQuoteFromCnyesRow(r, sym);
+    if (q) usQuoteMemo.set(sym, { at: Date.now(), quote: q });
+    return q;
+  }
+  // Batched US quotes: the Cnyes quotes endpoint accepts a comma list
+  // (same pattern as the TW path), so a 31-symbol watchlist is 1 request
+  // instead of 31. Returns { SYMBOL: quote|null } keyed by the Cnyes
+  // symbol actually fetched (fetchSymbol || symbol).
+  async function fetchUsQuotes(items) {
+    const out = {};
+    const want = [];
+    const seen = new Set();
+    for (const item of items || []) {
+      if (!(item.kind === 'STOCK' || item.fetchSymbol)) continue;
+      const sym = (item.fetchSymbol || item.symbol).toUpperCase();
+      if (seen.has(sym)) continue;
+      seen.add(sym);
+      const hit = usQuoteMemo.get(sym);
+      if (hit && Date.now() - hit.at < 60000) out[sym] = hit.quote;
+      else want.push(sym);
+    }
+    for (let i = 0; i < want.length; i += 40) {
+      const chunk = want.slice(i, i + 40);
+      try {
+        const json = await fetchJson('https://ws.api.cnyes.com/ws/api/v1/quote/quotes/' + chunk.map(s => 'USS:' + s + ':STOCK').join(','));
+        const data = json && json.data;
+        if (Array.isArray(data)) {
+          for (const r of data) {
+            const req = String(r['800013'] || '');
+            const sym = (req.split(':')[1] || String(r['200010'] || '')).toUpperCase();
+            if (!sym || !seen.has(sym)) continue;
+            const q = usQuoteFromCnyesRow(r, sym);
+            if (q) { usQuoteMemo.set(sym, { at: Date.now(), quote: q }); out[sym] = q; }
+          }
+        }
+      } catch (e) { /* fall through: per-symbol fallback below */ }
+      if (i + 40 < want.length) await sleep(250);
+    }
+    // Any symbol the batch missed (or a failed batch) falls back to the
+    // single-symbol path so behavior never regresses vs the old code.
+    for (const sym of want) {
+      if (!out[sym]) {
+        try { out[sym] = await fetchUsQuoteCnyes(sym); } catch (e) { out[sym] = null; }
+      }
+    }
+    return out;
   }
   async function fetchUsQuote(item) {
     // item: {symbol, kind, yahooSymbol, fetchSymbol?} — index/futures entries
@@ -1532,39 +1483,11 @@
     return bars.length ? bars : (cached && cached.bars ? cached.bars : []);
   }
 
-  // ---------- US calendar (ForexFactory attempt + embedded + NFP rule) ----------
-  const FF_ZH = {
-    'CPI m/m': '美國消費者物價指數（月增）', 'CPI y/y': '美國消費者物價指數（年增）',
-    'Core CPI m/m': '美國核心 CPI（月增）', 'PPI m/m': '美國生產者物價指數（月增）',
-    'Non-Farm Employment Change': '美國非農就業人數變化', 'Unemployment Rate': '美國失業率',
-    'Federal Funds Rate': '聯邦基金利率', 'FOMC Statement': 'FOMC 聲明',
-    'FOMC Press Conference': 'FOMC 記者會', 'Retail Sales m/m': '美國零售銷售（月增）',
-    'GDP q/q': '美國 GDP（季增）', 'ISM Manufacturing PMI': 'ISM 製造業 PMI',
-    'ISM Services PMI': 'ISM 服務業 PMI', 'ADP Non-Farm Employment Change': 'ADP 就業人數變化',
-    'Unemployment Claims': '初領失業救濟金人數', 'Core PPI m/m': '美國核心 PPI（月增）',
-    'PPI y/y': '美國生產者物價指數（年增）', 'Core CPI y/y': '美國核心 CPI（年增）',
-    'Average Hourly Earnings m/m': '平均時薪（月增）', 'CB Consumer Confidence': '消費者信心指數',
-    'JOLTS Job Openings': 'JOLTS 職缺數', 'PCE Price Index m/m': 'PCE 物價指數（月增）',
-    'Core PCE Price Index m/m': '核心 PCE 物價指數（月增）'
-  };
-  function parseForexFactory(json) {
-    const arr = typeof json === 'string' ? JSON.parse(json) : json;
-    const out = [];
-    for (const o of (arr || [])) {
-      const title = String(o.title || '').trim();
-      const country = String(o.country || '').trim().toUpperCase();
-      const impact = String(o.impact || '').trim();
-      if (!title || country !== 'USD') continue;
-      if (impact !== 'High' && impact !== 'Medium') continue;
-      const epoch = Math.floor(Date.parse(o.date) / 1000);
-      if (isNaN(epoch)) continue;
-      out.push({ epochSec: epoch, nameZh: FF_ZH[title] || title, country: '美',
-        stars: impact === 'High' ? 3 : 2,
-        forecast: String(o.forecast || '').trim(), previous: String(o.previous || '').trim(),
-        actual: String(o.actual || '').trim(), ffTitle: title });
-    }
-    return out;
-  }
+  // ---------- US calendar (embedded official schedule + BLS actuals) ----------
+  // The ForexFactory feed sends no CORS headers (acao: null, verified
+  // 2026-12-21), so it is not attempted: the embedded CPI/PPI/FOMC/NFP
+  // schedule plus BLS actuals carry the calendar. `ffTitle` remains the
+  // internal event key BLS matching uses.
   function etEpoch(y, mo, d, h, mi) {
     const isDst = mo > 3 && mo < 11;
     return Date.UTC(y, mo - 1, d, h + (isDst ? 4 : 5), mi) / 1000;
@@ -1640,9 +1563,8 @@
       ['CPI m/m', 'Core CPI m/m', 'Non-Farm Employment Change', 'Unemployment Rate'].includes(e.ffTitle));
     if (!need.length) return events;
     const series = {};
-    try { series.cpi = await fetchBlsSeries('CUSR0000SA0'); } catch (e) { series.cpi = []; }
-    try { series.pay = await fetchBlsSeries('PAYEMS'); } catch (e) { series.pay = []; }
-    try { series.unr = await fetchBlsSeries('LNS14000000'); } catch (e) { series.unr = []; }
+    const bls = id => fetchBlsSeries(id).catch(() => []);
+    [series.cpi, series.pay, series.unr] = await Promise.all([bls('CUSR0000SA0'), bls('PAYEMS'), bls('LNS14000000')]);
     const mom = rows => rows.length >= 2 ? (rows[rows.length - 1].value / rows[rows.length - 2].value - 1) * 100 : null;
     const fmtPct = v => (v >= 0 ? '+' : '') + v.toFixed(1) + '%';
     for (const e of need) {
@@ -1670,29 +1592,12 @@
       const staleActual = cached.events.some(e => e.epochSec < nowSec() - 120 && !e.actual && e.ffTitle);
       if (!staleActual) return { events: cached.events, ffOk: cached.ffOk, checkedAt: cached.checkedAt || null };
     }
-    let ff = [];
-    try { ff = ff.concat(parseForexFactory(await fetchJson('https://nfs.faireconomy.media/ff_calendar_thisweek.json', { timeoutMs: 8000 }))); } catch (e) {}
-    try { ff = ff.concat(parseForexFactory(await fetchJson('https://nfs.faireconomy.media/ff_calendar_nextweek.json', { timeoutMs: 8000 }))); } catch (e) {}
-    const embedded = embeddedEvents();
-    const usedFf = new Set();
-    const result = [];
-    for (const e of embedded) {
-      const matchIdx = ff.findIndex((f, i) => !usedFf.has(i) && f.ffTitle === e.ffTitle &&
-        Math.abs(f.epochSec - e.epochSec) < 86400 * 3);
-      if (matchIdx >= 0) {
-        usedFf.add(matchIdx);
-        const f = ff[matchIdx];
-        result.push(Object.assign({}, e, { epochSec: f.epochSec, nameZh: e.nameZh.replace('（依 BLS 慣例預估日期）', ''),
-          forecast: e.forecast || f.forecast, previous: e.previous || f.previous, actual: f.actual || e.actual }));
-      } else result.push(e);
-    }
-    ff.forEach((f, i) => { if (!usedFf.has(i)) result.push(f); });
     const cutoff = nowSec() - 86400 * 2;
-    const events = result.filter(e => e.epochSec >= cutoff).sort((a, b) => a.epochSec - b.epochSec);
+    const events = embeddedEvents().filter(e => e.epochSec >= cutoff).sort((a, b) => a.epochSec - b.epochSec);
     await applyBlsActuals(events);
     const checkedAt = nowSec();
-    LS.set('calendar_cache_v1', { savedDate: todayIso(), events, ffOk: ff.length > 0, checkedAt });
-    return { events, ffOk: ff.length > 0, checkedAt };
+    LS.set('calendar_cache_v1', { savedDate: todayIso(), events, ffOk: false, checkedAt });
+    return { events, ffOk: false, checkedAt };
   }
 
   // ---------- valuation ----------
@@ -1785,35 +1690,76 @@
     if (!(code in set)) return { eligible: false, suspended: false, source: '證交所 TWTB4U' };
     return { eligible: true, suspended: !!set[code], source: '證交所 TWTB4U' };
   }
+  const mainForceInFlight = new Map(); // code -> Promise (detail header + watch-chips share one fetch)
   async function fetchMainForce(code, ex) {
     // Cnyes daily10mainForce （主力券商前十大， broker-level). ACAO:* verified.
-    const prefix = ex === 'otc' ? 'OTC' : 'TSE';
-    const json = await fetchJson('https://marketinfo.api.cnyes.com/mi/api/v1/chipsObserve/daily10mainForce/' + prefix + ':' + code + ':STOCK', { timeoutMs: 12000 });
-    const data = json && json.data;
-    if (!data) return null;
-    const side = key => (data[key] || []).map(o => ({
-      broker: String(o.name || o.brokerName || ''), buyLots: longNum(o.buyVolume), sellLots: longNum(o.sellVolume),
-      netLots: longNum(o.netBuySellVol ?? (longNum(o.buyVolume) - longNum(o.sellVolume)))
-    })).filter(x => x.broker);
-    const buys = side('netBuyTop'), sells = side('netSellTop');
-    if (!buys.length && !sells.length) return null;
-    return { date: rocToIso(data.date || ''), buys, sells, source: '鉅亨主力券商' };
+    // Daily LS cache: broker top-10 is post-close data for one trading
+    // day; a cached result dated at/after the expected last bar date is
+    // final, so repeat detail navs cost zero requests.
+    const cacheKey = 'mainforce_' + code.toLowerCase();
+    const cached = LS.get(cacheKey, null);
+    if (cached && cached.result && cached.result.date >= expectedLastBarDate()) return cached.result;
+    if (mainForceInFlight.has(cacheKey)) return mainForceInFlight.get(cacheKey);
+    const p = (async () => {
+      const prefix = ex === 'otc' ? 'OTC' : 'TSE';
+      const json = await fetchJson('https://marketinfo.api.cnyes.com/mi/api/v1/chipsObserve/daily10mainForce/' + prefix + ':' + code + ':STOCK', { timeoutMs: 12000 });
+      const data = json && json.data;
+      if (!data) return cached ? cached.result : null;
+      const side = key => (data[key] || []).map(o => ({
+        broker: String(o.name || o.brokerName || ''), buyLots: longNum(o.buyVolume), sellLots: longNum(o.sellVolume),
+        netLots: longNum(o.netBuySellVol ?? (longNum(o.buyVolume) - longNum(o.sellVolume)))
+      })).filter(x => x.broker);
+      const buys = side('netBuyTop'), sells = side('netSellTop');
+      if (!buys.length && !sells.length) return cached ? cached.result : null;
+      const result = { date: rocToIso(data.date || ''), buys, sells, source: '鉅亨主力券商' };
+      if (result.date) LS.set(cacheKey, { savedDate: todayIso(), result });
+      return result;
+    })();
+    mainForceInFlight.set(cacheKey, p);
+    try { return await p; } finally { mainForceInFlight.delete(cacheKey); }
   }
   async function fetchEpsYoy(code) {
     // FinMind EPS: cumulative YTD vs same quarters last year (APK basis).
+    // LS cache (7 days): EPS changes quarterly, so refetching 3 years of
+    // statements on every detail nav only burned FinMind quota.
+    const cacheKey = 'epsyoy_' + code.toLowerCase();
+    const cached = LS.get(cacheKey, null);
+    if (cached && cached.savedDate >= addDaysIso(todayIso(), -7)) return cached.result;
     const year = +todayIso().slice(0, 4);
     const rows = await finmind('TaiwanStockFinancialStatements', code, (year - 2) + '-01-01');
     const eps = (rows || []).filter(r => String(r.type || '').toUpperCase() === 'EPS' || String(r.origin_name || '').includes('每股盈餘'))
       .map(r => ({ date: rocToIso(r.date), value: num(r.value) })).filter(r => r.date && r.value != null)
       .sort((a, b) => a.date < b.date ? -1 : 1);
-    if (eps.length < 5) return null;
-    const latest = eps[eps.length - 1];
-    const ly = +latest.date.slice(0, 4), lm = latest.date.slice(5, 7);
-    const cumCurrent = eps.filter(r => r.date.slice(0, 4) === String(ly) && r.date.slice(5, 7) <= lm).reduce((s, r) => s + r.value, 0);
-    const cumPrior = eps.filter(r => r.date.slice(0, 4) === String(ly - 1) && r.date.slice(5, 7) <= lm).reduce((s, r) => s + r.value, 0);
-    if (!cumPrior) return null;
-    const q = Math.ceil(+lm / 3);
-    return { period: ly + 'Q' + q, cumCurrent, cumPrior, yoyPct: (cumCurrent - cumPrior) / Math.abs(cumPrior) * 100 };
+    let result = null;
+    if (eps.length >= 5) {
+      const latest = eps[eps.length - 1];
+      const ly = +latest.date.slice(0, 4), lm = latest.date.slice(5, 7);
+      const cumCurrent = eps.filter(r => r.date.slice(0, 4) === String(ly) && r.date.slice(5, 7) <= lm).reduce((s, r) => s + r.value, 0);
+      const cumPrior = eps.filter(r => r.date.slice(0, 4) === String(ly - 1) && r.date.slice(5, 7) <= lm).reduce((s, r) => s + r.value, 0);
+      if (cumPrior) {
+        const q = Math.ceil(+lm / 3);
+        result = { period: ly + 'Q' + q, cumCurrent, cumPrior, yoyPct: (cumCurrent - cumPrior) / Math.abs(cumPrior) * 100 };
+      }
+    }
+    LS.set(cacheKey, { savedDate: todayIso(), result });
+    return result;
+  }
+
+  // Memoized holder_snaps parse: the blob holds up to 12 weeks x ~2,000
+  // codes (multi-MB JSON); re-parsing it per caller (sector-leader loop,
+  // holder series) cost 50-200 parses per detail open. Keyed by the raw
+  // stored string, so a weekly TDCC refresh invalidates it naturally.
+  let holderSnapsMemo = { raw: null, parsed: {} };
+  function holderSnapsParsed() {
+    let raw = null;
+    try { raw = localStorage.getItem('twweb_holder_snaps'); } catch (e) { /* shim */ }
+    if (raw == null) return LS.get('holder_snaps', {});
+    if (holderSnapsMemo.raw !== raw) {
+      let parsed = {};
+      try { parsed = JSON.parse(raw) || {}; } catch (e) { parsed = {}; }
+      holderSnapsMemo = { raw, parsed };
+    }
+    return holderSnapsMemo.parsed;
   }
 
   // ---------- trading calendar helpers ----------
@@ -1831,16 +1777,16 @@
     fetchMinutes, fetchTwMinutes, fetchTaiexMinutes, fetchOtcMinutes, fetchTxfMinutes, fetchTxfQuote, fetchOtcIndexBars,
     fetchInstiSeries, cachedInstiSeries, prefetchInstiForPool, fetchLatestInstiDay, fetchLatestTrust, fetchLatestBfi82u,
     fetchMarginSnapshot, fetchMarginStockFinmind, fetchLatestSbl, fetchBreadth,
-    fetchFuturesLatest,
     fetchHolderChanges, computeBigHolderRankings, loadTdccSnapshot,
+    holderSnaps: holderSnapsParsed,
     holderSeries(code) {
-      const snaps = LS.get('holder_snaps', {});
+      const snaps = holderSnapsParsed();
       return Object.keys(snaps).sort()
         .filter(w => snaps[w][code])
         .map(w => ({ date: rocToIso(w), pct: snaps[w][code][0] }))
         .filter(x => x.date);
     },
-    fetchUsQuote, fetchUsBars,
+    fetchUsQuote, fetchUsQuotes, fetchUsBars,
     fetchCalendar, fetchValuation, tradingDatesFromBars,
     fetchDayTradeEligible, fetchMainForce, fetchEpsYoy, fetchBfiSeries, fetchMarginSeries
   };

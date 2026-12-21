@@ -36,8 +36,15 @@ if (fs.existsSync(feedPath)) {
   if (sample) {
     const s = sample.signals[0];
     ok(s.id && s.id.startsWith('sig|'), 'signal id scheme');
-    ok('rawSignals' in sample && Array.isArray(sample.rawSignals), 'rawSignals for tight-watch');
+    // Slim schema (2026-12-21): rawSignals dropped — `signals` spreads
+    // the raw engine signal, so tight-watch reads buy/type/reason off it.
+    ok(!('rawSignals' in sample), 'rawSignals dropped (signals is the superset)');
+    ok('buy' in s && 'type' in s && 'reason' in s && 'epochSec' in s, 'signals carry raw engine fields for tight-watch');
     ok(Array.isArray(sample.bars5), 'bars5 present');
+    if (sample.bars5.length) {
+      const b = sample.bars5[0];
+      ok('close' in b && 'vwap' in b && 'endEpoch' in b && !('open' in b) && !('volume' in b), 'bars5 slim fields (close/vwap/endEpoch only)');
+    }
   }
   ok(f.penguin && (f.penguin.status === 'pending' || f.penguin.status === 'active'), 'penguin status');
   if (f.penguin.status === 'pending') ok(f.penguin.startDate === '2026-12-22', 'penguin start 12/22');

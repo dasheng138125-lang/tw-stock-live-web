@@ -17,12 +17,12 @@ const AFTER = `
 <tr><td class="insti-name">自營商（自行買賣＋避險）</td><td>12,345,678,901</td><td>98,765,432,109</td><td class="down">-86,419,753,208</td></tr></table>
 <div class="mini-bars">${[1,2,3,4,5,6,7].map(i=>'<div class="mb-col"><div class="mb-bar up" style="height:30px"></div><div class="mb-label">12/'+(11+i)+'</div></div>').join('')}</div>
 <div class="summary-line">三大法人合計買超 207.71 億元，外資連買 4 天、投信連買 3 天，自營商避險賣超，整體籌碼偏多。</div></div>
-<div class="card"><div class="card-head"><h2>台指期法人未平倉</h2><button class="mini-btn">分享</button><button class="mini-btn">重試</button></div>
-<table class="kv-table"><tr><th>身份別</th><th>交易淨額</th><th>未平倉淨額</th><th>較前日</th><th>多單</th><th>空單</th></tr>
-<tr><td class="insti-name">外資</td><td class="up">+12,345</td><td class="up">+45,678</td><td class="up">+1,234</td><td>67,890</td><td>22,212</td></tr>
-<tr><td class="insti-name">投信</td><td class="down">-2,345</td><td class="up">+8,901</td><td class="down">-567</td><td>12,345</td><td>3,444</td></tr>
-<tr><td class="insti-name">自營商</td><td class="up">+3,456</td><td class="down">-5,678</td><td class="up">+890</td><td>7,890</td><td>13,568</td></tr></table>
-<div class="note">期交所三大法人期貨未平倉（約 15:00 公布）・結算週轉倉中，淨額變化需留意。</div></div>
+<div class="card"><div class="card-head"><h2>融資融券明細（上市）</h2><button class="mini-btn">分享</button></div>
+<table class="kv-table"><tr><th>股票</th><th>融資餘額</th><th>融資增減</th><th>融券餘額</th><th>融券增減</th><th>使用率</th></tr>
+<tr><td class="insti-name">台積電（2330）</td><td>12,345</td><td class="up">+1,234</td><td>5,678</td><td class="down">-234</td><td>3.4%</td></tr>
+<tr><td class="insti-name">日月光投控（3711）</td><td>98,765</td><td class="down">-2,345</td><td>8,901</td><td class="up">+567</td><td>18.9%</td></tr>
+<tr><td class="insti-name">主動中信台灣優選（00995A）</td><td>412,908</td><td class="up">+4,102</td><td>13,568</td><td class="down">-890</td><td>23.4%</td></tr></table>
+<div class="note">證交所 MI_MARGN（約 20:30–21:00 公布，上市；上櫃融資來源未開放跨站讀取）。證交所未公布個股融資金額，無個股融資維持率。</div></div>
 <div class="card"><div class="card-head"><h2>投信買賣超排行（上市）</h2><button class="mini-btn">分享</button></div>
 <div class="two-col"><div><h3 class="up">買超 Top 10</h3>
 ${rank('台積電','2330・買 124,092／賣 1,353 <span class="streak-chip up">連買8天</span>','+122,739 張','up')}
