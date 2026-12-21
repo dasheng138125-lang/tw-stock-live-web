@@ -256,7 +256,7 @@
   async function loadSectors() {
     if (sectorCache) return sectorCache;
     try {
-      const json = await fetchJson('data/sector_map.json?v=40');
+      const json = await fetchJson('data/sector_map.json?v=41');
       const defs = (json.industries || []).map(ind => ({
         name: ind.name, group: ind.group || '其他',
         stocks: (ind.stocks || []).map(s => ({ code: s.code, name: s.name, ex: s.ex }))
@@ -281,7 +281,7 @@
   async function loadIndustryMap() {
     if (industryCache) return industryCache;
     try {
-      const json = await fetchJson('data/industry_map.json?v=40');
+      const json = await fetchJson('data/industry_map.json?v=41');
       industryCache = { date: json.date || null, tech8: json.tech8 || [], industry: json.industry || {} };
     } catch (e) { industryCache = { date: null, tech8: [], industry: {} }; }
     return industryCache;
@@ -721,7 +721,7 @@
   }
   function snapshotIndexBars() {
     if (!_indexSnapshotPromise) {
-      _indexSnapshotPromise = fetchJson('data/index-bars.json?v=40', { timeoutMs: 6000 })
+      _indexSnapshotPromise = fetchJson('data/index-bars.json?v=41', { timeoutMs: 6000 })
         .then(parseIndexSnapshot)
         .catch(() => null)
         .then(bars => {
@@ -1376,7 +1376,7 @@
   async function loadTdccSnapshot() {
     if (tdccSnapshotCache) return tdccSnapshotCache;
     try {
-      const snap = await fetchJson('data/tdcc-snapshot.json?v=40', { timeoutMs: 15000 });
+      const snap = await fetchJson('data/tdcc-snapshot.json?v=41', { timeoutMs: 15000 });
       tdccSnapshotCache = snap;
       return snap;
     } catch (e) { return null; }

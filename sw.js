@@ -13,6 +13,7 @@
 // v29: server sync feed (2026-12-21) — web renders shared server picks/alerts/signals/penguin when live_feed.json is fresh.
 // v31: scan pool expanded 成交值 Top100 -> Top200 (user 2026-12-21 12:42) — 卡位提醒/penguin/大戶/每日精選 pools, ranking Top 200, quote batches <=40 paced, pool cache size-guarded so a Top100 cache never poses as Top200; today's picks archive untouched (wider pool from next recompute).
 // v30: intraday signal quality gate (user 2026-12-21) — 30-min whipsaw guard (vol ≥2.5× + ≥0.3% beyond VWAP), range-bound （盤整洗盤） markers dimmed and excluded from notifications, buy R:R <1:1 list-only （風報比低， no badge/toast), range alternation summary on detail. (App wiring rode the v29 commit; v30 ships the engine/chart/css so caches refresh.)
+// v41: low-R:R tags paint on first load (user 2026-12-21 17:37 — tags appeared only after tapping into a detail page): legacy score-cache entries without an rr field no longer take the post-close cache shortcut (recompute fills rr), recomputeWithLive persists rr on basis roll, and the server feed now publishes rrByCode (pool Top200 + picks, same verdict basis) so ranking/watch 「低」 tags render from the feed immediately; local computed/cache values override feed values.
 // v40: watchlist low-R:R 「低」 tag (user 2026-12-21 17:27) — watch tiles show the same amber 低 before the name as ranking rows (verdict PriceAdvice R:R < 2:1, title/aria carries the ratio, score-cache rr fallback, no advice/資料不足 -> no tag); 緊盯 rows unchanged.
 // v39: ranking low-R:R 「低」 tag (user 2026-12-21 17:14) — ranking rows (all modes) show a compact amber 低 before the name when the verdict PriceAdvice R:R < 2:1 (title/aria carries the ratio); same memoized verdict as detail, score cache carries rr, no advice/資料不足 -> no tag.
 // v38: ranking sort toggle 成交值｜分數｜漲幅 (user 2026-12-21 16:46; chosen mode persisted as default 預設排行， initial 成交值； pool membership stays turnover-Top200, 資料不足 sinks last, score mode re-sorts debounced as scores resolve).
@@ -21,13 +22,13 @@
 // v35: range-signal breakout upgrade (user 2026-12-21 15:17, 2317 09:45 cross was the real 卡位 entry buried by the range gate) — time-scaled range threshold (1.0%/1.2%/1.5%) + follow-through upgrade (≥1% within 60 min without a VWAP give-back → breakout-confirmed, notifies from the upgrade bar).
 // v34: rebrand to 達達即時看盤 + SEO (user 2026-12-21) — title/meta/OG/JSON-LD, robots.txt + sitemap.xml, noscript intro; URL unchanged.
 // v32: post-close K-bar bridge + close-bar cache (user 2026-12-21 14:15) — after 13:30 today's candle no longer vanishes while STOCK_DAY lags: synthesized from the quote OHLC, persisted to localStorage, replaced by the official bar on arrival; bars cache no longer freezes on savedDate===today.
-const CACHE = 'twstock-web-v40';
+const CACHE = 'twstock-web-v41';
 const SHELL = [
-  './', './index.html', './css/app.css?v=40',
-  './js/indicators.js?v=40', './js/score.js?v=40', './js/verdict.js?v=40', './js/livejudge.js?v=40', './js/intradaysignals.js?v=40', './js/tightwatch.js?v=40',
-  './js/weeklypicks.js?v=40', './js/paper.js?v=40', './js/data.js?v=40', './js/chart.js?v=40', './js/app.js?v=40',
+  './', './index.html', './css/app.css?v=41',
+  './js/indicators.js?v=41', './js/score.js?v=41', './js/verdict.js?v=41', './js/livejudge.js?v=41', './js/intradaysignals.js?v=41', './js/tightwatch.js?v=41',
+  './js/weeklypicks.js?v=41', './js/paper.js?v=41', './js/data.js?v=41', './js/chart.js?v=41', './js/app.js?v=41',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
-  './data/sector_map.json?v=40', './data/industry_map.json?v=40', './data/tdcc-snapshot.json?v=40', './data/index-bars.json?v=40', './manifest.webmanifest'
+  './data/sector_map.json?v=41', './data/industry_map.json?v=41', './data/tdcc-snapshot.json?v=41', './data/index-bars.json?v=41', './manifest.webmanifest'
 ];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -80,7 +81,7 @@ self.addEventListener('fetch', e => {
   }
   if (url.pathname.includes('/data/') && url.pathname.endsWith('.json')) {
     // Static data snapshots (sector/industry/tdcc/index-bars): cache-first
-    // under versioned URLs (?v=40 in SHELL + data.js fetches). They only
+    // under versioned URLs (?v=41 in SHELL + data.js fetches). They only
     // change at deploy, when the CACHE name bumps — no per-load
     // revalidation traffic. (live_feed.json and otc-bars handled above.)
     e.respondWith(

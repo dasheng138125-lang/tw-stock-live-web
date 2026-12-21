@@ -64,8 +64,8 @@ check('score mode re-sorts as scores resolve (debounced)', app.includes('rankRes
 check('scoreValueOf requires >=25 bars (資料不足 -> null)', app.includes('c.liveBars.length >= 25'));
 check('active button styling toggled', app.includes("b.classList.toggle('active'"));
 check('CSS for segmented control', css.includes('.rank-mode-btn.active'));
-check('SW v38', sw.includes('twstock-web-v40'));
-check('about v1.1.29 + 排行切換 note', app.includes('網頁版 v1.1.31') && app.includes('排行切換'));
+check('SW v38', sw.includes('twstock-web-v41'));
+check('about v1.1.29 + 排行切換 note', app.includes('網頁版 v1.1.32') && app.includes('排行切換'));
 
 console.log(`\nrank-mode: pass=${pass} fail=${fail}`);
 process.exit(fail ? 1 : 0);

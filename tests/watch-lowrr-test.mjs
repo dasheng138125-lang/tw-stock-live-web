@@ -72,7 +72,7 @@ check('advice source unchanged: memoized verdict PriceAdvice',
 check('advice source: >=25 bars gate (資料不足 -> null)',
   app.includes('if (!c.liveBars || c.liveBars.length < 25) return null;'));
 check('advice source: score-cache rr fallback (persistence)',
-  app.includes('ch && ch.rr != null ? ch.rr : null') && app.includes('rr: rr != null ? rr : null'));
+  app.includes('if (ch && ch.rr != null) return ch.rr;') && app.includes('rr: rr != null ? rr : null'));
 check('tag gated on isLow, title+aria carry ratio',
   app.includes("if (!window.RiskReward.isLow(rr)) return '';") &&
   app.includes('風報比 \' + window.RiskReward.format(rr) + \'（低於 2:1）'));
@@ -92,10 +92,10 @@ check('CSS tag compact amber chip 16px',
   css.includes('.lowrr-mark {') && css.includes('min-width: 16px') && css.includes('height: 16px') && css.includes('color: var(--amber)'));
 check('CSS wt-top can shrink', css.includes('.wt-top { display: flex; align-items: center; gap: 6px; min-width: 0; }'));
 
-check('SW v40', sw.includes('twstock-web-v40') && sw.includes('?v=40'));
-check('index assets v40', html.includes('?v=40') && !html.includes('?v=39'));
+check('SW v40', sw.includes('twstock-web-v41') && sw.includes('?v=41'));
+check('index assets v40', html.includes('?v=41') && !html.includes('?v=39'));
 check('about v1.1.31 + 自選低風報比 note',
-  app.includes('網頁版 v1.1.31') && app.includes('自選低風報比標記') && app.includes('與排行同一規則'));
+  app.includes('網頁版 v1.1.32') && app.includes('自選低風報比標記') && app.includes('與排行同一規則'));
 
 console.log(`\nwatch-lowrr: pass=${pass} fail=${fail}`);
 process.exit(fail ? 1 : 0);

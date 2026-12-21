@@ -14,6 +14,23 @@ const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
   let p = decodeURIComponent(url.pathname);
+  // Minimal empty feed at the server layer: page.route does not
+  // intercept service-worker fetches, and the real live_feed.json
+  // carries today's actual signals, which (since v1.1.32's early
+  // parallel feed fetch) merge into notification counts before the
+  // fixture evaluations and dedupe the fixture tight events.
+  if (p === '/data/live_feed.json') {
+    const now = Math.floor(Date.now() / 1000);
+    const d = new Date(); const iso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({
+      version: 1, generatedAt: now, generatedAtHm: '00:00', date: iso, basisDate: iso,
+      market: null, pool: [], picks: null, picksArchive: [],
+      alerts: { date: iso, list: [] }, signalsByCode: {}, rrByCode: {},
+      penguin: { status: 'pending', startDate: '2026-12-22' }, scanStatus: null
+    }));
+    return;
+  }
   if (p === '/') p = '/index.html';
   const file = path.join(ROOT, p);
   if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end(); return; }
@@ -85,8 +102,14 @@ check('engine: status line 站上均價線・十日線之上', eng.status.includ
 check('engine: partial snapshot preserves baseline', eng.preservedNext.score === 59 && eng.preservedNext.pattern === '均線糾結', JSON.stringify(eng.preservedNext));
 
 // ---------- UI: picker + persistence ----------
-await page.click('#tabbar .tab[data-view="watch"]');
-await page.waitForSelector('#tight-picker [data-tight-toggle="2330"]', { timeout: 10000 });
+// The SW controllerchange auto-reload can land mid-click and bounce
+// back to the home view; retry the tab click until the chip shows.
+for (let attempt = 0; attempt < 4; attempt++) {
+  await page.click('#tabbar .tab[data-view="watch"]').catch(() => {});
+  const shown = await page.waitForSelector('#tight-picker [data-tight-toggle="2330"]', { timeout: 4000 }).then(() => true).catch(() => false);
+  if (shown) break;
+  if (attempt === 3) await page.waitForSelector('#tight-picker [data-tight-toggle="2330"]', { timeout: 10000 });
+}
 check('tight card under query card', await page.evaluate(() => {
   const q = document.querySelector('#view-watch .watch-side .card').getBoundingClientRect();
   const t = document.querySelector('#tight-card').getBoundingClientRect();

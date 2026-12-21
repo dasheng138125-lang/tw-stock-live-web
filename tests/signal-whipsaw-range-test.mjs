@@ -270,8 +270,8 @@ try {
   check('app: upgrade note text', app.includes('後續突破確認') && app.includes('鴻海 12/21 09:45'));  
   check('chart: range markers gray', chart.includes('rangeBound') && chart.includes("'#7d838d'"));
   check('css: range/lowrr styles', css.includes('.sig-chip.range') && css.includes('.sig-range-summary') && css.includes('.lowrr-tag'));
-  check('sw v30', sw.includes('twstock-web-v40') && sw.includes('?v=40'));
-  check('about v1.1.21 + quality note', app.includes('網頁版 v1.1.31') && app.includes('盤中訊號品質門檻'));
+  check('sw v30', sw.includes('twstock-web-v41') && sw.includes('?v=41'));
+  check('about v1.1.21 + quality note', app.includes('網頁版 v1.1.32') && app.includes('盤中訊號品質門檻'));
 }
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

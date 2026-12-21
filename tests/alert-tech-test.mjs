@@ -92,13 +92,13 @@ check('penguin dailyQualifies ignores industry field',
 const app = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
 const data = fs.readFileSync(new URL('../js/data.js', import.meta.url), 'utf8');
 const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-check('data loads industry_map', data.includes("fetchJson('data/industry_map.json?v=40')") && data.includes('loadIndustryMap'));
+check('data loads industry_map', data.includes("fetchJson('data/industry_map.json?v=41')") && data.includes('loadIndustryMap'));
 check('app attaches industry to candidates', app.includes('cand.industry = S.industryMap[p.code] || null'));
 check('app card subtitle 僅科技股（電子八大類）', app.includes('卡位提醒・僅科技股（電子八大類）（虛擬）'));
 check('app home card subtitle', app.includes('今日卡位提醒・僅科技股（電子八大類）'));
 check('app missing-industry note', app.includes('產業資料不足 ') && app.includes('alertIndustryMissingCount'));
-check('sw v30 + industry_map cached', sw.includes('twstock-web-v40') && sw.includes('?v=40') && sw.includes('./data/industry_map.json'));
-check('about v1.1.21', app.includes('網頁版 v1.1.31') && app.includes('卡位提醒僅科技股'));
+check('sw v30 + industry_map cached', sw.includes('twstock-web-v41') && sw.includes('?v=41') && sw.includes('./data/industry_map.json'));
+check('about v1.1.21', app.includes('網頁版 v1.1.32') && app.includes('卡位提醒僅科技股'));
 
 console.log(`ALERT-TECH pass=${pass} fail=${fail}`);
 process.exit(fail ? 1 : 0);

@@ -14,6 +14,23 @@ const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
   let p = decodeURIComponent(url.pathname);
+  // Minimal empty feed at the server layer (page.route cannot
+  // intercept service-worker fetches): the real live_feed.json
+  // carries today's actual signals/alerts, which since v1.1.32's
+  // early parallel feed fetch merge into the ack counts these
+  // fixtures assert on.
+  if (p === '/data/live_feed.json') {
+    const now = Math.floor(Date.now() / 1000);
+    const iso = '2020-01-01'; // stale-dated: feedFresh() false, applyFeed no-ops, seeded fixtures stay canonical
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({
+      version: 1, generatedAt: now, generatedAtHm: '00:00', date: iso, basisDate: iso,
+      market: null, pool: [], picks: null, picksArchive: [],
+      alerts: { date: iso, list: [] }, signalsByCode: {}, rrByCode: {},
+      penguin: { status: 'pending', startDate: '2026-12-22' }, scanStatus: null
+    }));
+    return;
+  }
   if (p === '/') p = '/index.html';
   const file = path.join(ROOT, p);
   if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end(); return; }
@@ -134,8 +151,8 @@ check('all 8 signals shown', await page.evaluate(() =>
 // Version wiring.
 const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 const app = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
-check('sw v30', sw.includes('twstock-web-v40') && sw.includes('?v=40'));
-check('about v1.1.21 + 更多 note', app.includes('網頁版 v1.1.31') && app.includes('只顯示最新 10 則'));
+check('sw v30', sw.includes('twstock-web-v41') && sw.includes('?v=41'));
+check('about v1.1.21 + 更多 note', app.includes('網頁版 v1.1.32') && app.includes('只顯示最新 10 則'));
 
 await browser.close();
 server.close();

@@ -44,7 +44,7 @@ check('adviceRRValueOf reads memoized verdict PriceAdvice',
   app.includes('function adviceRRValueOf(code)') && app.includes('c.verdict ? c.verdict.priceAdvice : null'));
 check('adviceRRValueOf requires >=25 bars (資料不足 -> null)',
   app.includes('if (!c.liveBars || c.liveBars.length < 25) return null;'));
-check('adviceRRValueOf falls back to score-cache rr', app.includes('ch && ch.rr != null ? ch.rr : null'));
+check('adviceRRValueOf falls back to score-cache rr', app.includes('if (ch && ch.rr != null) return ch.rr;'));
 check('ScoreCache persists rr', app.includes('rr: rr != null ? rr : null'));
 check('ensureComputed stores advice ratio in cache',
   app.includes('window.RiskReward.adviceRatio(verdict.priceAdvice)'));
@@ -72,8 +72,8 @@ check('name still ellipsizes after inline tag', css.includes('.s-name { font-siz
 check('s-main can shrink (tag+name fit 360px row)', css.includes('.s-main { flex: 1; min-width: 0; }'));
 check('tag has breathing room before name', css.includes('margin-right: 4px'));
 
-check('SW v39', sw.includes('twstock-web-v40') && sw.includes('?v=40'));
-check('about v1.1.31 + 低風報比 note', app.includes('網頁版 v1.1.31') && app.includes('排行低風報比標記'));
+check('SW v39', sw.includes('twstock-web-v41') && sw.includes('?v=41'));
+check('about v1.1.31 + 低風報比 note', app.includes('網頁版 v1.1.32') && app.includes('排行低風報比標記'));
 
 console.log(`\nrank-lowrr: pass=${pass} fail=${fail}`);
 process.exit(fail ? 1 : 0);
