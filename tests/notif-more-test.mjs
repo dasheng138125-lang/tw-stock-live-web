@@ -134,8 +134,8 @@ check('all 8 signals shown', await page.evaluate(() =>
 // Version wiring.
 const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 const app = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
-check('sw v30', sw.includes('twstock-web-v38') && sw.includes('?v=38'));
-check('about v1.1.21 + 更多 note', app.includes('網頁版 v1.1.29') && app.includes('只顯示最新 10 則'));
+check('sw v30', sw.includes('twstock-web-v39') && sw.includes('?v=39'));
+check('about v1.1.21 + 更多 note', app.includes('網頁版 v1.1.30') && app.includes('只顯示最新 10 則'));
 
 await browser.close();
 server.close();

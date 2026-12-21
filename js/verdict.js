@@ -43,6 +43,9 @@
       return Math.min(priorHigh + (priorHigh - priorLow), priorHigh * 1.25);
     },
     passes(ratio) { return ratio != null && ratio >= 2.0 - 1e-9; },
+    isLow(ratio) { return ratio != null && ratio < 2.0 - 1e-9; },
+    adviceRatio(advice) { return advice && advice.riskRewardRatio != null ? advice.riskRewardRatio : null; },
+    lowAdviceRatio(advice) { const r = RiskReward.adviceRatio(advice); return RiskReward.isLow(r) ? r : null; },
     format(ratio) { return ratio.toFixed(1) + ':1'; }
   };
 
