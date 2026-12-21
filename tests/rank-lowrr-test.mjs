@@ -72,8 +72,8 @@ check('name still ellipsizes after inline tag', css.includes('.s-name { font-siz
 check('s-main can shrink (tag+name fit 360px row)', css.includes('.s-main { flex: 1; min-width: 0; }'));
 check('tag has breathing room before name', css.includes('margin-right: 4px'));
 
-check('SW v39', sw.includes('twstock-web-v41') && sw.includes('?v=41'));
-check('about v1.1.31 + 低風報比 note', app.includes('網頁版 v1.1.32') && app.includes('排行低風報比標記'));
+check('SW v39', sw.includes('twstock-web-v42') && sw.includes('?v=42'));
+check('about v1.1.31 + 低風報比 note', app.includes('網頁版 v1.1.33') && app.includes('排行低風報比標記'));
 
 console.log(`\nrank-lowrr: pass=${pass} fail=${fail}`);
 process.exit(fail ? 1 : 0);

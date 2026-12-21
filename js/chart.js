@@ -469,6 +469,16 @@
       if (p.volume > 0) { pv += ((p.high + p.low + p.close) / 3) * p.volume; vol += p.volume; }
       vwapPts.push(vol > 0 ? pv / vol : null);
     }
+    // 五分MA5 overlay (user 2026-12-21 MA5×VWAP signal): MA5 of the
+    // 5-min closes, drawn only when the signal toggle is on
+    // (opts.showMa5 from renderMinutesWithSignals).
+    let ma5Pts = [];
+    if (opts.showMa5 && global.IntradaySignals && global.IntradaySignals.aggregate) {
+      ma5Pts = global.IntradaySignals.aggregate(points, start)
+        .filter(b => b.ma5 != null && isFinite(b.ma5));
+      for (const b of ma5Pts) { hi = Math.max(hi, b.ma5); lo = Math.min(lo, b.ma5); }
+    }
+    canvas.setAttribute('data-ma5-points', String(ma5Pts.length));
     if (prevClose) { hi = Math.max(hi, prevClose); lo = Math.min(lo, prevClose); }
     if (!isFinite(hi) || !isFinite(lo) || hi <= lo) { const c = points[points.length - 1].close; hi = c * 1.01 + 1; lo = c * 0.99 - 1; }
     const pad = (hi - lo) * 0.08 || 1; hi += pad; lo -= pad;
@@ -495,6 +505,14 @@
     let st = false;
     points.forEach((p, i) => { const v = vwapPts[i]; if (v == null) return; const x = xOf(p.epochSec), y = yOf(v); if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); });
     ctx.stroke();
+    if (ma5Pts.length) {
+      ctx.strokeStyle = '#f0883e'; ctx.lineWidth = 1.1; ctx.beginPath();
+      ma5Pts.forEach((b, i) => { const x = xOf(b.endEpoch), y = yOf(b.ma5); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+      ctx.stroke();
+      ctx.font = '10px sans-serif';
+      ctx.fillStyle = '#58a6ff'; ctx.fillText('均價線', padL + 4, padT + 10);
+      ctx.fillStyle = '#f0883e'; ctx.fillText('五分MA5', padL + 4, padT + 22);
+    }
     // high/low labels (APK parity)
     let hiP = points[0], loP = points[0];
     for (const p of points) { if (p.high > hiP.high) hiP = p; if (p.low < loP.low) loP = p; }

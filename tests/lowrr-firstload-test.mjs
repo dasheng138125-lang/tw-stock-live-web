@@ -88,10 +88,10 @@ check('fetchFeed dedupes in-flight calls',
 check('updateScoreCell still refreshes slots per computed stock',
   app.includes("'.stock-row[data-code=\"' + code + '\"] .s-lowrr-slot'") &&
   app.includes("'.watch-tile[data-code=\"' + code + '\"] .wt-lowrr-slot'"));
-check('SW v41', sw.includes('twstock-web-v41') && sw.includes('?v=41'));
-check('index assets v41', html.includes('?v=41') && !html.includes('?v=40'));
+check('SW v41', sw.includes('twstock-web-v42') && sw.includes('?v=42'));
+check('index assets v41', html.includes('?v=42') && !html.includes('?v=40'));
 check('about v1.1.32 + 首載 note',
-  app.includes('網頁版 v1.1.32') && app.includes('低風報比標記首載即顯示'));
+  app.includes('網頁版 v1.1.33') && app.includes('低風報比標記首載即顯示'));
 
 // ---------- static wiring: server feed ----------
 check('server buildRRByCode uses verdict adviceRatio, >=25 bars, 1dp',

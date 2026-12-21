@@ -76,9 +76,9 @@ check('empty-bars card has retry button', app.includes('bars-retry'));
 const data = fs.readFileSync(new URL('../js/data.js', import.meta.url), 'utf8');
 check('data.js uses OTC snapshot primary', data.includes('otcSnapshotBars') && data.includes('data/otc-bars/index.json'));
 const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-check('SW v10 + otc-bars cache branch', sw.includes('twstock-web-v10') && sw.includes('/data/otc-bars/'));
+check('SW v42 + otc-bars cache branch', sw.includes('twstock-web-v42') && sw.includes('/data/otc-bars/'));
 const idx = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-check('index.html assets ?v=10', idx.includes('js/data.js?v=10') && idx.includes('js/app.js?v=10') && !idx.includes('?v=9'));
+check('index.html assets ?v=42', idx.includes('js/data.js?v=42') && idx.includes('js/app.js?v=42') && !idx.includes('?v=9'));
 
 console.log('\n' + pass + ' pass, ' + fail + ' fail');
 process.exit(fail ? 1 : 0);

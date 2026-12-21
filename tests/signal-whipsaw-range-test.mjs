@@ -169,8 +169,11 @@ const seg = (n, close, vol) => Array.from({ length: n }, () => [close, vol]);
     crossD && { q: crossD.quality, up: crossD.upgradedEpochSec && crossD.upgradedEpochSec - START });
 
   // Time-scaled threshold: 09:40 cross with 1.1% day range (>0.8% early
-  // threshold) is NOT range-classified anymore.
-  const early = [[100.4, 5000, 100.45, 99.0], ...seg(6, 99.9, 1000), [100.05, 1500], ...seg(3, 100.05, 1000)];
+  // threshold) is NOT range-classified anymore. (Since the MA5×VWAP
+  // signal, an MA sell cross at 09:30 whipsaw-holds this buy until the
+  // 30-min window passes at 10:00; the classification under test is
+  // still the cross bar's 1.0 threshold, so the scenario runs longer.)
+  const early = [[100.4, 5000, 100.45, 99.0], ...seg(6, 99.9, 1000), [100.05, 1500], ...seg(6, 100.05, 1000)];
   const sigE = IS.compute(pts(early), START, { prevClose: 100 });
   const crossE = sigE.find(s => s.type === '站上均價線');
   check('time-scaled: early cross with 1.45% range stays normal (threshold 1.0)',
@@ -270,8 +273,8 @@ try {
   check('app: upgrade note text', app.includes('後續突破確認') && app.includes('鴻海 12/21 09:45'));  
   check('chart: range markers gray', chart.includes('rangeBound') && chart.includes("'#7d838d'"));
   check('css: range/lowrr styles', css.includes('.sig-chip.range') && css.includes('.sig-range-summary') && css.includes('.lowrr-tag'));
-  check('sw v30', sw.includes('twstock-web-v41') && sw.includes('?v=41'));
-  check('about v1.1.21 + quality note', app.includes('網頁版 v1.1.32') && app.includes('盤中訊號品質門檻'));
+  check('sw v30', sw.includes('twstock-web-v42') && sw.includes('?v=42'));
+  check('about v1.1.21 + quality note', app.includes('網頁版 v1.1.33') && app.includes('盤中訊號品質門檻'));
 }
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

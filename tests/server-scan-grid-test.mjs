@@ -81,7 +81,7 @@ ok(app.includes('伺服器資料未到・本機模式'), 'feedStatusText local-m
 ok(!app.includes('<h2>今日掃描（09:30–13:00）</h2>'), 'ambiguous 今日掃描 title gone');
 // Version bump
 const sw = fs.readFileSync(path.join(WEB, 'sw.js'), 'utf8');
-ok(sw.includes('twstock-web-v41'), 'SW v37');
-ok(app.includes('v1.1.32'), 'web v1.1.29');
+ok(sw.includes('twstock-web-v42'), 'SW v37');
+ok(app.includes('v1.1.33'), 'web v1.1.29');
 console.log(`server-scan-grid-test: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

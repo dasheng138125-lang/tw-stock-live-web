@@ -49,6 +49,32 @@
 //     the notification freshness window runs from the upgrade bar, the
 //     original signal time/price stay on the marker. Non-upgraded range
 //     signals stay dimmed/silent (2317's 09:20 sell had no follow-through).
+//
+// MA5×VWAP cross (user 2026-12-21 20:28 「用5分K的MA5做」 — compare the
+// 5-min MA5 with 均價線 to find today's buy points):
+// (i) MA5_5m = mean of the last 5 completed 5-min closes (aggregate
+//     carries ma5 per bar). 五分MA站上均價線 fires when MA5 crosses from
+//     ≤VWAP to >VWAP on a completed bar (needs a previous MA5, so the
+//     earliest cross is the 09:30 bar); 五分MA跌破均價線 mirrors it. The
+//     current close must also sit on the signal's side of VWAP (a buy
+//     whose price already fell back below the average cost is not a buy).
+// (j) same gates as the price crosses, with distances measured on MA5 vs
+//     VWAP: whipsaw guard (opposite <30 min needs volMult ≥2.5× AND
+//     |MA5−VWAP| ≥0.3%), range classification (time-scaled range gate +
+//     |MA5−VWAP| ≤0.3% → 盤整洗盤）, follow-through upgrade (a close back
+//     across VWAP for price crosses; MA5 back across VWAP aborts an MA
+//     signal's upgrade watch), tech-only notifications, buy R:R<1
+//     list-only downgrade, replay convergence, 緊盯 eligibility.
+// (k) confirmation merge: an MA cross within 30 min after a same-side
+//     price cross （站上/跌破均價線、回測均價線守住） confirms that marker
+//     instead of notifying twice — the price-cross marker gains
+//     maConfirmedEpochSec/maConfirmedPrice and a 「五分MA確認」 reason
+//     note; if the price cross was range-classified and the MA cross is
+//     not, the marker upgrades to quality='ma-confirmed' and notifies
+//     from the MA bar. With no recent price cross, the MA cross notifies
+//     on its own. compute opts: {maCross:false} disables MA candidates
+//     (pre-MA engine, used by the strategy backtest); {onlyMaCross:true}
+//     generates MA candidates only (pure MA strategy backtest).
 (function (global) {
   'use strict';
   const BUCKET_SEC = 300;
@@ -78,8 +104,11 @@
     const h = Math.floor(mins / 60), m = mins % 60;
     return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
   }
-  const VWAP_CROSS_TYPES = ['站上均價線', '跌破均價線', '回測均價線守住'];
+  const PRICE_CROSS_TYPES = ['站上均價線', '跌破均價線', '回測均價線守住'];
+  const MA_CROSS_TYPES = ['五分MA站上均價線', '五分MA跌破均價線'];
+  const VWAP_CROSS_TYPES = PRICE_CROSS_TYPES.concat(MA_CROSS_TYPES);
   const BREAKOUT_TYPES = ['開盤區間突破', '爆量突破', '跌破開盤低點'];
+  const MA_CONFIRM_SEC = 1800;
 
   function fmtPrice(v) {
     if (v == null || !isFinite(v)) return '—';
@@ -134,7 +163,15 @@
         const avg = prior.reduce((s, x) => s + x.volume, 0) / prior.length;
         if (avg > 0 && b.volume > 0) mult = b.volume / avg;
       }
-      return Object.assign({}, b, { volMult: mult });
+      // MA5_5m: mean of the last 5 completed 5-min closes (user's
+      // 2026-12-21 MA5×VWAP signal; null until 5 bars exist).
+      let ma5 = null;
+      if (i >= 4) {
+        let s = 0;
+        for (let j = i - 4; j <= i; j++) s += raw[j].close;
+        ma5 = s / 5;
+      }
+      return Object.assign({}, b, { volMult: mult, ma5 });
     });
   }
 
@@ -163,18 +200,29 @@
     if (!b || b.vwap == null || !(b.vwap > 0)) return null;
     return buy ? b.close / b.vwap - 1 : 1 - b.close / b.vwap;
   }
-  // Whipsaw guard confirmation: heavy volume AND a close decisively
-  // beyond VWAP (not a one-tick poke across the line).
-  function whipsawConfirmed(bars, i, buy) {
+  // Same, measured on MA5 vs VWAP — the distance basis for MA-cross
+  // signals (their thesis is the average line, not the last close).
+  function maDist(b, buy) {
+    if (!b || b.vwap == null || !(b.vwap > 0) || b.ma5 == null) return null;
+    return buy ? b.ma5 / b.vwap - 1 : 1 - b.ma5 / b.vwap;
+  }
+  function signalDist(b, cand) {
+    return cand && MA_CROSS_TYPES.includes(cand.type) ? maDist(b, cand.buy) : vwapDist(b, cand ? cand.buy : true);
+  }
+  // Whipsaw guard confirmation: heavy volume AND the signal line
+  // decisively beyond VWAP (not a one-tick poke across the line). For
+  // MA-cross candidates the distance is MA5 vs VWAP.
+  function whipsawConfirmed(bars, i, buy, cand) {
     const b = bars[i];
     if (!b) return false;
-    const d = vwapDist(b, buy);
+    const d = cand ? signalDist(b, cand) : vwapDist(b, buy);
     return (b.volMult || 0) >= WHIPSAW_VOL_MULT && d != null && d >= WHIPSAW_VWAP_DIST;
   }
-  function whipsawNote(bars, i, buy) {
+  function whipsawNote(bars, i, buy, cand) {
     const b = bars[i];
-    const d = vwapDist(b, buy);
-    return '；反轉加強確認：' + fmtMult(b.volMult) + '、收盤離均價線 ' +
+    const isMa = cand && MA_CROSS_TYPES.includes(cand.type);
+    const d = cand ? signalDist(b, cand) : vwapDist(b, buy);
+    return '；反轉加強確認：' + fmtMult(b.volMult) + '、' + (isMa ? 'MA5離均價線 ' : '收盤離均價線 ') +
       (d == null ? '—' : (d * 100).toFixed(2) + '%');
   }
   // Range-bound quality annotation, computed on the candidate's own bar:
@@ -198,8 +246,17 @@
     cand.dayHigh = hi;
     cand.dayLow = lo;
     cand.rangeThresholdPct = rangeThresholdPct(b.endEpoch - bars[0].startEpoch);
-    const d = vwapDist(b, cand.buy);
-    cand.vwapDistPct = d == null ? null : d * 100;
+    const dClose = vwapDist(b, cand.buy);
+    cand.vwapDistPct = dClose == null ? null : dClose * 100;
+    // Range distance basis: price crosses use close vs VWAP; MA crosses
+    // use MA5 vs VWAP (an MA hugging the average cost inside a narrow
+    // day range is the same 盤整洗盤）.
+    const d = signalDist(b, cand);
+    if (MA_CROSS_TYPES.includes(cand.type)) {
+      cand.ma5 = b.ma5;
+      cand.vwap = b.vwap;
+      cand.maVwapDistPct = d == null ? null : d * 100;
+    }
     const rangeContext = cand.rangePct < cand.rangeThresholdPct && d != null && Math.abs(d) <= RANGE_VWAP_DIST;
     if (BREAKOUT_TYPES.includes(cand.type)) {
       const beyond = cand.buy
@@ -240,7 +297,12 @@
         const b = bars[j];
         if (b.endEpoch - m.epochSec > UPGRADE_WINDOW_SEC) break;
         if (b.vwap == null) continue;
-        const wrongSide = m.buy ? b.close < b.vwap : b.close > b.vwap;
+        // Abort basis: price crosses die on a close back across VWAP;
+        // MA crosses die when MA5 itself falls back across VWAP (their
+        // thesis line), even if one close pokes across first.
+        const wrongSide = MA_CROSS_TYPES.includes(m.type)
+          ? (b.ma5 == null ? false : (m.buy ? b.ma5 < b.vwap : b.ma5 > b.vwap))
+          : (m.buy ? b.close < b.vwap : b.close > b.vwap);
         if (wrongSide) break;
         const move = m.buy ? b.close / m.price - 1 : 1 - b.close / m.price;
         if (move >= UPGRADE_MOVE) {
@@ -283,9 +345,66 @@
       .sort((a, b) => a.epochSec - b.epochSec);
   }
 
+  // MA confirmation (k): attach an MA-cross to the price-cross marker it
+  // confirms. `finalized` = the marker's reason already carries the
+  // range suffix (post-acceptance merge); pre-finalize (same-bar merge)
+  // finalizeReason adds the suffix afterwards.
+  function applyMaConfirmation(marker, ma, sessionStartEpoch, finalized) {
+    marker.maConfirmedEpochSec = ma.epochSec;
+    marker.maConfirmedPrice = ma.price;
+    marker.ma5 = ma.ma5;
+    marker.vwap = ma.vwap;
+    if (ma.maVwapDistPct != null) marker.maVwapDistPct = ma.maVwapDistPct;
+    const suffix = '；盤整區間・參考性低';
+    if (finalized && marker.reason.endsWith(suffix)) {
+      marker.reason = marker.reason.slice(0, -suffix.length);
+    }
+    if (marker.rangeBound && !ma.rangeBound) {
+      marker.rangeBound = false;
+      marker.quality = 'ma-confirmed';
+      marker.notifyEligible = true;
+      marker.confirmedEpochSec = ma.epochSec;
+    }
+    if (!marker.reason.includes('五分MA確認')) {
+      marker.reason += '；五分MA確認（' + hmOf(ma.epochSec, sessionStartEpoch) +
+        ' MA5 ' + fmtPrice(ma.ma5) + '、均價線 ' + fmtPrice(ma.vwap) + '）';
+    }
+    if (finalized && marker.rangeBound) marker.reason += suffix;
+    return marker;
+  }
+  // Merge MA-cross markers into a same-side price-cross marker accepted
+  // within the prior 30 min with no opposite marker in between; the MA
+  // marker then disappears (one notification, confirmed). MA crosses
+  // with no such price cross stay standalone.
+  function mergeMaConfirmations(markers, sessionStartEpoch) {
+    const sorted = (markers || []).slice().sort((a, b) => a.epochSec - b.epochSec);
+    const out = [];
+    for (const m of sorted) {
+      if (MA_CROSS_TYPES.includes(m.type)) {
+        let target = null;
+        for (let j = out.length - 1; j >= 0; j--) {
+          const p = out[j];
+          if (p.buy !== m.buy) break; // opposite marker in between: no confirm
+          if (PRICE_CROSS_TYPES.includes(p.type) && m.epochSec - p.epochSec <= MA_CONFIRM_SEC) {
+            target = p;
+            break;
+          }
+        }
+        if (target) {
+          applyMaConfirmation(target, m, sessionStartEpoch, true);
+          continue;
+        }
+      }
+      out.push(m);
+    }
+    return out;
+  }
+
   function compute(points, sessionStartEpoch, opts) {
     const prevClose = opts == null ? null
       : (typeof opts === 'number' ? opts : (opts.prevClose != null ? opts.prevClose : null));
+    const maCrossEnabled = !(opts && opts.maCross === false);
+    const onlyMaCross = !!(opts && opts.onlyMaCross);
     const bars = aggregate(points, sessionStartEpoch);
     if (bars.length < 4) return [];
     const accepted = [];
@@ -307,6 +426,7 @@
       const M = (buy, type, reason, strength, confirmed2) =>
         ({ epochSec: b.endEpoch, buy, type, reason, price: b.close, volMult: mult, strength, confirmed2: !!confirmed2 });
 
+      if (!onlyMaCross) {
       // ---- 買點 ----
       if (i >= 3 && !orBreakDone && b.close > orHigh && (mult || 0) >= 1.5) {
         orBreakDone = true;
@@ -375,6 +495,30 @@
       if (i >= 3 && b.high > priorHigh && pushVol > 0 && b.volume > 0 && b.volume < 0.5 * pushVol) {
         cands.push(M(false, '高檔量縮背離', '創盤中新高但量縮（' + fmtMult(mult) + '，不及前波推升量一半）', 1.2));
       }
+      } // !onlyMaCross
+
+      // ---- 五分MA5 × 均價線交叉 (i) ----
+      // Cross needs a previous MA5, so the earliest MA signal is the
+      // 09:30 bar (6th bar). The close must also be on the signal side.
+      if (maCrossEnabled && i >= 5 && prev && b.ma5 != null && prev.ma5 != null &&
+          vwap != null && prevVwap != null) {
+        if (prev.ma5 <= prevVwap && b.ma5 > vwap && b.close > vwap) {
+          const mc = M(true, '五分MA站上均價線',
+            '五分MA5 ' + fmtPrice(b.ma5) + ' 站上均價線 ' + fmtPrice(vwap) + '，' + fmtMult(mult),
+            1.0 + Math.min(2, Math.abs(maDist(b, true) || 0) * 100) + (mult || 0) * 0.2);
+          mc.ma5 = b.ma5; mc.vwap = vwap;
+          mc.maVwapDistPct = (maDist(b, true) || 0) * 100;
+          cands.push(mc);
+        }
+        if (prev.ma5 >= prevVwap && b.ma5 < vwap && b.close < vwap) {
+          const mc = M(false, '五分MA跌破均價線',
+            '五分MA5 ' + fmtPrice(b.ma5) + ' 跌破均價線 ' + fmtPrice(vwap) + '，' + fmtMult(mult),
+            1.0 + Math.min(2, Math.abs(maDist(b, false) || 0) * 100) + (mult || 0) * 0.2);
+          mc.ma5 = b.ma5; mc.vwap = vwap;
+          mc.maVwapDistPct = (maDist(b, false) || 0) * 100;
+          cands.push(mc);
+        }
+      }
 
       // Opening guard: single-bar events in the first 15 min need ≥1.5×
       // volume; hold-confirmed (two-bar) candidates already carry the
@@ -383,13 +527,64 @@
         ? cands.filter(c => (c.volMult || 0) >= CONFIRM_VOL_MULT || c.confirmed2) : cands;
 
       for (const c of guarded) annotateQuality(c, bars, i, prevClose);
+      // Same-bar MA confirmation (k): a price cross and an MA cross on
+      // the same bar/side merge into the price-cross candidate (the MA
+      // cross is its confirmation, not a second signal).
+      for (const side of [true, false]) {
+        const maCand = guarded.find(c => c.buy === side && MA_CROSS_TYPES.includes(c.type));
+        const priceCand = guarded.find(c => c.buy === side && PRICE_CROSS_TYPES.includes(c.type));
+        if (maCand && priceCand) {
+          applyMaConfirmation(priceCand, maCand, sessionStartEpoch, false);
+          guarded.splice(guarded.indexOf(maCand), 1);
+        }
+      }
       const bySide = new Map();
       for (const c of guarded) {
         if (!bySide.has(c.buy) || c.strength > bySide.get(c.buy).strength) bySide.set(c.buy, c);
       }
       const collapsed = [...bySide.values()].sort((a, b2) => b2.strength - a.strength);
+      // MA candidates dropped by the per-side collapse (a breakout won
+      // the bar) can still confirm an earlier price cross — handled
+      // after this bar's acceptance loop.
+      const droppedMa = guarded.filter(c => MA_CROSS_TYPES.includes(c.type) && !collapsed.includes(c));
       let acceptedBuyThisBar = null;
       for (const cand of collapsed) {
+        // MA confirmation of a whipsaw-pending price cross (k): the MA
+        // cross does not replace the pending candidate — it confirms
+        // it, and the pending price cross carries the confirmation when
+        // the guard clears. Mirror: a price cross arriving while an MA
+        // cross is pending absorbs that confirmation.
+        if (pending && pending.buy === cand.buy &&
+            MA_CROSS_TYPES.includes(cand.type) && PRICE_CROSS_TYPES.includes(pending.cand.type)) {
+          applyMaConfirmation(pending.cand, cand, sessionStartEpoch, false);
+          continue;
+        }
+        if (pending && pending.buy === cand.buy &&
+            PRICE_CROSS_TYPES.includes(cand.type) && MA_CROSS_TYPES.includes(pending.cand.type)) {
+          applyMaConfirmation(cand, pending.cand, sessionStartEpoch, false);
+        }
+        // Immediate MA confirmation (k): an MA cross confirming an
+        // already-accepted price cross attaches to it now instead of
+        // becoming a separate marker — otherwise the MA marker would
+        // reset the whipsaw clock and block later opposite signals the
+        // price cross alone would not have blocked (2301 2026-12-21:
+        // MA sell 12:10 confirming the 11:55 price sell must not kill
+        // the 12:25 price buy).
+        if (MA_CROSS_TYPES.includes(cand.type)) {
+          let target = null;
+          for (let j = accepted.length - 1; j >= 0; j--) {
+            const p = accepted[j];
+            if (p.buy !== cand.buy) break;
+            if (PRICE_CROSS_TYPES.includes(p.type) && cand.epochSec - p.epochSec <= MA_CONFIRM_SEC) {
+              target = p;
+              break;
+            }
+          }
+          if (target) {
+            applyMaConfirmation(target, cand, sessionStartEpoch, true);
+            continue;
+          }
+        }
         const opp = [...accepted].reverse().find(x => x.buy !== cand.buy);
         // Whipsaw guard: an opposite signal <30 min after the previous
         // accepted signal must clear volMult ≥2.5× AND ≥0.3% beyond VWAP;
@@ -398,24 +593,57 @@
         if (!within) {
           accepted.push(Object.assign({}, cand, { reason: finalizeReason(cand) }));
           acceptedBuyThisBar = cand.buy; pending = null;
-        } else if (whipsawConfirmed(bars, i, cand.buy)) {
-          accepted.push(Object.assign({}, cand, { reason: finalizeReason(cand, whipsawNote(bars, i, cand.buy)) }));
+        } else if (whipsawConfirmed(bars, i, cand.buy, cand)) {
+          accepted.push(Object.assign({}, cand, { reason: finalizeReason(cand, whipsawNote(bars, i, cand.buy, cand)) }));
           acceptedBuyThisBar = cand.buy;
           if (pending && pending.buy === cand.buy) pending = null;
         } else {
           pending = { buy: cand.buy, cand, sinceBarIdx: i };
         }
       }
+      // Dropped MA candidates (breakout won their bar) still confirm an
+      // earlier accepted price cross (2330 2026-12-21: MA cross 09:50
+      // shared its bar with 開盤區間突破 and must confirm the 09:45
+      // price cross, upgrading it at 09:50 instead of 10:15).
+      for (const maCand of droppedMa) {
+        let target = null;
+        for (let j = accepted.length - 1; j >= 0; j--) {
+          const p0 = accepted[j];
+          if (p0.buy !== maCand.buy) break;
+          if (PRICE_CROSS_TYPES.includes(p0.type) && maCand.epochSec - p0.epochSec <= MA_CONFIRM_SEC) {
+            target = p0;
+            break;
+          }
+        }
+        if (target) applyMaConfirmation(target, maCand, sessionStartEpoch, true);
+      }
       const p = pending;
       if (p && acceptedBuyThisBar !== p.buy) {
         const opp = [...accepted].reverse().find(x => x.buy !== p.buy);
-        const dist = vwapDist(b, p.buy);
+        const dist = signalDist(b, p.cand);
         const windowPassed = opp && (b.endEpoch - opp.epochSec >= WHIPSAW_SEC) && dist != null && dist > 0;
-        if (whipsawConfirmed(bars, i, p.buy) || windowPassed) {
-          accepted.push(Object.assign({}, p.cand, {
+        if (whipsawConfirmed(bars, i, p.buy, p.cand) || windowPassed) {
+          // MA pending confirmations restate the reason with the
+          // confirmation bar's MA5/VWAP (the cross-bar values are stale
+          // by the time the guard clears).
+          const baseCand = MA_CROSS_TYPES.includes(p.cand.type)
+            ? Object.assign({}, p.cand, { reason: p.buy
+                ? '五分MA5 ' + fmtPrice(b.ma5) + ' 站上均價線 ' + fmtPrice(b.vwap) + '，' + fmtMult(b.volMult)
+                : '五分MA5 ' + fmtPrice(b.ma5) + ' 跌破均價線 ' + fmtPrice(b.vwap) + '，' + fmtMult(b.volMult) })
+            : p.cand;
+          const pushed = Object.assign({}, p.cand, {
             epochSec: b.endEpoch, price: b.close, volMult: b.volMult,
-            reason: finalizeReason(p.cand, whipsawConfirmed(bars, i, p.buy) ? whipsawNote(bars, i, p.buy) : '')
-          }));
+            reason: finalizeReason(baseCand, whipsawConfirmed(bars, i, p.buy, p.cand) ? whipsawNote(bars, i, p.buy, p.cand) : '')
+          });
+          if (MA_CROSS_TYPES.includes(pushed.type)) {
+            pushed.ma5 = b.ma5; pushed.vwap = b.vwap;
+            const md = maDist(b, pushed.buy);
+            pushed.maVwapDistPct = md == null ? null : md * 100;
+          }
+          // A pending price cross confirmed by an MA cross becomes
+          // actionable at this push bar, not at the earlier MA bar.
+          if (pushed.quality === 'ma-confirmed') pushed.confirmedEpochSec = b.endEpoch;
+          accepted.push(pushed);
           pending = null;
         } else if (i - p.sinceBarIdx > PENDING_MAX_BARS || reversalFailed(bars, i, p.buy)) {
           pending = null;
@@ -425,7 +653,11 @@
       // "push" any later bar can match (v51 false-divergence fix).
       if (i >= 1 && b.high > pushHigh) { pushHigh = b.high; pushVol = b.volume; }
     }
-    return dedupeAndCap(applyUpgrades(accepted, bars, sessionStartEpoch));
+    // MA confirmation merge runs before follow-through upgrades: an MA
+    // cross is itself a confirmation, so a range price cross it
+    // confirms upgrades at the MA bar (not only after a later 1% move).
+    return dedupeAndCap(applyUpgrades(
+      mergeMaConfirmations(accepted, sessionStartEpoch), bars, sessionStartEpoch));
   }
 
   // Marker chip layout — port of MinuteMath.layoutMarkerChips (v43):
@@ -485,12 +717,18 @@
         // now closed); the upgraded version replaces the range one so
         // every device converges on the confirmed 卡位 point.
         if (!old || (old.rangeBound && !m.rangeBound) ||
-            (m.quality === 'breakout-confirmed' && old.quality !== 'breakout-confirmed')) {
+            (m.quality === 'breakout-confirmed' && old.quality !== 'breakout-confirmed') ||
+            (m.quality === 'ma-confirmed' && old.quality !== 'ma-confirmed') ||
+            (m.maConfirmedEpochSec != null && old.maConfirmedEpochSec == null)) {
           byKey.set(key, m);
         }
       }
     }
-    return [...byKey.values()].sort((a, b) => a.epochSec - b.epochSec);
+    // Union-level MA merge (safety): a standalone MA marker from one
+    // prefix and its price cross from another must still converge to
+    // the single confirmed marker on every device.
+    return mergeMaConfirmations(
+      [...byKey.values()].sort((a, b) => a.epochSec - b.epochSec), sessionStartEpoch);
   }
 
   // Merge replayed signal records into the stored list by signal id
@@ -559,8 +797,9 @@
       r.lowRR = level === 'lowRR';
       r.countsUnread = level === 'normal';
       // Upgraded range signals notify from their confirmation bar, not
-      // the (possibly much earlier) cross bar.
-      const freshAt = r.upgradedEpochSec != null ? r.upgradedEpochSec : r.epochSec;
+      // the (possibly much earlier) cross bar. MA-confirmed range
+      // signals likewise notify from the MA bar (confirmedEpochSec).
+      const freshAt = Math.max(r.epochSec || 0, r.upgradedEpochSec || 0, r.confirmedEpochSec || 0) || r.epochSec;
       if (!prev) {
         byId.set(r.id, r);
         fresh.push(r);
@@ -580,6 +819,14 @@
         const newlyUpgraded = r.upgradedEpochSec != null && prev.upgradedEpochSec == null;
         if (r.upgradedEpochSec != null) prev.upgradedEpochSec = r.upgradedEpochSec;
         if (r.upgradedPrice != null) prev.upgradedPrice = r.upgradedPrice;
+        // MA confirmation fields ride along silently: an already-listed
+        // normal price cross gaining 五分MA確認 must not toast twice.
+        if (r.maConfirmedEpochSec != null) prev.maConfirmedEpochSec = r.maConfirmedEpochSec;
+        if (r.maConfirmedPrice != null) prev.maConfirmedPrice = r.maConfirmedPrice;
+        if (r.ma5 != null) prev.ma5 = r.ma5;
+        if (r.vwap != null) prev.vwap = r.vwap;
+        if (r.maVwapDistPct != null) prev.maVwapDistPct = r.maVwapDistPct;
+        if (r.confirmedEpochSec != null) prev.confirmedEpochSec = r.confirmedEpochSec;
         if (newlyUpgraded && level === 'normal' && nowSec - r.upgradedEpochSec <= win) {
           fresh.push(prev);
           notify.push(prev);
@@ -596,8 +843,8 @@
     return hm + ' ' + side + '・' + m.type + '・價 ' + fmtPrice(m.price) + '・' + m.reason;
   }
 
-  const api = { compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, dedupeAndCap, layoutMarkerChips, describe, fmtPrice, fmtMult,
-    WHIPSAW_SEC, WHIPSAW_VOL_MULT, WHIPSAW_VWAP_DIST, RANGE_PCT_MAX, RANGE_VWAP_DIST, BREAKOUT_BEYOND, UPGRADE_WINDOW_SEC, UPGRADE_MOVE, rangeThresholdPct, VWAP_CROSS_TYPES, BREAKOUT_TYPES };
+  const api = { compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, dedupeAndCap, mergeMaConfirmations, layoutMarkerChips, describe, fmtPrice, fmtMult,
+    WHIPSAW_SEC, WHIPSAW_VOL_MULT, WHIPSAW_VWAP_DIST, RANGE_PCT_MAX, RANGE_VWAP_DIST, BREAKOUT_BEYOND, UPGRADE_WINDOW_SEC, UPGRADE_MOVE, MA_CONFIRM_SEC, rangeThresholdPct, VWAP_CROSS_TYPES, PRICE_CROSS_TYPES, MA_CROSS_TYPES, BREAKOUT_TYPES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.IntradaySignals = api;
 })(typeof window !== 'undefined' ? window : globalThis);
