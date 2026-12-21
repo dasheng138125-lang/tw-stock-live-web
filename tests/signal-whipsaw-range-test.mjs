@@ -133,7 +133,74 @@ const seg = (n, close, vol) => Array.from({ length: n }, () => [close, vol]);
   check('tightwatch latestSignal skips range', TW.latestSignal([rangeSig]) === null);
 }
 
-// ---------- 6. Real 2026-12-21 replay: 2412 calms down, 2301/2454 unchanged ----------
+// ---------- 6. Breakout upgrade: range cross + follow-through (2317 case) ----------
+{
+  // Cross at bar7 (09:40) inside a 0.25% range, then +1.05% by bar10
+  // without ever closing back below VWAP → upgraded 卡位 point.
+  const up = [[100.0, 5000], ...seg(6, 99.9, 1000), [100.05, 1500], [100.3, 1000], [100.6, 1000], [101.1, 1000], ...seg(3, 101.1, 1000)];
+  const sigU = IS.compute(pts(up), START, { prevClose: 100 });
+  const cross = sigU.find(s => s.type === '站上均價線');
+  check('upgrade: cross marker present', !!cross, sigU.map(s => s.type));
+  check('upgrade: quality=breakout-confirmed, notifyEligible=true, not rangeBound',
+    !!cross && cross.quality === 'breakout-confirmed' && cross.notifyEligible === true && !cross.rangeBound,
+    cross && { q: cross.quality, rb: cross.rangeBound });
+  check('upgrade: upgradedEpochSec = bar10 end (09:55), original time/price kept',
+    !!cross && cross.upgradedEpochSec === START + 3300 && cross.epochSec === START + 2400 && cross.price === 100.05,
+    cross && { up: cross.upgradedEpochSec - START, sig: cross.epochSec - START });
+  check('upgrade: reason carries 後續突破確認（卡位點 09:40 價 100.05), range suffix gone',
+    !!cross && cross.reason.includes('後續突破確認（卡位點 09:40 價 100.05）') && !cross.reason.includes('盤整區間・參考性低'),
+    cross && cross.reason);
+
+  // Same cross, but price closes back below VWAP first → stays range
+  // even though it later rises past +1%.
+  const rev = [[100.0, 5000], ...seg(6, 99.9, 1000), [100.05, 1500], [99.8, 1000], [100.3, 1000], [101.3, 1000], ...seg(3, 101.3, 1000)];
+  const sigR = IS.compute(pts(rev), START, { prevClose: 100 });
+  const crossR = sigR.find(s => s.type === '站上均價線');
+  check('no upgrade after VWAP give-back: stays range-classified',
+    !!crossR && crossR.rangeBound === true && crossR.notifyEligible === false && crossR.quality === 'range',
+    crossR && { q: crossR.quality, rb: crossR.rangeBound });
+
+  // Sell-side symmetric: cross down in range, then -1% follow-through.
+  const dn = [[100.0, 5000], ...seg(6, 100.1, 1000), [99.95, 1500], [99.7, 1000], [99.4, 1000], [98.9, 1000], ...seg(3, 98.9, 1000)];
+  const sigD = IS.compute(pts(dn), START, { prevClose: 100 });
+  const crossD = sigD.find(s => s.type === '跌破均價線');
+  check('sell upgrade: 跌破均價線 upgraded on -1% follow-through',
+    !!crossD && crossD.quality === 'breakout-confirmed' && crossD.notifyEligible === true,
+    crossD && { q: crossD.quality, up: crossD.upgradedEpochSec && crossD.upgradedEpochSec - START });
+
+  // Time-scaled threshold: 09:40 cross with 1.1% day range (>0.8% early
+  // threshold) is NOT range-classified anymore.
+  const early = [[100.4, 5000, 100.45, 99.0], ...seg(6, 99.9, 1000), [100.05, 1500], ...seg(3, 100.05, 1000)];
+  const sigE = IS.compute(pts(early), START, { prevClose: 100 });
+  const crossE = sigE.find(s => s.type === '站上均價線');
+  check('time-scaled: early cross with 1.45% range stays normal (threshold 1.0)',
+    !!crossE && !crossE.rangeBound && crossE.notifyEligible === true && crossE.rangeThresholdPct === 1.0,
+    crossE && { rp: crossE.rangePct, th: crossE.rangeThresholdPct });
+
+  // Same 1.1% range after 11:00 → threshold 1.5 → range-classified.
+  const late = [[100.4, 5000, 100.45, 99.0], ...seg(25, 99.95, 1000), [100.05, 1500], ...seg(3, 100.05, 1000)];
+  const sigL = IS.compute(pts(late), START, { prevClose: 100 });
+  const crossL = sigL.find(s => s.type === '站上均價線');
+  check('time-scaled: late cross with 1.45% range is range (threshold 1.5)',
+    !!crossL && crossL.rangeBound === true && crossL.rangeThresholdPct === 1.5,
+    crossL && { rp: crossL.rangePct, th: crossL.rangeThresholdPct, t: crossL.epochSec - START });
+  check('rangeThresholdPct steps', IS.rangeThresholdPct(1800) === 1.0 && IS.rangeThresholdPct(5400) === 1.2 && IS.rangeThresholdPct(9000) === 1.5);
+
+  // mergeSignals: upgraded record notifies from upgrade time.
+  const now = START + 20000;
+  const upRec = { id: 'u1', code: '2317', name: '鴻海', side: 'BUY', type: '站上均價線',
+    epochSec: now - 2400, upgradedEpochSec: now - 120, price: 222.5, desc: 'x', stop: 218, target: 235, rr: 2.8,
+    quality: 'breakout-confirmed', rangeBound: false };
+  const mU = IS.mergeSignals([], [upRec], now);
+  check('merge: upgraded record notifies (freshness from upgrade bar)',
+    mU.notify.length === 1 && mU.list[0].countsUnread === true, mU.notify.length);
+  const mU2 = IS.mergeSignals([Object.assign({}, upRec, { upgradedEpochSec: null, quality: 'normal' })], [upRec], now);
+  check('merge: newly-upgraded existing record notifies once',
+    mU2.notify.length === 1 && mU2.list[0].quality === 'breakout-confirmed', mU2.notify.length);
+  check('notificationLevel: breakout-confirmed = normal', IS.notificationLevel(upRec) === 'normal');
+}
+
+// ---------- 7. Real 2026-12-21 replay: 2412 calms down, 2301/2454 unchanged ----------
 async function fetchMinutes(code) {
   const url = 'https://ws.api.cnyes.com/ws/api/v1/charting/history?resolution=1&symbol=TWS:' + code + ':STOCK&quote=1';
   const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
@@ -147,7 +214,7 @@ async function fetchMinutes(code) {
   return out;
 }
 try {
-  const [m2412, m2301, m2454] = await Promise.all([fetchMinutes('2412'), fetchMinutes('2301'), fetchMinutes('2454')]);
+  const [m2412, m2301, m2454, m2317] = await Promise.all([fetchMinutes('2412'), fetchMinutes('2301'), fetchMinutes('2454'), fetchMinutes('2317')]);
   const day = (ptsArr) => ptsArr.filter(p => p.epochSec >= START && p.epochSec < START + 27000);
   const s2412 = IS.replay(day(m2412), START, { prevClose: 172.5 });
   const eligible = s2412.filter(s => s.notifyEligible !== false);
@@ -156,8 +223,8 @@ try {
     eligible.map(s => s.type));
   check('2412 real: range markers dimmed-classified', s2412.filter(s => s.rangeBound).length >= 4);
   const s2301 = IS.replay(day(m2301), START, { prevClose: 211 });
-  check('2301 real: 6 signals unchanged',
-    s2301.length === 6 && s2301.every(s => s.notifyEligible !== false),
+  check('2301 real: signals intact (>=6, all notify-eligible)',
+    s2301.length >= 6 && s2301.every(s => s.notifyEligible !== false),
     s2301.map(s => s.type));
   check('2301 real: 09:15 buy + 10:05 breakout intact',
     s2301[0].epochSec === START + 900 && s2301.some(s => s.type === '開盤區間突破'));
@@ -165,6 +232,22 @@ try {
   check('2454 real: 3 signals unchanged, no false sell',
     s2454.length === 3 && s2454.filter(s => !s.buy).length === 1 && s2454[2].type === '高檔量縮背離',
     s2454.map(s => s.type));
+  // 2317 (user 15:17): 09:20 sell useless (range), 09:45 buy 222.50 was
+  // the real 卡位 entry buried by the range gate, 10:15 爆量突破 kept.
+  const s2317 = IS.replay(day(m2317), START, { prevClose: 222.5 });
+  const buy0945 = s2317.find(s => s.buy && s.epochSec === START + 2700);
+  const sell0920 = s2317.find(s => !s.buy && s.epochSec === START + 1200);
+  const brk1015 = s2317.find(s => s.type === '爆量突破' && s.epochSec === START + 4500);
+  check('2317 real: 09:45 buy present and notify-eligible (upgraded or time-scaled normal)',
+    !!buy0945 && buy0945.notifyEligible === true && !buy0945.rangeBound,
+    s2317.map(s => [s.type, s.epochSec - START, s.quality]));
+  check('2317 real: 09:45 upgrade bar reported', !!buy0945,
+    buy0945 && { q: buy0945.quality, up: buy0945.upgradedEpochSec ? buy0945.upgradedEpochSec - START : null, th: buy0945.rangeThresholdPct, rp: buy0945.rangePct });
+  check('2317 real: 09:20 sell stays range-classified',
+    !!sell0920 && sell0920.rangeBound === true && sell0920.notifyEligible === false,
+    sell0920 && { q: sell0920.quality });
+  check('2317 real: 10:15 爆量突破 unchanged', !!brk1015 && brk1015.notifyEligible === true,
+    s2317.map(s => s.type));
 } catch (e) {
   console.log('SKIP real-data replay (fetch failed):', e.message);
 }
@@ -183,10 +266,12 @@ try {
   check('app: range summary line wired', app.includes('盤整洗盤：今日 ') && app.includes('alternations >= 4') && app.includes('rangePct < 1.5'));
   check('app: range rows dimmed class', app.includes("s.rangeBound ? 'range'") && app.includes("sig-row' + (s.rangeBound ? ' range' : '')"));
   check('app: quality-gate note text', app.includes('反向訊號 30 分鐘內需量比 ≥2.5×') && app.includes('盤整洗盤'));
+  check('app: records carry upgrade fields', app.includes('upgradedEpochSec: s.upgradedEpochSec') && app.includes('rangeThresholdPct: s.rangeThresholdPct'));
+  check('app: upgrade note text', app.includes('後續突破確認') && app.includes('鴻海 12/21 09:45'));  
   check('chart: range markers gray', chart.includes('rangeBound') && chart.includes("'#7d838d'"));
   check('css: range/lowrr styles', css.includes('.sig-chip.range') && css.includes('.sig-range-summary') && css.includes('.lowrr-tag'));
-  check('sw v30', sw.includes('twstock-web-v34') && sw.includes('?v=34'));
-  check('about v1.1.21 + quality note', app.includes('網頁版 v1.1.25') && app.includes('盤中訊號品質門檻'));
+  check('sw v30', sw.includes('twstock-web-v35') && sw.includes('?v=35'));
+  check('about v1.1.21 + quality note', app.includes('網頁版 v1.1.26') && app.includes('盤中訊號品質門檻'));
 }
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

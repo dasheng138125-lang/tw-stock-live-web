@@ -26,7 +26,7 @@ ok(html.includes('<h1 class="brand-name">達達即時看盤</h1>'), 'brand h1 in
 ok(html.includes('<span class="brand-sub">台股即時看盤</span>'), 'subtitle keeps 台股即時看盤 keyword');
 ok(html.includes('<noscript>') && html.includes('卡位提醒') && html.includes('企鵝操盤虛擬模擬'), 'noscript intro with features');
 ok(html.includes('達達即時看盤（台股即時看盤）・網頁版'), 'about text rebranded');
-ok(!html.includes('?v=33') && html.includes('?v=34'), 'asset versions bumped to v34');
+ok(!html.includes('?v=33') && html.includes('?v=35'), 'asset versions bumped to v35');
 
 const robots = read('robots.txt');
 ok(robots.includes('User-agent: *') && robots.includes('Allow: /'), 'robots allows all');
@@ -44,12 +44,12 @@ ok(manifest.description.includes('達達即時看盤'), 'manifest description');
 const app = read('js/app.js');
 ok(app.includes("const BASE_TITLE = '達達即時看盤';"), 'tab title base rebranded');
 ok(app.includes('達達即時看盤網頁版') && app.includes('達達即時看盤・網頁版'), 'share-card footers rebranded');
-ok(app.includes('網頁版 v1.1.25'), 'about version v1.1.25');
+ok(app.includes('網頁版 v1.1.26'), 'about version v1.1.26');
 ok(app.includes('改名「達達即時看盤」'), 'about rebrand note');
 
 const sw = read('sw.js');
-ok(sw.includes('twstock-web-v34'), 'SW v34');
-ok(sw.includes('?v=34'), 'SW shell v34');
+ok(sw.includes('twstock-web-v35'), 'SW v35');
+ok(sw.includes('?v=35'), 'SW shell v35');
 
 const css = read('css/app.css');
 ok(css.includes('.brand-name') && css.includes('.brand-sub'), 'brand CSS');

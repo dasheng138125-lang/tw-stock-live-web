@@ -129,8 +129,8 @@ check('picks label 前200', app.includes('掃描成交值前200科技股'));
 check('preview label 前200', app.includes('掃描成交值前200日線條件'));
 check('no stale 前100 scope labels', !app.includes('成交值前100') && !index.includes('Top 100') && !app.includes('Top100 科技股') && !app.includes('Top100 日線'));
 check('picks today-archive early return intact', app.includes('existing.computedFor === D.todayIso()'));
-check('sw v31', sw.includes('twstock-web-v34') && sw.includes('?v=34'));
-check('about v1.1.22 + 前200 note', app.includes('網頁版 v1.1.25') && app.includes('掃描池擴大為成交值前200'));
+check('sw v31', sw.includes('twstock-web-v35') && sw.includes('?v=35'));
+check('about v1.1.22 + 前200 note', app.includes('網頁版 v1.1.26') && app.includes('掃描池擴大為成交值前200'));
 
 console.log(`POOL200 pass=${pass} fail=${fail}`);
 process.exit(fail ? 1 : 0);

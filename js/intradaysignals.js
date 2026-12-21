@@ -32,6 +32,23 @@
 //     close is ≥0.3% beyond the prior day high/low (genuine range break).
 // prevClose arrives via compute/replay opts ({prevClose}); without it
 // the range gate stays inert (legacy callers/tests unchanged).
+//
+// Breakout upgrade (2026-12-21, 2317: the 09:45 站上均價線 cross at
+// 222.50 was the real 卡位 entry but the range gate buried it — judged
+// at candidate time the early day range is naturally small):
+// (g) the range threshold is time-scaled by expected range so far:
+//     <10:00 → 1.0%, 10:00–11:00 → 1.2%, ≥11:00 → 1.5% of prevClose
+//     (1.0 not 0.8: on 2026-12-21 both 2317 and 2412 printed a natural
+//     ~0.9% opening range by 09:20 — a 0.8 gate classified 2317's 09:20
+//     washout sell as normal and skipped the upgrade path entirely);
+// (h) follow-through upgrade: a range-classified VWAP-cross signal is
+//     re-evaluated against later bars — if within 60 min a 5-min close
+//     moves ≥1.0% in the signal direction from the signal price without
+//     any intervening close back across VWAP, it upgrades to
+//     quality='breakout-confirmed' (notifyEligible=true, normal marker);
+//     the notification freshness window runs from the upgrade bar, the
+//     original signal time/price stay on the marker. Non-upgraded range
+//     signals stay dimmed/silent (2317's 09:20 sell had no follow-through).
 (function (global) {
   'use strict';
   const BUCKET_SEC = 300;
@@ -47,6 +64,20 @@
   const RANGE_PCT_MAX = 1.5;
   const RANGE_VWAP_DIST = 0.003;
   const BREAKOUT_BEYOND = 0.003;
+  const UPGRADE_WINDOW_SEC = 3600;
+  const UPGRADE_MOVE = 0.01;
+  // Expected-range-by-time thresholds (g): the day range grows through
+  // the session, so a fixed 1.5% gate over-suppresses morning crosses.
+  function rangeThresholdPct(elapsedSec) {
+    if (elapsedSec < 3600) return 1.0;
+    if (elapsedSec < 7200) return 1.2;
+    return RANGE_PCT_MAX;
+  }
+  function hmOf(epochSec, sessionStartEpoch) {
+    const mins = 540 + Math.round((epochSec - sessionStartEpoch) / 60);
+    const h = Math.floor(mins / 60), m = mins % 60;
+    return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+  }
   const VWAP_CROSS_TYPES = ['站上均價線', '跌破均價線', '回測均價線守住'];
   const BREAKOUT_TYPES = ['開盤區間突破', '爆量突破', '跌破開盤低點'];
 
@@ -166,9 +197,10 @@
     cand.rangePct = (hi - lo) / prevClose * 100;
     cand.dayHigh = hi;
     cand.dayLow = lo;
+    cand.rangeThresholdPct = rangeThresholdPct(b.endEpoch - bars[0].startEpoch);
     const d = vwapDist(b, cand.buy);
     cand.vwapDistPct = d == null ? null : d * 100;
-    const rangeContext = cand.rangePct < RANGE_PCT_MAX && d != null && Math.abs(d) <= RANGE_VWAP_DIST;
+    const rangeContext = cand.rangePct < cand.rangeThresholdPct && d != null && Math.abs(d) <= RANGE_VWAP_DIST;
     if (BREAKOUT_TYPES.includes(cand.type)) {
       const beyond = cand.buy
         ? (priorHigh > 0 && isFinite(priorHigh) ? b.close / priorHigh - 1 : null)
@@ -190,6 +222,40 @@
   }
   function finalizeReason(cand, extraNote) {
     return cand.reason + (extraNote || '') + (cand.rangeBound ? '；盤整區間・參考性低' : '');
+  }
+
+  // Follow-through upgrade (h): a range-classified VWAP-cross signal
+  // that develops into a real move becomes the 卡位 point it always was.
+  // Scan bars after the signal bar (≤60 min): the first close ≥1.0% in
+  // the signal direction upgrades it, provided no intervening close fell
+  // back across VWAP. Runs on every compute/replay, so a signal upgrades
+  // the moment its confirming bar closes — never retroactively repainted
+  // beyond that bar (the upgrade bar is part of the closed-bar record).
+  function applyUpgrades(markers, bars, sessionStartEpoch) {
+    for (const m of markers) {
+      if (!m.rangeBound || !VWAP_CROSS_TYPES.includes(m.type)) continue;
+      const sigIdx = bars.findIndex(b => b.endEpoch === m.epochSec);
+      if (sigIdx < 0) continue;
+      for (let j = sigIdx + 1; j < bars.length; j++) {
+        const b = bars[j];
+        if (b.endEpoch - m.epochSec > UPGRADE_WINDOW_SEC) break;
+        if (b.vwap == null) continue;
+        const wrongSide = m.buy ? b.close < b.vwap : b.close > b.vwap;
+        if (wrongSide) break;
+        const move = m.buy ? b.close / m.price - 1 : 1 - b.close / m.price;
+        if (move >= UPGRADE_MOVE) {
+          m.rangeBound = false;
+          m.quality = 'breakout-confirmed';
+          m.notifyEligible = true;
+          m.upgradedEpochSec = b.endEpoch;
+          m.upgradedPrice = b.close;
+          m.reason = m.reason.replace(/；盤整區間・參考性低$/, '') +
+            '；後續突破確認（卡位點 ' + hmOf(m.epochSec, sessionStartEpoch) + ' 價 ' + fmtPrice(m.price) + '）';
+          break;
+        }
+      }
+    }
+    return markers;
   }
 
   function dedupeAndCap(markers) {
@@ -359,7 +425,7 @@
       // "push" any later bar can match (v51 false-divergence fix).
       if (i >= 1 && b.high > pushHigh) { pushHigh = b.high; pushVol = b.volume; }
     }
-    return dedupeAndCap(accepted);
+    return dedupeAndCap(applyUpgrades(accepted, bars, sessionStartEpoch));
   }
 
   // Marker chip layout — port of MinuteMath.layoutMarkerChips (v43):
@@ -414,7 +480,14 @@
       const prefix = pts.filter(p => p.epochSec <= endK);
       for (const m of compute(prefix, sessionStartEpoch, opts)) {
         const key = (m.buy ? 'B' : 'S') + '|' + m.type + '|' + m.epochSec;
-        if (!byKey.has(key)) byKey.set(key, m);
+        const old = byKey.get(key);
+        // A later prefix may upgrade a range signal (follow-through bar
+        // now closed); the upgraded version replaces the range one so
+        // every device converges on the confirmed 卡位 point.
+        if (!old || (old.rangeBound && !m.rangeBound) ||
+            (m.quality === 'breakout-confirmed' && old.quality !== 'breakout-confirmed')) {
+          byKey.set(key, m);
+        }
       }
     }
     return [...byKey.values()].sort((a, b) => a.epochSec - b.epochSec);
@@ -485,10 +558,13 @@
       }
       r.lowRR = level === 'lowRR';
       r.countsUnread = level === 'normal';
+      // Upgraded range signals notify from their confirmation bar, not
+      // the (possibly much earlier) cross bar.
+      const freshAt = r.upgradedEpochSec != null ? r.upgradedEpochSec : r.epochSec;
       if (!prev) {
         byId.set(r.id, r);
         fresh.push(r);
-        if (level === 'normal' && r.epochSec != null && nowSec - r.epochSec <= win) notify.push(r);
+        if (level === 'normal' && freshAt != null && nowSec - freshAt <= win) notify.push(r);
       } else {
         if (r.desc) prev.desc = r.desc;
         if (r.price != null) prev.price = r.price;
@@ -501,6 +577,13 @@
         prev.lowRR = level === 'lowRR';
         prev.countsUnread = level === 'normal';
         if (prev.epochSec == null && r.epochSec != null) prev.epochSec = r.epochSec;
+        const newlyUpgraded = r.upgradedEpochSec != null && prev.upgradedEpochSec == null;
+        if (r.upgradedEpochSec != null) prev.upgradedEpochSec = r.upgradedEpochSec;
+        if (r.upgradedPrice != null) prev.upgradedPrice = r.upgradedPrice;
+        if (newlyUpgraded && level === 'normal' && nowSec - r.upgradedEpochSec <= win) {
+          fresh.push(prev);
+          notify.push(prev);
+        }
       }
     }
     const list = [...byId.values()].sort((a, b) =>
@@ -514,7 +597,7 @@
   }
 
   const api = { compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, dedupeAndCap, layoutMarkerChips, describe, fmtPrice, fmtMult,
-    WHIPSAW_SEC, WHIPSAW_VOL_MULT, WHIPSAW_VWAP_DIST, RANGE_PCT_MAX, RANGE_VWAP_DIST, BREAKOUT_BEYOND, VWAP_CROSS_TYPES, BREAKOUT_TYPES };
+    WHIPSAW_SEC, WHIPSAW_VOL_MULT, WHIPSAW_VWAP_DIST, RANGE_PCT_MAX, RANGE_VWAP_DIST, BREAKOUT_BEYOND, UPGRADE_WINDOW_SEC, UPGRADE_MOVE, rangeThresholdPct, VWAP_CROSS_TYPES, BREAKOUT_TYPES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.IntradaySignals = api;
 })(typeof window !== 'undefined' ? window : globalThis);
