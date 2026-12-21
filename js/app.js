@@ -1101,7 +1101,7 @@
     const box = $('signal-alerts-box');
     if (!box) return;
     const st = signalAlertsState();
-    if (!st.list.length) { box.innerHTML = '<div class="loading">今日尚無盤中訊號（依當日分線重算自選＋精選＋持股＋緊盯，頁面開啟時更新）。</div>'; return; }
+    if (!st.list.length) { box.innerHTML = '<div class="loading">今日尚無盤中訊號（僅科技股：依當日分線重算自選＋精選＋持股中的電子八大類，頁面開啟時更新）。</div>'; return; }
     const ctx = st.list.map(a => ({ code: a.code, name: a.name, ex: metaOf(a.code).ex }));
     const sigRows = st.list.slice().reverse(); // newest first
     const sigShown = notifListExpanded.sig ? sigRows : sigRows.slice(0, NOTIF_SHOW_N);
@@ -1115,8 +1115,9 @@
       '<b>' + esc(a.name) + '（' + esc(a.code) + '）</b><span class="muted">' + esc(a.time) + '</span>' + ackBtnHtml(nid, acked) + '</div>' +
       '<div class="t-reason">' + esc(a.desc) +
       (a.stop != null ? '・止損 ' + Fmt.price(a.stop) : '') + (a.target != null ? '・停利 ' + Fmt.price(a.target) : '') +
-      (a.rr != null ? '・風險報酬比 約 ' + a.rr.toFixed(1) + ':1' : '') + '</div></div>';
-    }).join('') + notifMoreBtnHtml('sig', sigRows.length, sigHiddenUnread);
+      (a.rr != null ? '・風險報酬比 約 ' + a.rr.toFixed(1) + ':1' : '') + (a.industry ? '・' + esc(a.industry) : '') + '</div></div>';
+    }).join('') + notifMoreBtnHtml('sig', sigRows.length, sigHiddenUnread) +
+    (S.signalScopeMissing > 0 ? '<div class="note">產業資料不足 ' + S.signalScopeMissing + ' 檔未列入（監控範圍內無官方產業別者不通知）。</div>' : '');
     box.querySelectorAll('[data-sig-code]').forEach(el => {
       el.addEventListener('click', e => {
         if (e.target.closest('[data-ack-btn]')) return;
@@ -2109,10 +2110,18 @@ let pickSet = new Set();
 try { pickSet = await picksScopeCodes(); } catch (e) { /* picks optional */ }
 const scope = new Map();
 for (const code of [...watchSet, ...pickSet, ...heldSet, ...tightSet]) scope.set(code, metaOf(code));
+// 盤中訊號通知僅科技股 (user 2026-12-21): same official 電子八大類 gate
+// as 卡位提醒 — non-tech scope stocks generate no signal notifications
+// (existing records stay as history via merge). 緊盯 events are a
+// separate ungated pipeline; detail-page markers are unaffected.
+const gate = window.IntradaySignals.techGate([...scope.keys()],
+c => S.industryMap[c] || null, window.PositionAlerts.TECH8);
+S.signalScopeMissing = gate.missing.length;
 const st = signalAlertsState();
 const now = D.nowSec();
 const replayed = [];
-for (const [code, meta] of scope) {
+for (const code of gate.tech) {
+const meta = scope.get(code);
 const q = quoteOf(code);
 if (!q || q.prevClose == null) continue;
 let points = null;
@@ -2131,7 +2140,7 @@ const side = s.buy ? 'BUY' : 'SELL';
 if (side === 'SELL' && !watchSet.has(code) && !heldSet.has(code) && !tightSet.has(code)) continue;
 const refs = sigRefs(code, candidatesByCode ? candidatesByCode[code] : null);
 const rec = { code, name: meta.name || code, side, type: s.type, epochSec: s.epochSec,
-time: TT.hms(s.epochSec).slice(0, 5), price: s.price,
+time: TT.hms(s.epochSec).slice(0, 5), price: s.price, industry: S.industryMap[code] || null,
 desc: window.IntradaySignals.describe(s, false, hmOf(s.epochSec)),
 stop: refs.stop, target: refs.target, rr: refs.rr, seen: false };
 rec.id = sigNotifId(rec);
@@ -2723,12 +2732,12 @@ html += '<div class="card peng-r"><div class="card-head"><h2>卡位提醒・僅�
 '<button class="mini-btn" id="alert-toggle">提醒：' + (LS.get('alert_notify', true) !== false ? '開' : '關') + '</button></div><div id="alerts-box"></div>' +
 '<div class="note">僅科技股（電子八大類：半導體/電腦及週邊/光電/通信網路/電子零組件/電子通路/資訊服務/其他電子，依證交所/櫃買官方產業別）。' + alertIndustryMissingNote() + '盤中掃描 09:15–13:00 每 5 分鐘（共 46 次），符合卡位條件（站回轉強/強勢啟動＋風險報酬比 ≥2:1＋站上均價線）的股票會出現在這裡；09:15/09:20/09:25 三次早盤掃描只提醒不買賣，企鵝買賣仍從 09:30 掃描開始；每檔每日一次。虛擬提醒・非投資建議，買不買自己判斷。網頁版僅在頁面開啟時掃描。</div>' +
 '<div class="note">' + esc(alertStatusText()) + '</div></div>';
-html += '<div class="card peng-r"><div class="card-head"><h2>盤中訊號通知（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button>' +
+html += '<div class="card peng-r"><div class="card-head"><h2>盤中訊號通知・僅科技股（電子八大類）（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button>' +
 '<button class="mini-btn" id="signal-toggle">通知：' + (signalNotifyOn() ? '開' : '關') + '</button></div><div id="signal-alerts-box"></div>' +
-'<div class="note">自選＋精選＋企鵝持股＋緊盯的盤中買/賣訊號（5 分 K 確認）：買訊全部通知、賣訊僅自選與持股。訊號依當日分線重算，換裝置也一致；企鵝成交與卡位提醒仍以掃描當下為準（錯過的掃描不補單）。10 分鐘前的舊訊號只列清單、不跳通知。</div></div>';
+'<div class="note">僅科技股（電子八大類：半導體/電腦及週邊/光電/通信網路/電子零組件/電子通路/資訊服務/其他電子，依證交所/櫃買官方產業別，無產業資料者不通知）。自選＋精選＋企鵝持股中科技股的盤中買/賣訊號（5 分 K 確認）：買訊全部通知、賣訊僅自選與持股。緊盯股票的轉強/轉弱走「緊盯通知」，不受科技股篩選影響；個股詳情的盤中標記照常顯示。訊號依當日分線重算，換裝置也一致；企鵝成交與卡位提醒仍以掃描當下為準（錯過的掃描不補單）。10 分鐘前的舊訊號只列清單、不跳通知。</div></div>';
 // 緊盯通知： user-picked close-watch stocks' 轉強/轉弱 events (own type)
 html += '<div class="card peng-r"><div class="card-head"><h2>緊盯通知（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button></div><div id="tight-alerts-box"></div>' +
-'<div class="note">自選頁「緊盯」清單的轉強/轉弱通知：盤中買/賣訊號（5 分 K 確認，反轉需加強確認）、型態轉強（站回轉強/強勢啟動）、評分站上 60/跌破 40、跌破十日線（連續兩根 5 分 K 確認）；每（股，事件）每日一次，不受卡位科技股篩選影響。盤中訊號與跌破十日線依當日分線重算、換裝置一致，舊事件只列清單不跳通知；評分/型態穿越以本機觀察到的變化為準。虛擬參考，非投資建議。</div></div>';
+'<div class="note">自選頁「緊盯」清單的轉強/轉弱通知：盤中買/賣訊號（5 分 K 確認，反轉需加強確認）、型態轉強（站回轉強/強勢啟動）、評分站上 60/跌破 40、跌破十日線（連續兩根 5 分 K 確認）；每（股，事件）每日一次，不受科技股篩選影響（緊盯是你親自挑的股票，非科技股也通知）。盤中訊號與跌破十日線依當日分線重算、換裝置一致，舊事件只列清單不跳通知；評分/型態穿越以本機觀察到的變化為準。虛擬參考，非投資建議。</div></div>';
 // scans
 html += '<div class="card peng-r"><div class="card-head"><h2>今日掃描（09:30–13:00）</h2></div>' + scanGridHtml() +
 '<div class="note">✓＝已執行；未執行＝頁面未開啟或掃描失敗，依公平規則不補單。</div></div>';
@@ -4402,7 +4411,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.17（2026-12-21）・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/當沖精選五檔/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數/卡位提醒僅科技股（電子八大類，依證交所/櫃買官方產業別，無產業資料者不提醒並註記檔數）/通知清單只顯示最新 10 則，其餘收在「更多」裡，未讀藏在更多裡時按鈕會註記未讀數/緊盯：自選頁查詢下方挑特別關注的股票，轉強/轉弱（盤中訊號、型態轉強、評分站上60/跌破40、跌破十日線）即時通知，企鵝頁有緊盯通知清單/訊號跨裝置一致：盤中訊號與緊盯訊號事件依當日全部分線重算合併，晚開頁面也重建同一份清單，10 分鐘前的舊訊號只列清單不跳通知；精選範圍釘在基準日快照；企鵝成交與卡位提醒仍以掃描當下為準、錯過不補單）。';
+    $('about-version').textContent = '網頁版 v1.1.18（2026-12-21）・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/當沖精選五檔/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數/卡位提醒僅科技股（電子八大類，依證交所/櫃買官方產業別，無產業資料者不提醒並註記檔數）/通知清單只顯示最新 10 則，其餘收在「更多」裡，未讀藏在更多裡時按鈕會註記未讀數/緊盯：自選頁查詢下方挑特別關注的股票，轉強/轉弱（盤中訊號、型態轉強、評分站上60/跌破40、跌破十日線）即時通知，企鵝頁有緊盯通知清單/訊號跨裝置一致：盤中訊號與緊盯訊號事件依當日全部分線重算合併，晚開頁面也重建同一份清單，10 分鐘前的舊訊號只列清單不跳通知；精選範圍釘在基準日快照；企鵝成交與卡位提醒仍以掃描當下為準、錯過不補單/盤中訊號通知僅科技股（電子八大類，依官方產業別，無產業資料者不通知並註記檔數；緊盯通知不受篩選影響，個股詳情盤中標記照常顯示）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];

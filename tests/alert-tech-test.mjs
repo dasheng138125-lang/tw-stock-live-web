@@ -97,8 +97,8 @@ check('app attaches industry to candidates', app.includes('cand.industry = S.ind
 check('app card subtitle 僅科技股（電子八大類）', app.includes('卡位提醒・僅科技股（電子八大類）（虛擬）'));
 check('app home card subtitle', app.includes('今日卡位提醒・僅科技股（電子八大類）'));
 check('app missing-industry note', app.includes('產業資料不足 ') && app.includes('alertIndustryMissingCount'));
-check('sw v26 + industry_map cached', sw.includes('twstock-web-v26') && sw.includes('?v=26') && sw.includes('./data/industry_map.json'));
-check('about v1.1.17', app.includes('網頁版 v1.1.17') && app.includes('卡位提醒僅科技股'));
+check('sw v27 + industry_map cached', sw.includes('twstock-web-v27') && sw.includes('?v=27') && sw.includes('./data/industry_map.json'));
+check('about v1.1.18', app.includes('網頁版 v1.1.18') && app.includes('卡位提醒僅科技股'));
 
 console.log(`ALERT-TECH pass=${pass} fail=${fail}`);
 process.exit(fail ? 1 : 0);

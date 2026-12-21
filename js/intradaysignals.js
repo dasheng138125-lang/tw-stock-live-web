@@ -323,6 +323,24 @@
   // `notifyWindowSec` (default 10 min) notify — older reconstructed
   // signals join the list silently so opening the page late never bursts
   // stale toasts (they still count as unacknowledged in the badge).
+  // 盤中訊號通知 tech gate (user 2026-12-21): notification generation is
+  // limited to 電子八大類 stocks, same official-industry gate as 卡位提醒
+  // (PositionAlerts.TECH8 over data/industry_map.json). industryOf(code)
+  // returns the official 產業別 or null; a missing industry is excluded
+  // (never guessed) and reported in `missing` so the UI can note the
+  // count. Only the notification pipeline is gated: detail-page markers
+  // call compute() directly, and 緊盯 events come from TightWatch — both
+  // stay ungated.
+  function techGate(codes, industryOf, tech8) {
+    const tech = [], missing = [];
+    for (const code of codes || []) {
+      const ind = industryOf ? industryOf(code) : null;
+      if (!ind) missing.push(code);
+      if (ind && tech8 && tech8.has(ind)) tech.push(code);
+    }
+    return { tech, missing };
+  }
+
   const NOTIFY_WINDOW_SEC = 600;
   function mergeSignals(existing, replayed, nowSec, notifyWindowSec) {
     const win = notifyWindowSec != null ? notifyWindowSec : NOTIFY_WINDOW_SEC;
@@ -342,6 +360,7 @@
         if (r.stop != null) prev.stop = r.stop;
         if (r.target != null) prev.target = r.target;
         if (r.rr != null) prev.rr = r.rr;
+        if (r.industry) prev.industry = r.industry;
         if (prev.epochSec == null && r.epochSec != null) prev.epochSec = r.epochSec;
       }
     }
@@ -355,7 +374,7 @@
     return hm + ' ' + side + '・' + m.type + '・價 ' + fmtPrice(m.price) + '・' + m.reason;
   }
 
-  const api = { compute, replay, mergeSignals, NOTIFY_WINDOW_SEC, aggregate, dedupeAndCap, layoutMarkerChips, describe, fmtPrice, fmtMult };
+  const api = { compute, replay, mergeSignals, techGate, NOTIFY_WINDOW_SEC, aggregate, dedupeAndCap, layoutMarkerChips, describe, fmtPrice, fmtMult };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.IntradaySignals = api;
 })(typeof window !== 'undefined' ? window : globalThis);

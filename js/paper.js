@@ -523,8 +523,9 @@
     // 卡位提醒僅科技股 (user 2026-12-21): official TWSE/TPEx 產業別
     // 電子八大類 only. c.industry comes from data/industry_map.json;
     // a missing industry excludes the stock (counted in the UI footer),
-    // never guessed. Penguin buys / signal & buy-point notifications
-    // are NOT gated by this.
+    // never guessed. 盤中訊號通知 shares this TECH8 gate (IntradaySignals
+    // .techGate in app.js scanIntradaySignals); penguin buys and 緊盯
+    // notifications are NOT gated.
     TECH8: new Set(['半導體業', '電腦及週邊設備業', '光電業', '通信網路業',
       '電子零組件業', '電子通路業', '資訊服務業', '其他電子業']),
     isTech8(c) { return c.industry != null && this.TECH8.has(c.industry); },
