@@ -289,12 +289,73 @@
     return placed;
   }
 
+  // Full-day replay (2026-12-21 cross-device convergence): signals are a
+  // deterministic function of the day's closed 5-min bars, but a device
+  // that only scans while its page is open accumulates a different subset
+  // than one that scanned all morning (per-scan compute + type dedupe +
+  // strength cap all depend on when scans ran). Replay recomputes over
+  // every bar prefix and unions the markers, so any device holding the
+  // same minutes reconstructs the identical signal set regardless of
+  // when it opened. Prefix k = points up to bar k's end (compute() only
+  // reads closed buckets, so the first point of bar k+1 merely closes
+  // bar k without leaking its prices into bar k's VWAP).
+  function replay(points, sessionStartEpoch) {
+    const bars = aggregate(points, sessionStartEpoch);
+    if (bars.length < 4) return [];
+    const pts = (points || []).filter(p => p.close > 0 && p.epochSec >= sessionStartEpoch)
+      .slice().sort((a, b) => a.epochSec - b.epochSec);
+    const byKey = new Map();
+    for (let k = 4; k <= bars.length; k++) {
+      const endK = bars[k - 1].endEpoch;
+      const prefix = pts.filter(p => p.epochSec <= endK);
+      for (const m of compute(prefix, sessionStartEpoch)) {
+        const key = (m.buy ? 'B' : 'S') + '|' + m.type + '|' + m.epochSec;
+        if (!byKey.has(key)) byKey.set(key, m);
+      }
+    }
+    return [...byKey.values()].sort((a, b) => a.epochSec - b.epochSec);
+  }
+
+  // Merge replayed signal records into the stored list by signal id
+  // (date+code+side+type+barTime). Existing records keep their ack state;
+  // reference fields (stop/target/rr/desc) refresh from the replay when
+  // present. Notification gating: only signals confirmed within the last
+  // `notifyWindowSec` (default 10 min) notify — older reconstructed
+  // signals join the list silently so opening the page late never bursts
+  // stale toasts (they still count as unacknowledged in the badge).
+  const NOTIFY_WINDOW_SEC = 600;
+  function mergeSignals(existing, replayed, nowSec, notifyWindowSec) {
+    const win = notifyWindowSec != null ? notifyWindowSec : NOTIFY_WINDOW_SEC;
+    const byId = new Map();
+    for (const r of (existing || [])) if (r && r.id) byId.set(r.id, r);
+    const fresh = [], notify = [];
+    for (const r of (replayed || [])) {
+      if (!r || !r.id) continue;
+      const prev = byId.get(r.id);
+      if (!prev) {
+        byId.set(r.id, r);
+        fresh.push(r);
+        if (r.epochSec != null && nowSec - r.epochSec <= win) notify.push(r);
+      } else {
+        if (r.desc) prev.desc = r.desc;
+        if (r.price != null) prev.price = r.price;
+        if (r.stop != null) prev.stop = r.stop;
+        if (r.target != null) prev.target = r.target;
+        if (r.rr != null) prev.rr = r.rr;
+        if (prev.epochSec == null && r.epochSec != null) prev.epochSec = r.epochSec;
+      }
+    }
+    const list = [...byId.values()].sort((a, b) =>
+      ((a.epochSec || 0) - (b.epochSec || 0)) || String(a.id).localeCompare(String(b.id)));
+    return { list, fresh, notify };
+  }
+
   function describe(m, indexMode, hm) {
     const side = indexMode ? (m.buy ? '轉強' : '轉弱') : (m.buy ? '買點' : '賣點');
     return hm + ' ' + side + '・' + m.type + '・價 ' + fmtPrice(m.price) + '・' + m.reason;
   }
 
-  const api = { compute, aggregate, dedupeAndCap, layoutMarkerChips, describe, fmtPrice, fmtMult };
+  const api = { compute, replay, mergeSignals, NOTIFY_WINDOW_SEC, aggregate, dedupeAndCap, layoutMarkerChips, describe, fmtPrice, fmtMult };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.IntradaySignals = api;
 })(typeof window !== 'undefined' ? window : globalThis);

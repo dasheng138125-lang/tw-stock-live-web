@@ -67,16 +67,21 @@
     // consecutive closed 5-min bars under MA10 after having been at/above
     // it (earlier bar today, or yesterday's close at/above). A stock that
     // starts the day already below MA10 does not fire (no intraday break).
+    // Replay-based (2026-12-21): the FIRST qualifying bar pair of the day
+    // is the event, found by scanning all bars — a device opening after
+    // the price recovered above MA10 reconstructs the same event instead
+    // of missing it (cross-device convergence, like signal replay).
     const bars = snap.bars5 || [];
     if (snap.ma10Price != null && bars.length >= 3) {
-      const n = bars.length;
-      const last2Below = bars[n - 1].close < snap.ma10Price && bars[n - 2].close < snap.ma10Price;
-      const wasAbove = bars.slice(0, n - 2).some(b => b.close >= snap.ma10Price) ||
-        (snap.prevClose != null && snap.prevClose >= snap.ma10Price);
-      if (last2Below && wasAbove) {
+      for (let i = 2; i < bars.length; i++) {
+        if (bars[i].close >= snap.ma10Price || bars[i - 1].close >= snap.ma10Price) continue;
+        const wasAbove = bars.slice(0, i - 1).some(b => b.close >= snap.ma10Price) ||
+          (snap.prevClose != null && snap.prevClose >= snap.ma10Price);
+        if (!wasAbove) continue;
         push('DOWN', 'ma10', '跌破十日線',
-          '跌破十日線 ' + fmtPrice(snap.ma10Price) + '（連續兩根5分K收在十日線下，現價 ' + fmtPrice(snap.price) + '）',
-          snap.price, bars[n - 1].endEpoch);
+          '跌破十日線 ' + fmtPrice(snap.ma10Price) + '（連續兩根5分K收在十日線下，價 ' + fmtPrice(bars[i].close) + '）',
+          bars[i].close, bars[i].endEpoch);
+        break;
       }
     }
 

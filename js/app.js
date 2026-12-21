@@ -1101,7 +1101,7 @@
     const box = $('signal-alerts-box');
     if (!box) return;
     const st = signalAlertsState();
-    if (!st.list.length) { box.innerHTML = '<div class="loading">今日尚無盤中訊號（頁面開啟時每 5 分鐘掃描自選＋精選＋持股）。</div>'; return; }
+    if (!st.list.length) { box.innerHTML = '<div class="loading">今日尚無盤中訊號（依當日分線重算自選＋精選＋持股＋緊盯，頁面開啟時更新）。</div>'; return; }
     const ctx = st.list.map(a => ({ code: a.code, name: a.name, ex: metaOf(a.code).ex }));
     const sigRows = st.list.slice().reverse(); // newest first
     const sigShown = notifListExpanded.sig ? sigRows : sigRows.slice(0, NOTIF_SHOW_N);
@@ -1402,24 +1402,42 @@
       const saturdayMerge = D.dowMon1(D.todayIso()) >= 6 && holderStale;
       if (!saturdayMerge) return existing;
     }
+    // Pin the pool to the dated snapshot: fetchTurnoverPool is keyed by
+    // the last completed day's date, so every device ranks the same
+    // Top100 for this basis day (a stale first-paint pool must not leak
+    // into picks — divergent pools made signal scopes differ by device).
+    try { const pool = await D.fetchTurnoverPool(); if (pool && pool.length) S.pool = pool; } catch (e) { /* keep current pool */ }
     const inputs = [];
     const poolCodes = S.pool.map(p => p.code);
     let done = 0;
-    for (const p of S.pool) {
+    const failedPool = [];
+    const buildInput = async p => {
       const sec = S.sectorInfo.get(p.code);
       const c = await ensureComputed(p.code, p.ex, { alsoCodes: S.pool.filter(x => x.ex === 'tse').map(x => ({ code: x.code })) });
+      if (!c || !c.bars.length) return null;
+      const holder = S.holder && S.holder.changes[p.code] ? S.holder.changes[p.code] : null;
+      return W.inputOf(p.code, p.name, p.ex, sec ? sec.industry : '', sec ? sec.isTech : false,
+        c.bars, c.series, holder, fridayIso);
+    };
+    for (const p of S.pool) {
+      const input = await buildInput(p);
       done++;
       if (done % 10 === 0) showProgress('精選計算中 ' + done + '/' + S.pool.length + '（掃描科技股門檻）', done / S.pool.length);
       if (done % 4 === 0) await dtYield(); // never starve input/paint
-      if (!c || !c.bars.length) continue;
-      const holder = S.holder && S.holder.changes[p.code] ? S.holder.changes[p.code] : null;
-      const input = W.inputOf(p.code, p.name, p.ex, sec ? sec.industry : '', sec ? sec.isTech : false,
-        c.bars, c.series, holder, fridayIso);
+      if (input) inputs.push(input); else failedPool.push(p);
+    }
+    // One retry pass for codes whose data fetch failed, so a transient
+    // network error on one device does not silently shrink its universe.
+    for (const p of failedPool) {
+      const input = await buildInput(p);
       if (input) inputs.push(input);
+      await dtYield();
     }
     const holderPrevIso = S.holder ? D.rocToIso(S.holder.prevWeek) : '';
     const result = W.rank(inputs, fridayIso, basisDay, Date.now(), S.pool.length, holderLatestIso, holderPrevIso);
     result.computedFor = D.todayIso();
+    result.poolBasisDate = basisDay;
+    result.inputsCount = inputs.length;
     S.picksArchive = W.archiveMerge(S.picksArchive, result);
     LS.set('picks_archive', S.picksArchive);
     S.picksDate = W.archiveDateOf(result);
@@ -2018,29 +2036,82 @@ return '今日掃描已結束（下次：次一交易日 09:30）';
 function signalAlertsState() {
 const st = LS.get('signal_alerts', null);
 if (!st || st.date !== D.todayIso()) return { date: D.todayIso(), list: [] };
+// Backfill id/epochSec on records stored before replay (id = sigNotifId,
+// epochSec derived from the HH:MM bar-end time) so merge-by-id dedupes
+// them against replayed signals instead of duplicating.
+for (const a of st.list) {
+if (!a.id) a.id = sigNotifId(a);
+if (a.epochSec == null && a.time) {
+const p = a.time.split(':');
+a.epochSec = TT.sessionStartEpoch(D.nowSec()) + ((+p[0]) * 60 + (+p[1]) - 540) * 60;
+}
+}
 return st;
 }
+// Picks scope pinned to the dated snapshot: the signal scope uses the
+// picks entry for the CURRENT basis day (computed from basis-day bars +
+// the basis-dated turnover pool), computing it first if this device has
+// not yet — otherwise two devices scan different scopes and their
+// signal lists diverge (e.g. 環球晶 in 精選 on one device only).
+let picksScopePromise = null;
+async function picksScopeCodes() {
+const W = window.WeeklyPicksEngine;
+const basisDay = W.latestBasisDay(D.todayIso(), taipeiNowMinutes());
+let entry = S.picksArchive.find(x => W.archiveDateOf(x) === basisDay);
+if (!entry) {
+if (!picksScopePromise) picksScopePromise = computePicks(false).catch(() => null).finally(() => { picksScopePromise = null; });
+await picksScopePromise;
+entry = S.picksArchive.find(x => W.archiveDateOf(x) === basisDay);
+}
+if (!entry) {
+const dates = W.archiveDates(S.picksArchive);
+entry = dates.length ? S.picksArchive.find(x => W.archiveDateOf(x) === dates[0]) : null;
+}
+const set = new Set();
+if (entry && entry.picks) for (const p of entry.picks) set.add(String(p.code).toUpperCase());
+return set;
+}
+function sigRefs(code, cand) {
+if (cand && cand.ma10Price != null) {
+return { stop: window.TickSize.floor(cand.ma10Price),
+target: cand.rrTargetPrice != null ? window.TickSize.floor(cand.rrTargetPrice) : null,
+rr: cand.riskRewardRatio != null ? cand.riskRewardRatio : null };
+}
+const c = S.computed.get(String(code).toUpperCase());
+if (!c) return { stop: null, target: null, rr: null };
+const ma10 = c.ind ? (Array.isArray(c.ind.ma10) ? c.ind.ma10[c.ind.ma10.length - 1] : c.ind.ma10) : null;
+const adv = c.verdict ? c.verdict.priceAdvice : null;
+const tgt = adv ? (adv.targetPrice ?? adv.riskRewardTargetPrice) : null;
+return { stop: ma10 != null ? window.TickSize.floor(ma10) : null,
+target: tgt != null ? window.TickSize.floor(tgt) : null,
+rr: adv && adv.riskRewardRatio != null ? adv.riskRewardRatio : null };
+}
 function signalNotifyOn() { return LS.get('signal_notify', true) !== false; }
+// Signal replay (2026-12-21 cross-device convergence): signals are a
+// deterministic function of the day's closed 5-min bars, so instead of
+// accumulating whatever each scan happened to see, every replay
+// recomputes the full-day signal set from all minutes so far and merges
+// by signal id. Any device opening later reconstructs the identical
+// list. Only signals confirmed within the last 10 minutes toast/notify;
+// older reconstructed ones join silently (still unacknowledged).
+// Penguin trades and 卡位提醒 keep scan-time fairness (missed slots
+// stay 未執行） — only this observation list replays.
+let signalScanning = false;
+let lastSignalReplayAt = 0;
 async function scanIntradaySignals(candidatesByCode) {
-if (!signalNotifyOn() || !window.IntradaySignals) return [];
-const today = D.todayIso();
+if (!signalNotifyOn() || !window.IntradaySignals || signalScanning) return [];
+signalScanning = true;
+try {
 const watchSet = new Set(S.watchlist.map(c => String(c).toUpperCase()));
 const heldSet = new Set((S.paper ? S.paper.holdings : []).map(h => String(h.code).toUpperCase()));
-const pickSet = new Set();
-try {
-const W = window.WeeklyPicksEngine;
-const dates = W.archiveDates(S.picksArchive);
-const latestPicks = dates.length ? S.picksArchive.find(x => W.archiveDateOf(x) === dates[0]) : null;
-if (latestPicks && latestPicks.picks) {
-for (const p of latestPicks.picks) pickSet.add(String(p.code).toUpperCase());
-}
-} catch (e) { /* picks optional */ }
+const tightSet = new Set(tightCodes().map(c => String(c).toUpperCase()));
+let pickSet = new Set();
+try { pickSet = await picksScopeCodes(); } catch (e) { /* picks optional */ }
 const scope = new Map();
-for (const code of [...watchSet, ...pickSet, ...heldSet]) scope.set(code, metaOf(code));
+for (const code of [...watchSet, ...pickSet, ...heldSet, ...tightSet]) scope.set(code, metaOf(code));
 const st = signalAlertsState();
-const seen = new Set(st.list.map(a => a.code + '|' + a.side + '|' + a.type));
-const fresh = [];
 const now = D.nowSec();
+const replayed = [];
 for (const [code, meta] of scope) {
 const q = quoteOf(code);
 if (!q || q.prevClose == null) continue;
@@ -2053,29 +2124,27 @@ if (m && m.points.length) { MinuteStore.save(code, m.points); points = MinuteSto
 if (!points && stored) points = stored.points;
 if (!points || points.length < 10) continue;
 const sess = sessionWindow(points.filter(p => p.epochSec <= now));
-if (sess.points.length < 10) continue;
-const signals = window.IntradaySignals.compute(sess.points, sess.start);
+if (sess.points.length < 10 || sess.dateIso !== D.todayIso()) continue;
+const signals = window.IntradaySignals.replay(sess.points, sess.start);
 for (const s of signals) {
 const side = s.buy ? 'BUY' : 'SELL';
-const key = code + '|' + side + '|' + s.type;
-if (seen.has(key)) continue;
-if (side === 'SELL' && !watchSet.has(code) && !heldSet.has(code)) continue;
-seen.add(key);
-const cand = candidatesByCode ? candidatesByCode[code] : null;
-const rec = { code, name: meta.name || code, side, type: s.type,
+if (side === 'SELL' && !watchSet.has(code) && !heldSet.has(code) && !tightSet.has(code)) continue;
+const refs = sigRefs(code, candidatesByCode ? candidatesByCode[code] : null);
+const rec = { code, name: meta.name || code, side, type: s.type, epochSec: s.epochSec,
 time: TT.hms(s.epochSec).slice(0, 5), price: s.price,
 desc: window.IntradaySignals.describe(s, false, hmOf(s.epochSec)),
-stop: cand && cand.ma10Price != null ? window.TickSize.floor(cand.ma10Price) : null,
-target: cand && cand.rrTargetPrice != null ? window.TickSize.floor(cand.rrTargetPrice) : null,
-rr: cand ? cand.riskRewardRatio : null, seen: false };
-st.list.push(rec);
-fresh.push(rec);
+stop: refs.stop, target: refs.target, rr: refs.rr, seen: false };
+rec.id = sigNotifId(rec);
+replayed.push(rec);
 }
-await new Promise(r => setTimeout(r, 100));
+await new Promise(r => setTimeout(r, 60));
 }
-if (fresh.length) {
+const merged = window.IntradaySignals.mergeSignals(st.list, replayed, now);
+st.list = merged.list;
+lastSignalReplayAt = Date.now();
+if (merged.fresh.length) {
 LS.set('signal_alerts', st);
-for (const a of fresh) {
+for (const a of merged.notify) {
 const title = (a.side === 'BUY' ? '盤中轉強：' : '盤中轉弱：') + a.name + '（' + a.code + '）';
 toast(title + '・' + a.desc + '（虛擬參考）');
 if ('Notification' in window && Notification.permission === 'granted') {
@@ -2083,8 +2152,18 @@ try { new Notification(title, { body: a.desc + (a.rr != null ? '・風險報酬�
 }
 }
 updatePenguinBadge();
+renderSignalAlerts();
 }
-return fresh;
+return merged.notify;
+} finally { signalScanning = false; }
+}
+// Refresh-cycle replay: at most once a minute while the page is open in
+// session, so a device that missed scan slots still converges; scan
+// slots call scanIntradaySignals directly.
+function maybeReplaySignals() {
+if (!S.booted || signalScanning || !inSession()) return;
+if (Date.now() - lastSignalReplayAt < 60000) return;
+scanIntradaySignals(null).catch(() => {});
 }
 // ---------- 緊盯 (close-watch) monitoring ----------
 // Selection persists in LS 'tight_watch' (watchlist codes only). Daily
@@ -2143,7 +2222,9 @@ async function tightSnapshot(code, withMinutes) {
     if (points && points.length >= 10) {
       const sess = sessionWindow(points.filter(p => p.epochSec <= D.nowSec()));
       if (sess.points.length >= 10) {
-        snap.signals = window.IntradaySignals.compute(sess.points, sess.start);
+        // Replay (full-day prefix union) so 緊盯 signal events match the
+        // 盤中訊號 list on every device, whenever the page opened.
+        snap.signals = window.IntradaySignals.replay(sess.points, sess.start);
         snap.bars5 = window.IntradaySignals.aggregate(sess.points, sess.start);
       }
     }
@@ -2161,7 +2242,7 @@ function applyTightSnapshot(code, snap) {
   st.prev[code] = res.next;
   const fresh = [];
   for (const ev of res.events) {
-    const rec = { code, name: meta.name || code, side: ev.side, kind: ev.kind, type: ev.type,
+    const rec = { code, name: meta.name || code, side: ev.side, kind: ev.kind, type: ev.type, epochSec: ev.epochSec || null,
       time: ev.epochSec ? TT.hms(ev.epochSec).slice(0, 5) : TT.hms(D.nowSec()).slice(0, 5),
       price: ev.price, desc: ev.desc, seen: false };
     st.events.push(rec);
@@ -2170,7 +2251,15 @@ function applyTightSnapshot(code, snap) {
   st.lastScan = TT.hms(D.nowSec()).slice(0, 5);
   LS.set('tight_watch_state', st);
   if (fresh.length) {
+    // Notification gating (replay convergence): bar-derived events
+    // (signals / MA10 break) older than 10 minutes were reconstructed
+    // from the day's bars — list them silently instead of bursting
+    // stale toasts on a late-opening device. Score/verdict crossings
+    // (epochSec null) are observed now and always notify.
+    const nowSec = D.nowSec();
     for (const a of fresh) {
+      const ev = res.events.find(e => e.code === a.code && e.type === a.type && e.kind === a.kind);
+      if (ev && ev.epochSec != null && nowSec - ev.epochSec > window.IntradaySignals.NOTIFY_WINDOW_SEC) continue;
       const title = (a.side === 'UP' ? '緊盯轉強：' : '緊盯轉弱：') + a.name + '（' + a.code + '）';
       toast(title + '・' + a.desc + '（虛擬參考）');
       if ('Notification' in window && Notification.permission === 'granted') {
@@ -2636,10 +2725,10 @@ html += '<div class="card peng-r"><div class="card-head"><h2>卡位提醒・僅�
 '<div class="note">' + esc(alertStatusText()) + '</div></div>';
 html += '<div class="card peng-r"><div class="card-head"><h2>盤中訊號通知（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button>' +
 '<button class="mini-btn" id="signal-toggle">通知：' + (signalNotifyOn() ? '開' : '關') + '</button></div><div id="signal-alerts-box"></div>' +
-'<div class="note">自選＋精選＋企鵝持股的盤中買/賣訊號（5 分 K 確認）：買訊全部通知、賣訊僅自選與持股；每（股，型態）每日一次。頁面開啟時才掃描。</div></div>';
+'<div class="note">自選＋精選＋企鵝持股＋緊盯的盤中買/賣訊號（5 分 K 確認）：買訊全部通知、賣訊僅自選與持股。訊號依當日分線重算，換裝置也一致；企鵝成交與卡位提醒仍以掃描當下為準（錯過的掃描不補單）。10 分鐘前的舊訊號只列清單、不跳通知。</div></div>';
 // 緊盯通知： user-picked close-watch stocks' 轉強/轉弱 events (own type)
 html += '<div class="card peng-r"><div class="card-head"><h2>緊盯通知（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button></div><div id="tight-alerts-box"></div>' +
-'<div class="note">自選頁「緊盯」清單的轉強/轉弱通知：盤中買/賣訊號（5 分 K 確認，反轉需加強確認）、型態轉強（站回轉強/強勢啟動）、評分站上 60/跌破 40、跌破十日線（連續兩根 5 分 K 確認）；每（股，事件）每日一次，不受卡位科技股篩選影響。頁面開啟時監控，關閉期間不補發。虛擬參考，非投資建議。</div></div>';
+'<div class="note">自選頁「緊盯」清單的轉強/轉弱通知：盤中買/賣訊號（5 分 K 確認，反轉需加強確認）、型態轉強（站回轉強/強勢啟動）、評分站上 60/跌破 40、跌破十日線（連續兩根 5 分 K 確認）；每（股，事件）每日一次，不受卡位科技股篩選影響。盤中訊號與跌破十日線依當日分線重算、換裝置一致，舊事件只列清單不跳通知；評分/型態穿越以本機觀察到的變化為準。虛擬參考，非投資建議。</div></div>';
 // scans
 html += '<div class="card peng-r"><div class="card-head"><h2>今日掃描（09:30–13:00）</h2></div>' + scanGridHtml() +
 '<div class="note">✓＝已執行；未執行＝頁面未開啟或掃描失敗，依公平規則不補單。</div></div>';
@@ -4313,7 +4402,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.16（2026-12-21）・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/當沖精選五檔/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數/卡位提醒僅科技股（電子八大類，依證交所/櫃買官方產業別，無產業資料者不提醒並註記檔數）/通知清單只顯示最新 10 則，其餘收在「更多」裡，未讀藏在更多裡時按鈕會註記未讀數/緊盯：自選頁查詢下方挑特別關注的股票，轉強/轉弱（盤中訊號、型態轉強、評分站上60/跌破40、跌破十日線）即時通知，企鵝頁有緊盯通知清單）。';
+    $('about-version').textContent = '網頁版 v1.1.17（2026-12-21）・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/當沖精選五檔/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數/卡位提醒僅科技股（電子八大類，依證交所/櫃買官方產業別，無產業資料者不提醒並註記檔數）/通知清單只顯示最新 10 則，其餘收在「更多」裡，未讀藏在更多裡時按鈕會註記未讀數/緊盯：自選頁查詢下方挑特別關注的股票，轉強/轉弱（盤中訊號、型態轉強、評分站上60/跌破40、跌破十日線）即時通知，企鵝頁有緊盯通知清單/訊號跨裝置一致：盤中訊號與緊盯訊號事件依當日全部分線重算合併，晚開頁面也重建同一份清單，10 分鐘前的舊訊號只列清單不跳通知；精選範圍釘在基準日快照；企鵝成交與卡位提醒仍以掃描當下為準、錯過不補單）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
@@ -4376,8 +4465,11 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     await maybeSettle();
     checkScans();
     scanTightWatch(true).catch(() => {});
-    // picks after scores (uses cached bars/chips)
-    computePicks().then(() => renderPicks()).catch(() => renderPicks());
+    // picks after scores (uses cached bars/chips); then replay today's
+    // signals from the full minutes so a late-opening device converges
+    // to the same list (old signals list silently, no toast burst).
+    computePicks().then(() => { renderPicks(); scanIntradaySignals(null).catch(() => {}); })
+      .catch(() => { renderPicks(); scanIntradaySignals(null).catch(() => {}); });
     renderPicks();
     // day-trade nightly screen (archive-cached; no-op when basis is current)
     S.daytradeLastTry = Date.now();
@@ -4399,6 +4491,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
         else renderDetailBody(false);
         if (S.detailChartRefresh) S.detailChartRefresh();
       }
+      scanIntradaySignals(null).catch(() => {});
       toast('已更新 ' + TT.hms(D.nowSec()).slice(0, 5));
     } catch (e) {
       toast('更新失敗：' + e.message);
@@ -4434,6 +4527,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
         if (bNow != null) { S.breadthPct = bNow; computeMarketScore(); }
         renderTiles(); renderRanking(); renderWatch();
         evaluateTightCheap();
+        maybeReplaySignals();
         if (!$('view-home').classList.contains('hidden')) renderHomeChart().catch(() => {});
         if (S.detail && S.detail.kind === 'tw') {
           renderDetailHead();
