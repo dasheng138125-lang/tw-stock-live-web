@@ -95,12 +95,12 @@ const leaderBody = app.slice(app.indexOf('// sector line + 龍頭'), app.indexOf
 ok(!leaderBody.includes("LS.get('holder_snaps'"), 'no per-peer holder_snaps parse in leader loop');
 
 // --- SW: data cache-first + versioned URLs ---
-ok(sw.includes("const CACHE = 'twstock-web-v36'"), 'SW v36');
-ok(sw.includes("'./data/sector_map.json?v=36'"), 'SW shell data URLs versioned');
+ok(sw.includes("const CACHE = 'twstock-web-v37'"), 'SW v37');
+ok(sw.includes("'./data/sector_map.json?v=37'"), 'SW shell data URLs versioned');
 ok(sw.includes("url.pathname.includes('/data/') && url.pathname.endsWith('.json')"), 'SW data cache-first branch');
-ok(data.includes("fetchJson('data/sector_map.json?v=36')"), 'data.js fetches versioned sector_map');
-ok(html.includes('?v=36') && !html.includes('?v=35'), 'index.html assets v36');
-ok(app.includes('網頁版 v1.1.27'), 'about version v1.1.27');
+ok(data.includes("fetchJson('data/sector_map.json?v=37')"), 'data.js fetches versioned sector_map');
+ok(html.includes('?v=37') && !html.includes('?v=36'), 'index.html assets v37');
+ok(app.includes('網頁版 v1.1.28'), 'about version v1.1.28');
 
 // --- server feed slimming ---
 if (scan) {

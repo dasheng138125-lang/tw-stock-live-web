@@ -153,8 +153,8 @@ check('tight snapshot replay ungated', app.includes('snap.signals = window.Intra
 check('tightwatch engine has no tech gate', !tight.includes('techGate') && !tight.includes('TECH8'));
 check('gate used in notification pipelines only (local scan + server feed)', (app.match(/techGate\(/g) || []).length === 2,
   String((app.match(/techGate\(/g) || []).length));
-check('sw v30', sw.includes('twstock-web-v36') && sw.includes('?v=36'));
-check('about v1.1.21 + signal tech note', app.includes('網頁版 v1.1.27') && app.includes('盤中訊號通知僅科技股'));
+check('sw v30', sw.includes('twstock-web-v37') && sw.includes('?v=37'));
+check('about v1.1.21 + signal tech note', app.includes('網頁版 v1.1.28') && app.includes('盤中訊號通知僅科技股'));
 
 console.log(`\nSIGNAL-TECH pass=${pass} fail=${fail}`);
 process.exit(fail ? 1 : 0);

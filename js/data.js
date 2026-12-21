@@ -256,7 +256,7 @@
   async function loadSectors() {
     if (sectorCache) return sectorCache;
     try {
-      const json = await fetchJson('data/sector_map.json?v=36');
+      const json = await fetchJson('data/sector_map.json?v=37');
       const defs = (json.industries || []).map(ind => ({
         name: ind.name, group: ind.group || '其他',
         stocks: (ind.stocks || []).map(s => ({ code: s.code, name: s.name, ex: s.ex }))
@@ -281,7 +281,7 @@
   async function loadIndustryMap() {
     if (industryCache) return industryCache;
     try {
-      const json = await fetchJson('data/industry_map.json?v=36');
+      const json = await fetchJson('data/industry_map.json?v=37');
       industryCache = { date: json.date || null, tech8: json.tech8 || [], industry: json.industry || {} };
     } catch (e) { industryCache = { date: null, tech8: [], industry: {} }; }
     return industryCache;
@@ -312,23 +312,69 @@
     return out;
   }
 
-  /** Name index: MI_INDEX listed table (incl. ETFs) + embedded sector map (OTC names). */
-  async function fetchNameIndex() {
-    const cached = LS.get('nameindex', null);
-    if (cached && cached.date === todayIso() && cached.entries && cached.entries.length > 500) return cached.entries;
-    const byCode = {};
-    try {
-      const listed = parseMiIndexStocks(await fetchJson('https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?response=json&type=ALLBUT0999', { timeoutMs: 20000 }));
-      for (const e of listed) byCode[e.code] = e;
-    } catch (e) { /* sector fallback below */ }
-    const universe = await sectorUniverse();
-    for (const [code, u] of Object.entries(universe)) {
-      if (!byCode[code]) byCode[code] = { code, name: u.name, ex: u.ex, close: null, tradeValue: 0, date: null };
-      else if (!byCode[code].name) byCode[code].name = u.name;
+  /** Trade-value coverage of a name-index entry list. A real MI_INDEX
+   *  day carries tradeValue>0 on ~99% of listed rows (measured
+   *  1394/1405 on 2026-12-21); the sector-map fallback carries 0 on
+   *  every row. Coverage is what separates the two. */
+  function nameIndexCoverage(entries) {
+    let listed = 0, withValue = 0;
+    for (const e of entries || []) {
+      if (e.ex === 'tse') listed++;
+      if (e.tradeValue > 0) withValue++;
     }
-    const entries = Object.values(byCode);
-    if (entries.length > 500) LS.set('nameindex', { date: todayIso(), entries });
-    return entries;
+    return { total: (entries || []).length, listed, withValue };
+  }
+  /** A name index is usable for pool building only with meaningful
+   *  trade-value coverage: >=100 entries with tradeValue>0 AND at
+   *  least half of the listed entries carrying a value. The old
+   *  date+count>500 check accepted the all-zero sector fallback and
+   *  poisoned the pool for the whole day (2026-12-21 first-visit
+   *  bug: the SW controllerchange reload aborted MI_INDEX, the
+   *  fallback was cached as today's index, listed candidates = 0,
+   *  pool = 120 OTC-only, never self-healing). */
+  function nameIndexAcceptable(entries) {
+    if (!entries || entries.length <= 500) return false;
+    const c = nameIndexCoverage(entries);
+    return c.withValue >= 100 && c.withValue >= c.listed * 0.5;
+  }
+
+  /** Name index: MI_INDEX listed table (incl. ETFs) + embedded sector map (OTC names).
+   *  Only a real MI_INDEX result with trade-value coverage is cached;
+   *  the sector fallback is returned for names but never persisted.
+   *  A cached index without coverage (poisoned by older builds) is
+   *  discarded and refetched. opts.force bypasses cache + in-flight. */
+  let nameIndexInFlight = null;
+  async function fetchNameIndex(opts) {
+    opts = opts || {};
+    if (!opts.force) {
+      const cached = LS.get('nameindex', null);
+      if (cached && cached.date === todayIso() && cached.entries) {
+        if (nameIndexAcceptable(cached.entries)) return cached.entries;
+        LS.remove('nameindex'); // heal poisoned cache, then refetch
+      }
+      if (nameIndexInFlight) return nameIndexInFlight;
+    }
+    const run = (async () => {
+      const byCode = {};
+      let miOk = false;
+      try {
+        const listed = parseMiIndexStocks(await fetchJson('https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?response=json&type=ALLBUT0999', { timeoutMs: 20000 }));
+        for (const e of listed) byCode[e.code] = e;
+        miOk = listed.length > 500;
+      } catch (e) { /* sector fallback below: names only, never cached */ }
+      const universe = await sectorUniverse();
+      for (const [code, u] of Object.entries(universe)) {
+        if (!byCode[code]) byCode[code] = { code, name: u.name, ex: u.ex, close: null, tradeValue: 0, date: null };
+        else if (!byCode[code].name) byCode[code].name = u.name;
+      }
+      const entries = Object.values(byCode);
+      if (miOk && nameIndexAcceptable(entries)) LS.set('nameindex', { date: todayIso(), entries });
+      return entries;
+    })();
+    nameIndexInFlight = run;
+    const clear = () => { if (nameIndexInFlight === run) nameIndexInFlight = null; };
+    run.then(clear, clear);
+    return run;
   }
 
   /** Pure pool selection: merge listed + OTC candidates, dedupe by code,
@@ -344,61 +390,52 @@
 
   /** Turnover pool: previous trading day's combined listed+OTC Top200 by
    * turnover (POOL_SIZE; user 2026-12-21 掃描池擴大到前200). Listed values
-   * come from MI_INDEX (last completed day); OTC values from FinMind bulk
-   * daily prices, falling back to a Cnyes turnover scan. Cached per basis
+   * come from MI_INDEX (last completed day); OTC values from a Cnyes
+   * turnover scan. Cached per basis
    * date; the cache records its pool size so a pre-expansion Top100 cache
    * is never accepted as a Top200 pool. */
   async function fetchTurnoverPool(onProgress) {
-    const entries = await fetchNameIndex();
+    const listedOf = entries => entries.filter(e => e.ex === 'tse' && e.tradeValue > 0)
+      .sort((a, b) => b.tradeValue - a.tradeValue).slice(0, POOL_SIZE + 20)
+      .map(e => ({ code: e.code, name: e.name, ex: 'tse', prevValue: e.tradeValue }));
+    let entries = await fetchNameIndex();
+    let listed = listedOf(entries);
+    if (!listed.length) {
+      // No listed candidates: the name index carries no trade values
+      // (MI_INDEX failed or was aborted, e.g. by the first-visit SW
+      // reload). Retry MI_INDEX once before degrading to OTC-only.
+      entries = await fetchNameIndex({ force: true });
+      listed = listedOf(entries);
+    }
     const basisDate = (entries.find(e => e.date) || {}).date || expectedLastBarDate();
     const cached = LS.get('pool', null);
     if (cached && cached.date === basisDate && cached.size === POOL_SIZE &&
-        cached.pool && cached.pool.length >= 150) return cached.pool;
-    const listed = entries.filter(e => e.ex === 'tse' && e.tradeValue > 0)
-      .sort((a, b) => b.tradeValue - a.tradeValue).slice(0, POOL_SIZE + 20)
-      .map(e => ({ code: e.code, name: e.name, ex: 'tse', prevValue: e.tradeValue }));
-    // OTC previous-day turnover: FinMind bulk first, Cnyes scan fallback.
+        cached.pool && cached.pool.length >= 150 &&
+        cached.pool.some(p => p.ex === 'tse')) return cached.pool;
+    // OTC previous-day turnover via the Cnyes scan directly. The
+    // FinMind bulk TaiwanStockPrice call (no data_id) deterministically
+    // returns HTTP 400, so it is no longer attempted (2026-12-21).
     let otcRanked = [];
     try {
-      const rows = await finmindBulkPrices(basisDate);
       const universe = await sectorUniverse();
-      otcRanked = rows
-        .filter(r => universe[r.code] && universe[r.code].ex === 'otc')
-        .map(r => ({ code: r.code, name: universe[r.code].name, ex: 'otc', prevValue: r.money }))
+      const otcCodes = Object.values(universe).filter(u => u.ex === 'otc').map(u => ({ code: u.code, ex: 'otc' }));
+      const quotes = {};
+      for (let i = 0; i < otcCodes.length; i += 60) {
+        const chunk = otcCodes.slice(i, i + 60);
+        try { Object.assign(quotes, await fetchCnyesQuotes(chunk)); } catch (e) { /* skip chunk */ }
+        if (onProgress) onProgress(Math.min(i + 60, otcCodes.length), otcCodes.length);
+        if (i + 60 < otcCodes.length) await sleep(200);
+      }
+      otcRanked = Object.values(quotes)
+        .map(q => ({ code: q.code, name: q.name, ex: 'otc', prevValue: turnoverKey(q) }))
         .filter(x => x.prevValue > 0)
         .sort((a, b) => b.prevValue - a.prevValue).slice(0, 120);
-    } catch (e) { /* fall through to Cnyes scan */ }
-    if (otcRanked.length < 10) {
-      try {
-        const universe = await sectorUniverse();
-        const otcCodes = Object.values(universe).filter(u => u.ex === 'otc').map(u => ({ code: u.code, ex: 'otc' }));
-        const quotes = {};
-        for (let i = 0; i < otcCodes.length; i += 60) {
-          const chunk = otcCodes.slice(i, i + 60);
-          try { Object.assign(quotes, await fetchCnyesQuotes(chunk)); } catch (e) { /* skip chunk */ }
-          if (onProgress) onProgress(Math.min(i + 60, otcCodes.length), otcCodes.length);
-          if (i + 60 < otcCodes.length) await sleep(200);
-        }
-        otcRanked = Object.values(quotes)
-          .map(q => ({ code: q.code, name: q.name, ex: 'otc', prevValue: turnoverKey(q) }))
-          .filter(x => x.prevValue > 0)
-          .sort((a, b) => b.prevValue - a.prevValue).slice(0, 120);
-      } catch (e) { /* listed-only pool */ }
-    }
+    } catch (e) { /* listed-only pool */ }
     const pool = buildTurnoverPool(listed, otcRanked, POOL_SIZE);
-    if (pool.length >= 100) LS.set('pool', { date: basisDate, size: POOL_SIZE, pool });
+    // Never cache a pool with no listed entries: it would pin the
+    // OTC-only degradation for the rest of the basis day.
+    if (pool.length >= 100 && pool.some(p => p.ex === 'tse')) LS.set('pool', { date: basisDate, size: POOL_SIZE, pool });
     return pool;
-  }
-
-  /** FinMind bulk daily prices for one date (all stocks). Throws when unavailable. */
-  async function finmindBulkPrices(dateIso) {
-    if (finmindUsable === false) throw new Error('FinMind unavailable');
-    const url = 'https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&start_date=' + dateIso + '&end_date=' + dateIso;
-    const json = await fetchJson(url, { timeoutMs: 25000 });
-    if (!json || json.status !== 200 || !Array.isArray(json.data) || !json.data.length) throw new Error('FinMind bulk empty');
-    finmindUsable = true;
-    return json.data.map(r => ({ code: String(r.stock_id || ''), money: longNum(r.Trading_money), close: num(r.close) }))
-      .filter(r => r.code);
   }
 
   // Day-trade screen universe removed 2026-12-21 with the day-trade picks card.
@@ -421,14 +458,30 @@
       throw e;
     }
   }
+  // FinMind field names differ per dataset: TaiwanStockPrice uses
+  // close/open/max/min/Trading_Volume, USStockPrice uses capitalized
+  // Close/Open/High/Low/Volume (verified live 2026-12-21). Reading
+  // only the Taiwan schema dropped every US row, so US bars never
+  // cached and US scores never rendered. Map case-insensitively:
+  // exact keys first, then a lowercased-key fallback (Adj_Close must
+  // never satisfy 'close' — it lowercases to 'adj_close', distinct).
+  function finmindField(r, keys) {
+    for (const k of keys) if (r[k] != null) return r[k];
+    const lower = {};
+    for (const k of Object.keys(r)) lower[k.toLowerCase()] = r[k];
+    for (const k of keys) { const v = lower[k.toLowerCase()]; if (v != null) return v; }
+    return undefined;
+  }
   function parseFinmindBars(rows) {
     const out = [];
     for (const r of rows || []) {
-      const date = rocToIso(r.date);
-      const close = num(r.close);
+      const date = rocToIso(finmindField(r, ['date']));
+      const close = num(finmindField(r, ['close']));
       if (!date || close == null) continue;
-      out.push({ date, open: num(r.open) ?? close, high: num(r.max) ?? close, low: num(r.min) ?? close,
-        close, volumeShares: longNum(r.Trading_Volume ?? r.volume), isLive: false });
+      out.push({ date, open: num(finmindField(r, ['open'])) ?? close,
+        high: num(finmindField(r, ['max', 'high'])) ?? close,
+        low: num(finmindField(r, ['min', 'low'])) ?? close,
+        close, volumeShares: longNum(finmindField(r, ['Trading_Volume', 'volume'])), isLive: false });
     }
     return out.sort((a, b) => a.date < b.date ? -1 : 1);
   }
@@ -472,15 +525,21 @@
   // dozens of OTC stocks, so FinMind only fills the gap after the
   // snapshot's last date (and remains the full fallback with no snapshot).
   let otcSnapIndex = null; // {generatedAt, dates, codes:Set}
+  let otcSnapIndexInFlight = null; // concurrent score workers share one fetch (was 12x cold)
   async function loadOtcSnapIndex() {
     if (otcSnapIndex) return otcSnapIndex;
-    try {
-      const j = await fetchJson('data/otc-bars/index.json');
-      if (j && Array.isArray(j.dates) && j.dates.length) {
-        otcSnapIndex = { generatedAt: j.generatedAt || '', dates: j.dates, codes: new Set(j.codes || []) };
-      }
-    } catch (e) { /* snapshot unavailable; FinMind path below */ }
-    return otcSnapIndex;
+    if (otcSnapIndexInFlight) return otcSnapIndexInFlight;
+    otcSnapIndexInFlight = (async () => {
+      try {
+        const j = await fetchJson('data/otc-bars/index.json');
+        if (j && Array.isArray(j.dates) && j.dates.length) {
+          otcSnapIndex = { generatedAt: j.generatedAt || '', dates: j.dates, codes: new Set(j.codes || []) };
+        }
+      } catch (e) { /* snapshot unavailable; FinMind path below */ }
+      return otcSnapIndex;
+    })();
+    try { return await otcSnapIndexInFlight; }
+    finally { otcSnapIndexInFlight = null; }
   }
   async function otcSnapshotBars(code) {
     const ix = await loadOtcSnapIndex();
@@ -643,7 +702,7 @@
   }
   function snapshotIndexBars() {
     if (!_indexSnapshotPromise) {
-      _indexSnapshotPromise = fetchJson('data/index-bars.json?v=36', { timeoutMs: 6000 })
+      _indexSnapshotPromise = fetchJson('data/index-bars.json?v=37', { timeoutMs: 6000 })
         .then(parseIndexSnapshot)
         .catch(() => null)
         .then(bars => {
@@ -831,8 +890,34 @@
     return { date, rows };
   }
   const t86DayCache = new Map(); // isoDate -> Promise<day|null> (session dedupe)
+  // Negative cache for unpublished T86 days: an unpublished date used
+  // to be re-probed once per listed stock per scoring pass (27 exact
+  // duplicates measured 2026-12-21) because the day-cache entry was
+  // deleted on parse failure. Remember the miss for 30 minutes
+  // (session map + LS) so each date is probed at most once per
+  // window; after expiry a fresh probe picks up the publication.
+  const T86_NEG_TTL_MS = 30 * 60 * 1000;
+  const t86Negative = new Map(); // isoDate -> expiresAt (epoch ms)
+  function t86NegHit(isoDate) {
+    const exp = t86Negative.get(isoDate);
+    if (exp && exp > Date.now()) return true;
+    if (exp) t86Negative.delete(isoDate);
+    const ls = LS.get('t86_neg_v1', null);
+    const e = ls && ls[isoDate];
+    if (e && e > Date.now()) { t86Negative.set(isoDate, e); return true; }
+    return false;
+  }
+  function t86NegSet(isoDate) {
+    const exp = Date.now() + T86_NEG_TTL_MS;
+    t86Negative.set(isoDate, exp);
+    const ls = LS.get('t86_neg_v1', null) || {};
+    for (const k of Object.keys(ls)) if (ls[k] <= Date.now()) delete ls[k];
+    ls[isoDate] = exp;
+    LS.set('t86_neg_v1', ls);
+  }
   async function fetchT86Day(isoDate) {
     if (t86DayCache.has(isoDate)) return t86DayCache.get(isoDate);
+    if (t86NegHit(isoDate)) return null;
     const p = (async () => {
       const url = 'https://www.twse.com.tw/rwd/zh/fund/T86?date=' + ymdOf(isoDate) + '&selectType=ALLBUT0999&response=json';
       return parseT86All(await fetchJson(url));
@@ -840,9 +925,9 @@
     t86DayCache.set(isoDate, p);
     try {
       const v = await p;
-      if (!v) t86DayCache.delete(isoDate); // unpublished day: allow later retry
+      if (!v) { t86DayCache.delete(isoDate); t86NegSet(isoDate); } // unpublished: one probe per window
       return v;
-    } catch (e) { t86DayCache.delete(isoDate); throw e; }
+    } catch (e) { t86DayCache.delete(isoDate); t86NegSet(isoDate); return null; }
   }
 
   /** Prefetch T86 for the given dates once and merge rows into each code's
@@ -1272,7 +1357,7 @@
   async function loadTdccSnapshot() {
     if (tdccSnapshotCache) return tdccSnapshotCache;
     try {
-      const snap = await fetchJson('data/tdcc-snapshot.json?v=36', { timeoutMs: 15000 });
+      const snap = await fetchJson('data/tdcc-snapshot.json?v=37', { timeoutMs: 15000 });
       tdccSnapshotCache = snap;
       return snap;
     } catch (e) { return null; }
@@ -1772,7 +1857,9 @@
     fetchText, fetchJson, finmindUsable: () => finmindUsable,
     fetchQuotes, fetchCnyesQuotes, quoteChangePct, intradayAvgPrice, turnoverKey,
     POOL_SIZE, buildTurnoverPool,
-    fetchNameIndex, fetchTurnoverPool, loadSectors, sectorUniverse, loadIndustryMap,
+    fetchNameIndex, fetchTurnoverPool, nameIndexAcceptable, nameIndexCoverage,
+    parseFinmindBars, fetchT86Day, t86NegHit, loadOtcSnapIndex,
+    loadSectors, sectorUniverse, loadIndustryMap,
     fetchBars, cachedBars, fetchIndexBars, cachedIndexBars, snapshotIndexBars, mergeBars, expectedLastBarDate, expectedInstiDate,
     fetchMinutes, fetchTwMinutes, fetchTaiexMinutes, fetchOtcMinutes, fetchTxfMinutes, fetchTxfQuote, fetchOtcIndexBars,
     fetchInstiSeries, cachedInstiSeries, prefetchInstiForPool, fetchLatestInstiDay, fetchLatestTrust, fetchLatestBfi82u,

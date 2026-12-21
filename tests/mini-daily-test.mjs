@@ -92,7 +92,10 @@ async function scenario({ fixedMs, quoteEpoch, todayIso }) {
     localStorage.setItem('twweb_watchlist', JSON.stringify(['2330', '2301']));
     localStorage.setItem('twweb_pool', JSON.stringify({ date: '2026-12-18', pool }));
     const entries = pool.map(p => ({ code: p.code, name: p.name, ex: 'tse', close: 100, tradeValue: p.prevValue, date: '2026-12-18' }));
-    for (let i = 0; i < 500; i++) entries.push({ code: 'X' + i, name: '填充' + i, ex: 'tse', close: 10, tradeValue: 0, date: '2026-12-18' });
+    // Fillers carry tradeValue>0: since v1.1.28 a seeded nameindex
+    // must pass trade-value coverage acceptance (>=100 & >=50% of
+    // listed) or it is healed away as a poisoned cache.
+    for (let i = 0; i < 500; i++) entries.push({ code: 'X' + i, name: '填充' + i, ex: 'tse', close: 10, tradeValue: 1000 + i, date: '2026-12-18' });
     localStorage.setItem('twweb_nameindex', JSON.stringify({ date: todayIso, entries }));
   }, { fixedMs, todayIso });
   await page.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, async (route) => {
