@@ -132,11 +132,11 @@ check('penguin tab has no text label', await page.evaluate(() => {
   return b && b.getAttribute('aria-label') && !b.querySelector('.tab-label');
 }));
 check('no 資料源未開放 placeholders anywhere', !/資料源未開放/.test(homeText));
-// Holder ranking: Top100+watchlist scope + capital-change exclusion note.
+// Holder ranking: Top200+watchlist scope + capital-change exclusion note.
 await page.click('[data-view="info"]');
 await page.waitForFunction(() => /共比對/.test(document.getElementById('holder-rank').innerText), null, { timeout: 180000 });
 const holderText = await page.evaluate(() => document.getElementById('holder-rank').innerText);
-check('holder scope = 成交值前100＋自選', /成交值前100＋自選・共比對 \d+ 檔/.test(holderText), holderText.replace(/\n/g, ' ').slice(0, 220));
+check('holder scope = 成交值前200＋自選', /成交值前200＋自選・共比對 \d+ 檔/.test(holderText), holderText.replace(/\n/g, ' ').slice(0, 220));
 check('holder excludes distorted 柏承/聯昌 entries', !/柏承/.test(holderText) && !/聯昌/.test(holderText), holderText.replace(/\n/g, ' ').slice(0, 220));
 check('calendar present in info tab', await page.evaluate(() => !!document.querySelector('#view-info #calendar-list')));
 await page.click('[data-view="home"]');

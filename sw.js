@@ -11,12 +11,13 @@
 // snapshot never mixes a new date axis with stale per-stock arrays.
 // v28: day-trade picks card removed (user 2026-12-21) — card, nightly screen, stage checks and js/daytrade.js deleted; stored archive untouched.
 // v29: server sync feed (2026-12-21) — web renders shared server picks/alerts/signals/penguin when live_feed.json is fresh.
+// v31: scan pool expanded 成交值 Top100 -> Top200 (user 2026-12-21 12:42) — 卡位提醒/penguin/大戶/每日精選 pools, ranking Top 200, quote batches <=40 paced, pool cache size-guarded so a Top100 cache never poses as Top200; today's picks archive untouched (wider pool from next recompute).
 // v30: intraday signal quality gate (user 2026-12-21) — 30-min whipsaw guard (vol ≥2.5× + ≥0.3% beyond VWAP), range-bound （盤整洗盤） markers dimmed and excluded from notifications, buy R:R <1:1 list-only （風報比低， no badge/toast), range alternation summary on detail. (App wiring rode the v29 commit; v30 ships the engine/chart/css so caches refresh.)
-const CACHE = 'twstock-web-v30';
+const CACHE = 'twstock-web-v31';
 const SHELL = [
-  './', './index.html', './css/app.css?v=30',
-  './js/indicators.js?v=30', './js/score.js?v=30', './js/verdict.js?v=30', './js/livejudge.js?v=30', './js/intradaysignals.js?v=30', './js/tightwatch.js?v=30',
-  './js/weeklypicks.js?v=30', './js/paper.js?v=30', './js/data.js?v=30', './js/chart.js?v=30', './js/app.js?v=30',
+  './', './index.html', './css/app.css?v=31',
+  './js/indicators.js?v=31', './js/score.js?v=31', './js/verdict.js?v=31', './js/livejudge.js?v=31', './js/intradaysignals.js?v=31', './js/tightwatch.js?v=31',
+  './js/weeklypicks.js?v=31', './js/paper.js?v=31', './js/data.js?v=31', './js/chart.js?v=31', './js/app.js?v=31',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
   './data/sector_map.json', './data/industry_map.json', './data/tdcc-snapshot.json', './data/index-bars.json', './manifest.webmanifest'
 ];

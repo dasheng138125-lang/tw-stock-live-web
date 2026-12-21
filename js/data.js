@@ -11,6 +11,12 @@
   'use strict';
   const TT = global.TaipeiTime;
 
+  // Scan pool size: previous trading day's combined listed+OTC turnover
+  // Top200 (user 2026-12-21 12:42 掃描池擴大到前200; supersedes Top100).
+  // 卡位提醒 / penguin candidates / 大戶 scope / 每日精選 all draw from
+  // this pool. Single source of truth — app.js reads D.POOL_SIZE.
+  const POOL_SIZE = 200;
+
   // ---------- tiny utils ----------
   const num = s => { if (s == null) return null; const v = parseFloat(String(s).replace(/,/g, '').trim()); return isNaN(v) ? null : v; };
   const longNum = s => { if (s == null) return 0; const v = parseInt(String(s).replace(/,/g, '').trim(), 10); return isNaN(v) ? 0 : v; };
@@ -195,8 +201,10 @@
       return (p.ex === 'otc' ? 'OTC:' : 'TSE:') + p.code.toUpperCase() + ':STOCK';
     });
     const out = {};
-    for (let i = 0; i < symbols.length; i += 60) {
-      const chunk = symbols.slice(i, i + 60);
+    // Batches of <=40 symbols, paced, so the Top200 pool refresh stays
+    // gentle on the quote source (tiered fetching).
+    for (let i = 0; i < symbols.length; i += 40) {
+      const chunk = symbols.slice(i, i + 40);
       const url = 'https://ws.api.cnyes.com/ws/api/v1/quote/quotes/' + chunk.join(',');
       let json = null;
       try { json = await fetchJson(url); }
@@ -212,7 +220,7 @@
           out[q.code.toLowerCase()] = q;
         }
       }
-      if (i + 60 < symbols.length) await sleep(250);
+      if (i + 40 < symbols.length) await sleep(250);
     }
     return out;
   }
@@ -322,19 +330,32 @@
     return entries;
   }
 
-  /** Turnover pool: previous trading day's combined listed+OTC Top100 by
-   * turnover (APK TURNOVER_POOL_SIZE=100). Listed values come from MI_INDEX
-   * (last completed day); OTC values from FinMind bulk daily prices, falling
-   * back to a Cnyes turnover scan. Cached per basis date. */
+  /** Pure pool selection: merge listed + OTC candidates, dedupe by code,
+   * rank by previous-day turnover, take the top `size`. Exported for tests. */
+  function buildTurnoverPool(listed, otc, size) {
+    const seen = new Set();
+    return [...(listed || []), ...(otc || [])]
+      .filter(x => x && x.prevValue > 0)
+      .sort((a, b) => b.prevValue - a.prevValue)
+      .filter(x => { if (seen.has(x.code)) return false; seen.add(x.code); return true; })
+      .slice(0, size || POOL_SIZE);
+  }
+
+  /** Turnover pool: previous trading day's combined listed+OTC Top200 by
+   * turnover (POOL_SIZE; user 2026-12-21 掃描池擴大到前200). Listed values
+   * come from MI_INDEX (last completed day); OTC values from FinMind bulk
+   * daily prices, falling back to a Cnyes turnover scan. Cached per basis
+   * date; the cache records its pool size so a pre-expansion Top100 cache
+   * is never accepted as a Top200 pool. */
   async function fetchTurnoverPool(onProgress) {
     const entries = await fetchNameIndex();
     const basisDate = (entries.find(e => e.date) || {}).date || expectedLastBarDate();
     const cached = LS.get('pool', null);
-    if (cached && cached.date === basisDate && cached.pool && cached.pool.length >= 90) return cached.pool;
-    const candidates = [];
+    if (cached && cached.date === basisDate && cached.size === POOL_SIZE &&
+        cached.pool && cached.pool.length >= 150) return cached.pool;
     const listed = entries.filter(e => e.ex === 'tse' && e.tradeValue > 0)
-      .sort((a, b) => b.tradeValue - a.tradeValue).slice(0, 130);
-    for (const e of listed) candidates.push({ code: e.code, name: e.name, ex: 'tse', prevValue: e.tradeValue });
+      .sort((a, b) => b.tradeValue - a.tradeValue).slice(0, POOL_SIZE + 20)
+      .map(e => ({ code: e.code, name: e.name, ex: 'tse', prevValue: e.tradeValue }));
     // OTC previous-day turnover: FinMind bulk first, Cnyes scan fallback.
     let otcRanked = [];
     try {
@@ -344,7 +365,7 @@
         .filter(r => universe[r.code] && universe[r.code].ex === 'otc')
         .map(r => ({ code: r.code, name: universe[r.code].name, ex: 'otc', prevValue: r.money }))
         .filter(x => x.prevValue > 0)
-        .sort((a, b) => b.prevValue - a.prevValue).slice(0, 60);
+        .sort((a, b) => b.prevValue - a.prevValue).slice(0, 120);
     } catch (e) { /* fall through to Cnyes scan */ }
     if (otcRanked.length < 10) {
       try {
@@ -360,16 +381,11 @@
         otcRanked = Object.values(quotes)
           .map(q => ({ code: q.code, name: q.name, ex: 'otc', prevValue: turnoverKey(q) }))
           .filter(x => x.prevValue > 0)
-          .sort((a, b) => b.prevValue - a.prevValue).slice(0, 60);
+          .sort((a, b) => b.prevValue - a.prevValue).slice(0, 120);
       } catch (e) { /* listed-only pool */ }
     }
-    for (const e of otcRanked) candidates.push(e);
-    const seen = new Set();
-    const pool = candidates
-      .sort((a, b) => b.prevValue - a.prevValue)
-      .filter(x => { if (seen.has(x.code)) return false; seen.add(x.code); return true; })
-      .slice(0, 100);
-    if (pool.length >= 50) LS.set('pool', { date: basisDate, pool });
+    const pool = buildTurnoverPool(listed, otcRanked, POOL_SIZE);
+    if (pool.length >= 100) LS.set('pool', { date: basisDate, size: POOL_SIZE, pool });
     return pool;
   }
 
@@ -1802,6 +1818,7 @@
     LS, num, longNum, rocToIso, todayIso, nowSec, addDaysIso, ymdOf, dowMon1,
     fetchText, fetchJson, finmindUsable: () => finmindUsable,
     fetchQuotes, fetchCnyesQuotes, quoteChangePct, intradayAvgPrice, turnoverKey,
+    POOL_SIZE, buildTurnoverPool,
     fetchNameIndex, fetchTurnoverPool, loadSectors, sectorUniverse, loadIndustryMap,
     fetchBars, cachedBars, fetchIndexBars, cachedIndexBars, snapshotIndexBars, mergeBars, expectedLastBarDate, expectedInstiDate,
     fetchMinutes, fetchTwMinutes, fetchTaiexMinutes, fetchOtcMinutes, fetchTxfMinutes, fetchTxfQuote, fetchOtcIndexBars,

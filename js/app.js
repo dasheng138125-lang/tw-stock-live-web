@@ -5,6 +5,10 @@
   'use strict';
   const D = window.TwData, TT = window.TaipeiTime;
   const LS = D.LS;
+  // Scan pool = previous-day turnover Top200 (user 2026-12-21 12:42);
+  // single source of truth lives in data.js.
+  const POOL_SIZE = D.POOL_SIZE || 200;
+  const dtYield = () => new Promise(r => setTimeout(r, 0));
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -48,7 +52,7 @@
     quotes: {},                // codeLower -> quote
     quoteSource: '',
     pool: [],                  // [{code,name,ex,prevValue}]
-    ranking: [],               // published Top100 [{code,name,ex}] in order
+    ranking: [],               // published Top200 [{code,name,ex}] in order
     rankingComplete: false,
     rankingNote: '',
     computed: new Map(),       // code -> {bars, ind, score, verdict, chips, series, quote}
@@ -604,16 +608,18 @@
   function updateRanking() {
     if (!S.pool.length) return;
     const withQ = S.pool.map(p => ({ p, q: quoteOf(p.code) })).filter(x => quoteUsable(x.q));
-    const sorted = withQ.slice().sort((a, b) => D.turnoverKey(b.q) - D.turnoverKey(a.q)).slice(0, 100)
+    const sorted = withQ.slice().sort((a, b) => D.turnoverKey(b.q) - D.turnoverKey(a.q)).slice(0, POOL_SIZE)
       .map(x => ({ code: x.p.code, name: x.q.name || x.p.name, ex: x.p.ex }));
     const prev = LS.get('ranking_order', null);
     // APK gate: publish a new order only at 100% usable; never a partial batch.
-    if (withQ.length >= S.pool.length && sorted.length >= 90) {
+    // A pre-expansion Top100 order is not a valid Top200 fallback.
+    const prevUsable = prev && prev.codes && prev.codes.length >= Math.floor(POOL_SIZE * 0.9);
+    if (withQ.length >= S.pool.length && sorted.length >= Math.floor(S.pool.length * 0.9)) {
       S.ranking = sorted;
       S.rankingComplete = true;
       S.rankingNote = '';
       LS.set('ranking_order', { date: D.todayIso(), codes: sorted });
-    } else if (prev && prev.codes && prev.codes.length) {
+    } else if (prevUsable) {
       S.ranking = prev.codes;
       S.rankingComplete = false;
       const missing = S.pool.length - withQ.length;
@@ -1423,7 +1429,7 @@
     }
     // Pin the pool to the dated snapshot: fetchTurnoverPool is keyed by
     // the last completed day's date, so every device ranks the same
-    // Top100 for this basis day (a stale first-paint pool must not leak
+    // Top200 for this basis day (a stale first-paint pool must not leak
     // into picks — divergent pools made signal scopes differ by device).
     try { const pool = await D.fetchTurnoverPool(); if (pool && pool.length) S.pool = pool; } catch (e) { /* keep current pool */ }
     const inputs = [];
@@ -1483,7 +1489,7 @@
     if (!box) return; // picks card lives on the penguin page
     const W = window.WeeklyPicksEngine;
     const dates = W.archiveDates(S.picksArchive);
-    if (!dates.length) { box.innerHTML = '<div class="loading">精選計算中（每日盤後重算，掃描成交值 Top100 科技股）…</div>'; return; }
+    if (!dates.length) { box.innerHTML = '<div class="loading">精選計算中（每日盤後重算，掃描成交值前200科技股）…</div>'; return; }
     if (!S.picksDate || !dates.includes(S.picksDate)) S.picksDate = dates[0];
     const r = S.picksArchive.find(x => W.archiveDateOf(x) === S.picksDate);
     if (!r) { box.innerHTML = '<div class="loading">精選資料載入中…</div>'; return; }
@@ -2241,10 +2247,16 @@ window.__tightEvaluate = (code, snap) => {
 };
 window.__tightScan = scanTightWatch;
 async function buildCandidates(allowClose) {
-// Daily candidates from pool Top100 using cached bars + live quotes.
+// Daily candidates from pool Top200 using cached bars + live quotes.
+// Tiered: quotes come from the batched refresh; bars are cache-first via
+// ensureComputed; minutes are fetched later only for prefilter passers
+// (attachMinutesFor). Yield periodically so the wider pool never janks.
 const candidates = {};
 const list = [];
+let n = 0;
 for (const p of S.pool) {
+n++;
+if (n % 8 === 0) await dtYield();
 const q = quoteOf(p.code);
 if (!q) continue;
 const price = allowClose ? (q.livePrice ?? q.price) : q.livePrice;
@@ -2290,9 +2302,11 @@ if (log[today][slotLabel]) return;
 log[today][slotLabel] = 'running';
 saveScanLog(log);
 try {
+const scanT0 = Date.now();
 await refreshQuotes();
 const { candidates, list} = await buildCandidates();
 await attachMinutesFor(list);
+const scanMs = Date.now() - scanT0;
 const E = window.PaperEngine;
 const actions = E.decide(S.paper, candidates, today, true);
 const timeHhMm = TT.hms(D.nowSec()).slice(0, 5);
@@ -2312,7 +2326,7 @@ let sigFresh2 = [];
 try { sigFresh2 = await scanIntradaySignals(candidates); } catch (e) { /* optional */ }
 try { await scanTightWatch(true); } catch (e) { /* tight-watch optional */ }
 const buys2 = actions.filter(a => a.side === 'BUY').length;
-log[today][slotLabel] = { st: 'done', at: timeHhMm, scanned: list.length,
+log[today][slotLabel] = { st: 'done', at: timeHhMm, scanned: list.length, scanMs,
 summary: '買 ' + buys2 + '・賣 ' + (actions.length - buys2) + '・卡位提醒 0（已關閉）・盤中訊號 ' + sigFresh2.length };
 saveScanLog(log);
 if (!$('view-penguin').classList.contains('hidden')) renderPenguin();
@@ -2326,7 +2340,7 @@ LS.set('alerts', { date: today, list: todayAlerts});
 // v1.5.6.50: this penguin slot also counts as an executed alert scan (n/46).
 const alog = alertLog();
 if (!alog[today]) alog[today] = {};
-alog[today][slotLabel] = { st: 'done', at: timeHhMm, scanned: list.length, alerts: fresh.length };
+alog[today][slotLabel] = { st: 'done', at: timeHhMm, scanned: list.length, alerts: fresh.length, scanMs };
 saveAlertLog(alog);
 if (fresh.length && 'Notification' in window && Notification.permission === 'granted') {
 for (const a of fresh) {
@@ -2342,7 +2356,7 @@ try { sigFresh = await scanIntradaySignals(candidates); } catch (e) { /* signals
 try { await scanTightWatch(true); } catch (e) { /* tight-watch optional */ }
 const buys = actions.filter(a => a.side === 'BUY').length;
 const sells = actions.length - buys;
-log[today][slotLabel] = { st: 'done', at: timeHhMm, scanned: list.length,
+log[today][slotLabel] = { st: 'done', at: timeHhMm, scanned: list.length, scanMs,
 summary: '買 ' + buys + '・賣 ' + sells + '・卡位提醒 ' + fresh.length + '・盤中訊號 ' + sigFresh.length };
 saveScanLog(log);
 renderAlerts();
@@ -2364,9 +2378,11 @@ if (scanStatusOf(log[today][slotLabel]) === 'done') return;
 log[today][slotLabel] = 'running';
 saveAlertLog(log);
 try {
+const scanT0 = Date.now();
 await refreshQuotes();
 const { list} = await buildCandidates();
 await attachMinutesFor(list, slotMin);
+const scanMs = Date.now() - scanT0;
 // Re-verify the slot window: a slow pass must not alert on a later slot.
 if (window.AlertScan.currentSlot(taipeiNowMinutes()) !== slotMin) {
 log[today][slotLabel] = { st: 'missed', reason: '逾時未完成' };
@@ -2388,7 +2404,7 @@ try { new Notification('卡位提醒：' + a.name + '（' + a.code + '）', { bo
 }
 }
 if (fresh.length) updatePenguinBadge();
-log[today][slotLabel] = { st: 'done', at: timeHhMm, scanned: list.length, alerts: fresh.length };
+log[today][slotLabel] = { st: 'done', at: timeHhMm, scanned: list.length, alerts: fresh.length, scanMs };
 saveAlertLog(log);
 try { await scanTightWatch(true); } catch (e) { /* tight-watch optional */ }
 renderAlerts();
@@ -2667,7 +2683,7 @@ if (!savedPreview || !savedPreview.basisDate || savedPreview.basisDate < expecte
 }
 $('btn-preview').addEventListener('click', async () => {
 const box = $('preview-box');
-box.innerHTML = '<div class="loading">計算中（掃描 Top100 日線條件）…</div>';
+box.innerHTML = '<div class="loading">計算中（掃描成交值前200日線條件）…</div>';
 try {
 const { preview } = await penguinPreview();
 box.innerHTML = previewHtml(preview);
@@ -3311,7 +3327,7 @@ const col = (list, label, cls) => '<div><h3 class="' + cls + '">' + label + '</h
 list.slice(0, n).map(r => '<div class="rank-row" data-code="' + esc(r.code) + '" data-ex="' + esc(r.ex) + '"><span class="r-name">' + esc(r.name) + '</span><span class="r-sub">' + esc(r.code) + '・大戶比率 ' + r.pctNow.toFixed(2) + '%（上週 ' + r.pctPrev.toFixed(2) + '%）・' + Fmt.signedInt(r.dLots) + ' 張</span><span class="r-val ' + cls + '">' + (r.dPp >= 0? '+': '') + r.dPp.toFixed(2) + 'pp</span></div>').join('') + '</div>';
 el.innerHTML = '<div class="two-col">' + col(up, '大戶持股增加', 'up') + col(down, '大戶持股減少', 'down') + '</div>' +
 '<div class="note">大戶＝持股 400 張以上（集保分級 12–15 級合計）。比較 ' + Fmt.dateSlash(D.rocToIso(S.holder.prevWeek)) + ' → ' + Fmt.dateSlash(D.rocToIso(S.holder.latestWeek)) +
-'・成交值前100＋自選・共比對 ' + compared + ' 檔' +
+'・成交值前200＋自選・共比對 ' + compared + ' 檔' +
 (excludedInScope? '・已排除股本異動 ' + excludedInScope + ' 檔（總股數週變動逾 20%）': '') +
 '・來源：' + esc(S.holder.source) + '。每週六更新（集保週資料）。</div>' +
 '<div style="display:flex;gap:8px;margin-top:8px"><button class="mini-btn" id="holder-more">' + (holderExpanded? '收合': '更多（Top 30）') + '</button>' +
@@ -3330,7 +3346,7 @@ const lines = [{ text: '大戶持股增加 Top 10', cls: 'head' }];
 up.slice(0, 10).forEach((r, i) => lines.push({ text: (i + 1) + '. ' + r.name + '（' + r.code + '）+' + r.dPp.toFixed(2) + 'pp・' + r.pctNow.toFixed(2) + '%', cls: 'up' }));
 lines.push({ text: '大戶持股減少 Top 10', cls: 'head' });
 down.slice(0, 10).forEach((r, i) => lines.push({ text: (i + 1) + '. ' + r.name + '（' + r.code + '）' + r.dPp.toFixed(2) + 'pp・' + r.pctNow.toFixed(2) + '%', cls: 'down' }));
-shareCardImage('本週大戶持股增減排行', Fmt.dateSlash(D.rocToIso(S.holder.prevWeek)) + ' → ' + Fmt.dateSlash(D.rocToIso(S.holder.latestWeek)) + '・400張以上・成交值前100＋自選',
+shareCardImage('本週大戶持股增減排行', Fmt.dateSlash(D.rocToIso(S.holder.prevWeek)) + ' → ' + Fmt.dateSlash(D.rocToIso(S.holder.latestWeek)) + '・400張以上・成交值前200＋自選',
 lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參考非投資建議');
 });
 }
@@ -4247,7 +4263,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.21（2026-12-21）・伺服器同步掃描：伺服器每 5 分鐘掃描發布共用資料，所有裝置看到同一份精選/卡位/訊號/企鵝（伺服器企鵝 12/22 09:30 啟動），伺服器資料逾時自動退回本機計算並標示・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數/卡位提醒僅科技股（電子八大類，依證交所/櫃買官方產業別，無產業資料者不提醒並註記檔數）/通知清單只顯示最新 10 則，其餘收在「更多」裡，未讀藏在更多裡時按鈕會註記未讀數/緊盯：自選頁查詢下方挑特別關注的股票，轉強/轉弱（盤中訊號、型態轉強、評分站上60/跌破40、跌破十日線）即時通知，企鵝頁有緊盯通知清單/訊號跨裝置一致：盤中訊號與緊盯訊號事件依當日全部分線重算合併，晚開頁面也重建同一份清單，10 分鐘前的舊訊號只列清單不跳通知；精選範圍釘在基準日快照；企鵝成交與卡位提醒仍以掃描當下為準、錯過不補單/盤中訊號通知僅科技股（電子八大類，依官方產業別，無產業資料者不通知並註記檔數；緊盯通知不受篩選影響，個股詳情盤中標記照常顯示/當沖精選五檔已移除（2026-12-21 使用者：參考性不大）/盤中訊號品質門檻：反向訊號 30 分鐘內需量比 ≥2.5× 且收盤離均價線 ≥0.3% 才確認；當日區間 <1.5% 且貼著均價線的穿越訊號屬盤整洗盤，只在個股圖灰色標記、不進盤中/緊盯通知，真突破區間（收盤超出當日高低點 ≥0.3%）才通知；買訊風險報酬比 <1:1 只列清單標「風報比低」，不計未讀不跳通知；盤整日交替訊號 ≥4 次時詳情清單頂部顯示盤整洗盤摘要）。';
+    $('about-version').textContent = '網頁版 v1.1.22（2026-12-21）・伺服器同步掃描：伺服器每 5 分鐘掃描發布共用資料，所有裝置看到同一份精選/卡位/訊號/企鵝（伺服器企鵝 12/22 09:30 啟動），伺服器資料逾時自動退回本機計算並標示・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數/卡位提醒僅科技股（電子八大類，依證交所/櫃買官方產業別，無產業資料者不提醒並註記檔數）/通知清單只顯示最新 10 則，其餘收在「更多」裡，未讀藏在更多裡時按鈕會註記未讀數/緊盯：自選頁查詢下方挑特別關注的股票，轉強/轉弱（盤中訊號、型態轉強、評分站上60/跌破40、跌破十日線）即時通知，企鵝頁有緊盯通知清單/訊號跨裝置一致：盤中訊號與緊盯訊號事件依當日全部分線重算合併，晚開頁面也重建同一份清單，10 分鐘前的舊訊號只列清單不跳通知；精選範圍釘在基準日快照；企鵝成交與卡位提醒仍以掃描當下為準、錯過不補單/盤中訊號通知僅科技股（電子八大類，依官方產業別，無產業資料者不通知並註記檔數；緊盯通知不受篩選影響，個股詳情盤中標記照常顯示/當沖精選五檔已移除（2026-12-21 使用者：參考性不大）/盤中訊號品質門檻：反向訊號 30 分鐘內需量比 ≥2.5× 且收盤離均價線 ≥0.3% 才確認；當日區間 <1.5% 且貼著均價線的穿越訊號屬盤整洗盤，只在個股圖灰色標記、不進盤中/緊盯通知，真突破區間（收盤超出當日高低點 ≥0.3%）才通知；買訊風險報酬比 <1:1 只列清單標「風報比低」，不計未讀不跳通知；盤整日交替訊號 ≥4 次時詳情清單頂部顯示盤整洗盤摘要/掃描池擴大為成交值前200（卡位提醒、企鵝候選、大戶比對、每日精選與成交值排行皆為前200；今日精選存檔不變，下一輪重算起用前200池）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];

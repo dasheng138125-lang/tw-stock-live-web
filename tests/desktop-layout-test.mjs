@@ -90,11 +90,11 @@ const box = (page, sel) => page.evaluate(s => { const el = document.querySelecto
   check('1440 score+chart side by side', score && chart && chart.x > score.x + score.w - 5 && Math.abs(chart.y - score.y) < 4, JSON.stringify({ score, chart }));
   const rankCols = await page.evaluate(() => {
     const rows = document.querySelectorAll('#ranking-list .stock-row');
-    if (rows.length < 60) return null;
-    const a = rows[0].getBoundingClientRect(), b = rows[50].getBoundingClientRect();
+    if (rows.length < 101) return null;
+    const a = rows[0].getBoundingClientRect(), b = rows[100].getBoundingClientRect();
     return { ax: a.x, bx: b.x };
   });
-  check('1440 ranking two-column (row51 in right column)', rankCols && rankCols.bx > rankCols.ax + 100, JSON.stringify(rankCols));
+  check('1440 ranking two-column (row101 in right column)', rankCols && rankCols.bx > rankCols.ax + 100, JSON.stringify(rankCols));
   const mini = await box(page, '#ranking-list .s-mini');
   check('1440 mini chart enlarged (>=140px)', mini && mini.w >= 140, JSON.stringify(mini));
   await page.screenshot({ path: path.join(ROOT, 'tests/shot-desktop-home.png') });
@@ -128,7 +128,7 @@ const box = (page, sel) => page.evaluate(s => { const el = document.querySelecto
   await page.keyboard.press('ArrowRight');
   await page.waitForFunction(prev => document.querySelector('.dh-name')?.textContent !== prev, nameBefore, { timeout: 60000 });
   const pos = await page.evaluate(() => document.querySelector('.nav-pos')?.textContent || '');
-  check('1440 ArrowRight → 下一檔 (2/100)', /2\/100/.test(pos), pos);
+  check('1440 ArrowRight → 下一檔 (2/200)', /2\/200/.test(pos), pos);
   await page.keyboard.press('ArrowLeft');
   await page.waitForFunction(prev => document.querySelector('.dh-name')?.textContent === prev, nameBefore, { timeout: 60000 });
   check('1440 ArrowLeft → 上一檔 back', true);
@@ -177,7 +177,7 @@ for (const w of [1280, 1920]) {
   check(w + ' top nav visible', tb && tb.y < 110, JSON.stringify(tb));
   const rankCols = await page.evaluate(() => {
     const rows = document.querySelectorAll('#ranking-list .stock-row');
-    const a = rows[0].getBoundingClientRect(), b = rows[50].getBoundingClientRect();
+    const a = rows[0].getBoundingClientRect(), b = rows[100].getBoundingClientRect();
     return { ax: a.x, bx: b.x };
   });
   if (w >= 1440) check(w + ' ranking two-column', rankCols.bx > rankCols.ax + 100, JSON.stringify(rankCols));
