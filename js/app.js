@@ -211,48 +211,71 @@
     return signals;
   }
 
-  // ---------- mini intraday K-bars in list rows （當日15分K柱狀圖） ----------
+  // ---------- mini daily K-bars in list rows （近三個月日K) ----------
   // Each ranking row / watch tile carries a small canvas in its middle
-  // slot. Cache-first: MinuteStore paints instantly; Cnyes minutes are
-  // fetched lazily only for rows near the viewport (max 6 concurrent,
-  // paced), so list rendering and scoring never wait on mini charts.
-  // Weekend/off-hours shows the last trading day, same as detail 即時.
-  const MiniBars = (() => {
+  // slot showing the last ~60 daily candles + amber MA10 (user
+  // 2026-12-21: the old 15-min mini showed only 2–3 candles at 09:32).
+  // Bars come from the score pipeline's S.computed when present, else
+  // the cache-only D.cachedBars (IDB/LS, no network); today's forming
+  // candle is added via LiveJudge.withFormingBar at paint time so it
+  // moves with quote refreshes. Rows with no bars anywhere enqueue a
+  // paced D.fetchBars (max 6 concurrent, visible rows only, deduped,
+  // 120s failure backoff) — this also warms the score cache. The
+  // detail 即時 chart keeps its own minute path (MinuteStore).
+  const MiniDaily = (() => {
     const MAX_CONCURRENT = 6;
     const queue = [], queued = new Set(), inflight = new Set();
-    const lastFetchAt = new Map(), failedAt = new Map();
+    const failedAt = new Map();
+    const barsCache = new Map(); // code -> {bars|null, at} raw bars (pre-forming)
     let running = 0, observer = null;
 
-    function candlesFor(code) {
-      const stored = MinuteStore.latest(code);
-      if (!stored) return null;
-      const sess = sessionWindow(stored.points);
-      if (!sess.points.length || sess.start == null) return null;
-      const candles = window.KChart.aggregateMiniCandles(sess.points, sess.start);
-      if (!candles.length) return null;
-      return { candles, dateIso: sess.dateIso, lastEpoch: sess.points[sess.points.length - 1].epochSec };
+    // Raw daily bars for a code: computed first, then the local cache
+    // map, then a cache-only IDB/LS read. Null = nothing anywhere yet.
+    async function rawBarsFor(code) {
+      const c = S.computed.get(String(code).toUpperCase());
+      if (c && c.bars && c.bars.length) return c.bars;
+      const hit = barsCache.get(code);
+      if (hit && Date.now() - hit.at < 30000) return hit.bars;
+      let bars = null;
+      try { bars = await D.cachedBars(code); } catch (e) { bars = null; }
+      barsCache.set(code, { bars, at: Date.now() });
+      return bars;
     }
-    function needsFetch(code) {
-      const c = candlesFor(code);
-      if (!c) return true;
-      if (c.dateIso < D.expectedLastBarDate()) return true;
-      if (inSession()) {
-        if (c.dateIso !== D.todayIso()) return true;
-        if (D.nowSec() - c.lastEpoch > 150) return true;
+    function captionFor(n) {
+      if (n >= 20) return '近3月';
+      if (n >= 1) return n + '日';
+      return '資料不足';
+    }
+    function setCaption(cv, text) {
+      const cap = cv.parentElement && cv.parentElement.querySelector('.mini-cap');
+      if (cap) cap.textContent = text;
+    }
+    async function paintCanvas(cv) {
+      const code = cv.getAttribute('data-mini-code');
+      if (!code || !cv.clientWidth) return false;
+      const raw = await rawBarsFor(code);
+      if (!cv.isConnected) return false; // row re-rendered mid-await
+      if (!raw || !raw.length) return false;
+      const chartBars = window.LiveJudge.withFormingBar(raw, quoteOf(code));
+      const drawn = window.KChart.drawMiniDaily(cv, chartBars);
+      if (drawn > 0) {
+        cv.classList.add('drawn');
+        setCaption(cv, captionFor(chartBars.length));
+        return true;
       }
       return false;
     }
-    function paintCanvas(cv) {
-      const code = cv.getAttribute('data-mini-code');
-      const c = candlesFor(code);
-      if (!c) return false;
-      const q = quoteOf(code);
-      const ok = window.KChart.drawMiniBars(cv, c.candles, q && q.prevClose > 0 ? q.prevClose : null);
-      if (ok) { cv.classList.add('drawn'); cv.setAttribute('data-mini-date', c.dateIso || ''); }
-      return ok;
-    }
     function paintCode(code) {
-      document.querySelectorAll('canvas.mini-kbars[data-mini-code="' + code + '"]').forEach(paintCanvas);
+      document.querySelectorAll('canvas.mini-kbars[data-mini-code="' + code + '"]').forEach(cv => { paintCanvas(cv); });
+    }
+    // Repaint already-handled minis in/near the viewport (quote-refresh
+    // cycle: the forming candle moves). Cheap canvas redraws only.
+    function repaintVisible() {
+      const vh = window.innerHeight || 800;
+      document.querySelectorAll('canvas.mini-kbars[data-mini-done]').forEach(cv => {
+        const r = cv.getBoundingClientRect();
+        if (r.width > 0 && r.bottom > -240 && r.top < vh + 240) paintCanvas(cv);
+      });
     }
     function pump() {
       while (running < MAX_CONCURRENT && queue.length) {
@@ -264,31 +287,54 @@
     async function run(job) {
       inflight.add(job.code);
       try {
-        const q = quoteOf(job.code);
-        const m = await D.fetchTwMinutes(job.code, job.ex, q ? q.prevClose : null);
-        if (m && m.points && m.points.length) {
-          MinuteStore.save(job.code, m.points);
-          lastFetchAt.set(job.code, Date.now());
+        // The score pipeline may already be fetching this code's bars;
+        // wait for it instead of double-fetching the same months.
+        const key = String(job.code).toUpperCase();
+        let waited = 0;
+        while (S.computing.has(key) && waited < 20000) {
+          await new Promise(r => setTimeout(r, 250));
+          waited += 250;
+        }
+        let bars = null;
+        const c = S.computed.get(key);
+        if (c && c.bars && c.bars.length) bars = c.bars;
+        else bars = await D.fetchBars(job.code, job.ex, { monthsBack: 6 });
+        if (bars && bars.length) {
+          barsCache.set(job.code, { bars, at: Date.now() });
           paintCode(job.code);
-        } else failedAt.set(job.code, Date.now());
+        } else {
+          failedAt.set(job.code, Date.now());
+          document.querySelectorAll('canvas.mini-kbars[data-mini-code="' + job.code + '"]').forEach(cv => {
+            cv.setAttribute('data-mini-bars', '0');
+            setCaption(cv, '資料不足');
+          });
+        }
       } catch (e) { failedAt.set(job.code, Date.now()); }
       inflight.delete(job.code);
     }
     function enqueue(code, ex) {
       code = String(code);
       if (queued.has(code) || inflight.has(code)) return;
-      const now = Date.now();
-      if (now - (lastFetchAt.get(code) || 0) < 45000) return;
-      if (now - (failedAt.get(code) || 0) < 120000) return;
-      if (!needsFetch(code)) return;
+      if (Date.now() - (failedAt.get(code) || 0) < 120000) return;
       queued.add(code); queue.push({ code, ex: ex || 'tse' }); pump();
     }
-    function handleVisible(cv) {
+    async function handleVisible(cv) {
       if (cv.getAttribute('data-mini-done')) return;
       if (!cv.clientWidth) return; // hidden view (display:none): retry when shown
       cv.setAttribute('data-mini-done', '1');
-      paintCanvas(cv); // cache-first instant paint
-      enqueue(cv.getAttribute('data-mini-code'), cv.getAttribute('data-mini-ex'));
+      const painted = await paintCanvas(cv); // cache-first instant paint
+      if (!painted && cv.isConnected) {
+        const code = cv.getAttribute('data-mini-code');
+        const raw = await rawBarsFor(code);
+        // No bars anywhere, or a stale/short cache the score pipeline
+        // has not topped up yet: fetch (fetchBars is cache-first, so a
+        // fresh cache resolves without network).
+        const stale = !raw || !raw.length || raw.length < 60 ||
+          raw[raw.length - 1].date < D.expectedLastBarDate();
+        if (stale && !S.computed.has(String(code).toUpperCase())) {
+          enqueue(code, cv.getAttribute('data-mini-ex'));
+        }
+      }
     }
     // Visibility via IO where available, plus a rect scan on refresh/scroll
     // (IO delivery can stall in backgrounded/headless rendering; the scan
@@ -319,10 +365,11 @@
       requestAnimationFrame(() => observe(root));
       setTimeout(() => observe(root), 350);
     }
-    return { observe, refresh, paintCode, candlesFor };
+    return { observe, refresh, paintCode, repaintVisible };
   })();
   function miniCanvasHtml(code, ex) {
-    return '<canvas class="mini-kbars" data-mini-code="' + esc(code) + '" data-mini-ex="' + esc(ex || 'tse') + '" aria-hidden="true"></canvas>';
+    return '<canvas class="mini-kbars" data-mini-code="' + esc(code) + '" data-mini-ex="' + esc(ex || 'tse') + '" aria-hidden="true"></canvas>' +
+      '<span class="mini-cap" aria-hidden="true"></span>';
   }
 
   // Single daily candle (當日K棒) beside the mini chart: drawn immediately
@@ -474,6 +521,7 @@
         dataDate: liveBars.length ? liveBars[liveBars.length - 1].date : null };
       S.computed.set(key, out);
       ScoreCache.set(code, out.dataDate, quote ? quote.price : null, score);
+      MiniDaily.paintCode(code); // bars landed: mini daily chart can draw now
       return out;
     } finally { S.computing.delete(key); }
   }
@@ -495,6 +543,7 @@
     const out = Object.assign({}, c, { liveBars, chartBars, ind, score, verdict, chips, quote,
       dataDate: liveBars.length ? liveBars[liveBars.length - 1].date : null });
     S.computed.set(code.toUpperCase(), out);
+    MiniDaily.paintCode(code); // forming candle moved with the fresh quote
     return out;
   }
 
@@ -963,10 +1012,10 @@
     el.innerHTML = S.ranking.map((r, i) => stockRowHtml(r.code, r.name, r.ex, i + 1)).join('');
     bindStockRows(el, S.ranking);
     paintDayCandles(el);
-    MiniBars.refresh(el);
+    MiniDaily.refresh(el);
     updateRankingProgress();
     $('ranking-note').textContent = (S.rankingNote ? S.rankingNote + '・' : '') +
-      '依即時累計成交值排序（' + sessionLabel() + '）。大K棒為當日K、小圖為當日 15 分 K（週末為最後交易日），黃虛線為昨收。評分 0–100 為老王式線型/量能/籌碼/動能，虛擬參考。';
+      '依即時累計成交值排序（' + sessionLabel() + '）。大K棒為當日K（黃虛線為昨收）、小圖為近三個月日K（黃線為十日線，盤中含今日形成K棒）。評分 0–100 為老王式線型/量能/籌碼/動能，虛擬參考。';
   }
   function renderAlerts() {
     const card = $('home-alerts');
@@ -1100,8 +1149,8 @@
       });
     });
     paintDayCandles(el);
-    MiniBars.refresh(el);
-    $('watch-note').textContent = '評分與總覽共用同一套計算（同股同分）；★轉強＝站回轉強/強勢啟動；大K棒為當日K（黃虛線昨收），小圖為當日 15 分 K（週末為最後交易日）。資料來源：' + (S.quoteSource || '載入中') + '・' + sessionLabel() + '。';
+    MiniDaily.refresh(el);
+    $('watch-note').textContent = '評分與總覽共用同一套計算（同股同分）；★轉強＝站回轉強/強勢啟動；大K棒為當日K（黃虛線昨收），小圖為近三個月日K（黃線十日線，盤中含今日形成K棒）。資料來源：' + (S.quoteSource || '載入中') + '・' + sessionLabel() + '。';
     $('btn-watch-edit').textContent = watchEditing ? '完成' : '編輯';
   }
   function searchHits(q, limit) {
@@ -3008,7 +3057,8 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     activeView = name;
     window.scrollTo(0, name === 'detail' ? 0 : (viewScroll[name] || 0));
     paintDayCandles(document);
-    MiniBars.refresh(document); // paint mini K-bars of the newly shown view
+    MiniDaily.refresh(document); // paint mini daily K-bars of the newly shown view
+    MiniDaily.repaintVisible(); // already-handled minis: forming candle may have moved
   }
   function ratingClass(level) { return level >= 1 ? 'rating-good' : level <= -1 ? 'rating-bad' : 'rating-mid'; }
   function combineLineHtml(v) {
@@ -3292,7 +3342,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     }
     body.innerHTML = '<div class="detail-cols"><div class="detail-main">' + mainHtml + '</div><div class="detail-side">' + sideHtml + '</div></div>';
     paintDayCandles(body);
-    MiniBars.refresh(body);
+    MiniDaily.refresh(body);
     // chart wiring
     const canvas = $('k-canvas');
     const instiByDate = {};
@@ -3903,7 +3953,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.10（2026-12-21）・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+15分K小圖/當沖精選五檔/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認）。';
+    $('about-version').textContent = '網頁版 v1.1.11（2026-12-21）・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/當沖精選五檔/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
@@ -4080,7 +4130,8 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       paintDayCandles(document);
-      MiniBars.refresh(document);
+      MiniDaily.refresh(document);
+      MiniDaily.repaintVisible(); // canvas widths changed: redraw handled minis
       if (!$('view-home').classList.contains('hidden')) renderHomeChart().catch(() => {});
       if (S.detail && S.detail.kind === 'tw') {
         const cur = MinuteStore.latest(S.detail.code);
