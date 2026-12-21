@@ -323,6 +323,24 @@ canvas.minutes { width: 100%; height: 180px; display: block; }
 .sig-chip.down { background: #1b5e20; color: #fff; }
 .sig-desc { color: var(--text); }
 
+/* 緊盯 (close-watch): picker chips + compact rows under 查詢股票. */
+.watch-side { display: contents; }
+.tight-picker { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.tight-chip {
+  border: 1px solid var(--border); background: var(--card2); color: var(--muted);
+  border-radius: 999px; padding: 4px 11px; font-size: 12.5px; cursor: pointer;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tight-chip.on { border-color: var(--amber); color: var(--amber); background: rgba(232,199,102,.13); font-weight: 700; }
+.tight-chip:active { opacity: .75; }
+.tight-row { cursor: pointer; }
+.tight-row .t-price { margin-left: auto; font-weight: 800; white-space: nowrap; }
+.tight-remove {
+  flex: none; font-size: 12px; padding: 3px 10px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--card2); color: var(--muted); cursor: pointer;
+}
+.tight-events-head { font-size: 13.5px; font-weight: 800; margin: 10px 0 2px; }
+
 .nav-pos { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
 .sticky-bar {
   position: fixed; left: 50%; transform: translateX(-50%); top: calc(54px + env(safe-area-inset-top));
@@ -494,10 +512,10 @@ canvas.minutes { width: 100%; height: 180px; display: block; }
   .detail-side .s-mini { width: 88px; }
   .detail-side .s-day { width: 22px; }
 
-  /* Watch view: list left, search right (sticky). */
+  /* Watch view: list left, search + 緊盯 right (sticky column). */
   #view-watch { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 14px; align-items: start; }
   #view-watch .card { margin-bottom: 0; }
-  #view-watch .card:last-child { position: sticky; top: 112px; }
+  .watch-side { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 112px; min-width: 0; }
   #watch-list { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   .wt-price { font-size: 22px; }
   .wt-mini { height: 38px; }
@@ -512,16 +530,14 @@ canvas.minutes { width: 100%; height: 180px; display: block; }
   .dh-price { font-size: 30px; }
   .sticky-bar { width: min(1240px, calc(100vw - 32px)); top: 60px; }
 
-  /* Penguin: two columns — 持股/精選/策略/紀錄 left, 當沖/提醒/掃描 right. */
+  /* Penguin: two columns — 持股/精選/策略/紀錄 left, 當沖/提醒/緊盯/掃描 right.
+     Explicit peng-l/peng-r classes (nth-child broke when cards were added
+     or the conditional 每週結算 card shifted the count). */
   #penguin-root { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; grid-auto-flow: dense; }
   #penguin-root > .card { margin-bottom: 0; }
   #penguin-root > .card:first-child { grid-column: 1 / -1; }
-  #penguin-root > .card:nth-child(2), #penguin-root > .card:nth-child(3),
-  #penguin-root > .card:nth-child(8), #penguin-root > .card:nth-child(9),
-  #penguin-root > .card:nth-child(10):not(:last-child) { grid-column: 1; }
-  #penguin-root > .card:nth-child(4), #penguin-root > .card:nth-child(5),
-  #penguin-root > .card:nth-child(6), #penguin-root > .card:nth-child(7),
-  #penguin-root > .card:last-child { grid-column: 2; }
+  #penguin-root > .card.peng-l { grid-column: 1; }
+  #penguin-root > .card.peng-r { grid-column: 2; }
 
   /* After-hours + info: cards in two columns. */
   #after-root { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; grid-auto-flow: dense; }
