@@ -533,9 +533,16 @@
     const today = todayIso();
     const minCached = (opts.monthsBack || 6) >= 13 ? 200 : 60;
     const lastBarDate = cached && cached.bars && cached.bars.length ? cached.bars[cached.bars.length - 1].date : null;
-    // Cache-first: serve without network when no newer trading day should exist.
+    // Cache-first: serve without network when the cached bars already
+    // reach the last trading day whose bar should exist. The old
+    // "savedDate === today" shortcut froze post-close charts on
+    // yesterday's bar all evening (2026-12-21 bug): bars cached
+    // intraday kept serving after TWSE published today's bar. When
+    // the expected bar is still missing (official not published yet,
+    // or a holiday), throttle refetches to one per 30 minutes.
     if (cached && cached.bars && cached.bars.length >= minCached &&
-      (cached.savedDate === today || (lastBarDate && lastBarDate >= expectedLastBarDate()))) return cached.bars;
+      ((lastBarDate && lastBarDate >= expectedLastBarDate()) ||
+        (cached.fetchedAtSec && nowSec() - cached.fetchedAtSec < 1800))) return cached.bars;
     let bars = [];
     if (ex === 'otc') {
       const snap = await otcSnapshotBars(code);
@@ -607,7 +614,7 @@
         } catch (e) { /* keep official */ }
       }
     }
-    if (bars.length) { await IDB.set(cacheKey, { savedDate: today, bars }); LS.remove(cacheKey); }
+    if (bars.length) { await IDB.set(cacheKey, { savedDate: today, fetchedAtSec: nowSec(), bars }); LS.remove(cacheKey); }
     else if (cached && cached.bars) bars = cached.bars;
     return bars;
   }

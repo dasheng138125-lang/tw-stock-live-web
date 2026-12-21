@@ -185,8 +185,8 @@ try {
   check('app: quality-gate note text', app.includes('反向訊號 30 分鐘內需量比 ≥2.5×') && app.includes('盤整洗盤'));
   check('chart: range markers gray', chart.includes('rangeBound') && chart.includes("'#7d838d'"));
   check('css: range/lowrr styles', css.includes('.sig-chip.range') && css.includes('.sig-range-summary') && css.includes('.lowrr-tag'));
-  check('sw v30', sw.includes('twstock-web-v31') && sw.includes('?v=31'));
-  check('about v1.1.21 + quality note', app.includes('網頁版 v1.1.22') && app.includes('盤中訊號品質門檻'));
+  check('sw v30', sw.includes('twstock-web-v32') && sw.includes('?v=32'));
+  check('about v1.1.21 + quality note', app.includes('網頁版 v1.1.23') && app.includes('盤中訊號品質門檻'));
 }
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

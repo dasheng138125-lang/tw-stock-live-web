@@ -110,30 +110,103 @@
     const inWin = inTradingWindow(now);
     return (bars || []).filter(b => b && b.date && b.date <= today && !(inWin && b.date === today));
   }
+  // ---- post-close bridge + close-bar cache (2026-12-21) ----
+  // Bug: after 13:30 the forming candle vanished while TWSE
+  // STOCK_DAY had not published today's bar yet, so the chart
+  // reverted to the previous trading day （聯發科 14:15 screenshot:
+  // 資料日 12/18 with today's close in the header). Fix: once the
+  // session for the quote's date has ended, synthesize that day's
+  // bar from the quote OHLC (close = last price) as a bridge
+  // (isPostClose) and persist it as the close-bar cache; when the
+  // official bar lands it replaces the bridge (deduped by date)
+  // and refreshes the cache. If the quote fetch fails post-close,
+  // the cached close bar fills the gap (survives reloads, so a
+  // next-morning visitor still sees yesterday's bar before the
+  // official publish). Score/verdict stay on completedBars.
+  const CLOSE_CACHE_PREFIX = 'twstock_closebar_';
+  function closeCacheGet(code) {
+    if (!code) return null;
+    try {
+      const raw = global.localStorage && global.localStorage.getItem(CLOSE_CACHE_PREFIX + String(code).toLowerCase());
+      if (!raw) return null;
+      const rec = JSON.parse(raw);
+      return rec && rec.date && rec.close > 0 ? rec : null;
+    } catch (e) { return null; }
+  }
+  function closeCacheSet(code, bar, source, nowSec) {
+    if (!code || !bar || !bar.date || !(bar.close > 0)) return;
+    try {
+      if (!global.localStorage) return;
+      global.localStorage.setItem(CLOSE_CACHE_PREFIX + String(code).toLowerCase(), JSON.stringify({
+        date: bar.date, open: bar.open, high: bar.high, low: bar.low, close: bar.close,
+        volumeShares: bar.volumeShares || 0, savedAt: nowSec, source: source || 'quote'
+      }));
+    } catch (e) { /* storage full/blocked: bridge still renders */ }
+  }
+  // Has the 09:00–13:30 session for `dateIso` ended by `nowSec`?
+  function sessionEndedFor(dateIso, nowSec) {
+    const today = taipeiDateIso(nowSec);
+    if (dateIso < today) return true;
+    if (dateIso > today) return false;
+    const p = taipeiParts(nowSec);
+    return p.h * 60 + p.mi >= 13 * 60 + 30;
+  }
+  function synthBarFromQuote(q, dateIso, existing) {
+    const price = q.livePrice != null && q.livePrice > 0 ? q.livePrice : (q.price != null && q.price > 0 ? q.price : null);
+    if (price == null) return null;
+    const open = q.open != null && q.open > 0 ? q.open : price;
+    let high = q.high != null && q.high > 0 ? q.high : price;
+    let low = q.low != null && q.low > 0 ? q.low : price;
+    high = Math.max(high, open, price);
+    low = Math.min(low, open, price);
+    const vol = Math.max((q.volumeLots || 0) * 1000, existing ? (existing.volumeShares || 0) : 0);
+    return { date: dateIso, open, high, low, close: price, volumeShares: vol };
+  }
   // Chart bars: completed bars plus today's forming candle during
-  // 09:00–13:30 on a trading day (quote dated today with a live
-  // price). OHLC from the quote (open = today's open, high/low =
-  // intraday extremes, close = current price); volume is the actual
-  // cumulative volume (display, not pace-projected). After the
-  // close the official today bar stands alone (deduped by date via
-  // completedBars); weekends/holidays produce no phantom candle
-  // because the quote is not dated today.
+  // 09:00–13:30 (isLive), or the post-close bridge candle once the
+  // session ended but the official bar has not landed yet
+  // (isPostClose; fromCache when served from the close-bar cache).
+  // Weekends/holidays produce no phantom candle: the bridge date
+  // is the quote's trade date, never a non-trading "today".
   function withFormingBar(bars, q, nowSec) {
     const now = nowSec == null ? Math.floor(Date.now() / 1000) : nowSec;
     const base = completedBars(bars, now);
-    if (!inTradingWindow(now)) return base;
-    if (!q || q.livePrice == null || !(q.livePrice > 0)) return base;
     const today = taipeiDateIso(now);
-    if (quoteDateIso(q) !== today) return base;
-    const live = q.livePrice;
-    const open = q.open != null && q.open > 0 ? q.open : live;
-    let high = q.high != null && q.high > 0 ? q.high : live;
-    let low = q.low != null && q.low > 0 ? q.low : live;
-    high = Math.max(high, open, live);
-    low = Math.min(low, open, live);
-    const existing = (bars || []).find(b => b && b.date === today);
-    const vol = Math.max((q.volumeLots || 0) * 1000, existing ? (existing.volumeShares || 0) : 0);
-    return base.concat([{ date: today, open, high, low, close: live, volumeShares: vol, isLive: true }]);
+    const lastBaseDate = base.length ? base[base.length - 1].date : '';
+    const qDate = quoteDateIso(q);
+    const code = q && q.code ? String(q.code).toLowerCase() : '';
+    // Official bar for the quote's date is already in: it stands
+    // alone and refreshes the close-bar cache.
+    if (qDate && lastBaseDate >= qDate) {
+      if (code && lastBaseDate === qDate) closeCacheSet(code, base[base.length - 1], 'official', now);
+      return base;
+    }
+    if (qDate && qDate > lastBaseDate && qDate <= today) {
+      const existing = (bars || []).find(b => b && b.date === qDate);
+      if (inTradingWindow(now) && qDate === today) {
+        if (q.livePrice != null && q.livePrice > 0) {
+          const bar = synthBarFromQuote(q, qDate, existing);
+          if (bar) return base.concat([Object.assign(bar, { isLive: true })]);
+        }
+      } else if (sessionEndedFor(qDate, now)) {
+        const bar = synthBarFromQuote(q, qDate, existing);
+        if (bar) {
+          closeCacheSet(code, bar, 'quote', now);
+          return base.concat([Object.assign(bar, { isPostClose: true })]);
+        }
+      }
+    }
+    // Quote missing/unusable: fill from the persistent close-bar
+    // cache when it holds a newer completed day than the bars do.
+    const cached = closeCacheGet(code);
+    if (cached && cached.date > lastBaseDate && cached.date <= today && sessionEndedFor(cached.date, now)) {
+      return base.concat([{
+        date: cached.date, open: cached.open, high: cached.high, low: cached.low,
+        close: cached.close, volumeShares: cached.volumeShares || 0,
+        isPostClose: true, fromCache: true, cacheSavedAt: cached.savedAt || null
+      }]);
+    }
+    return base;
   }
   function paceRatio(cumVolShares, avg20PriorShares, nowSec) {
     if (cumVolShares <= 0 || avg20PriorShares <= 0) return null;
@@ -437,5 +510,5 @@
 
   global.TaipeiTime = { taipeiParts, taipeiDateIso, sessionStartEpoch, inTradingWindow, hms };
   global.PaperIntraday = { compute: intradayCompute, computeAlert: intradayComputeAlert, sessionStartEpoch };
-  global.LiveJudge = { judge, lines, inTradingWindow, taipeiDateIso, hms, withLiveBar, withLiveBarPaced, paceLiveBarVolume, paceFractionAtMinute, sessionStartEpoch, quoteDateIso, completedBars, withFormingBar };
+  global.LiveJudge = { judge, lines, inTradingWindow, taipeiDateIso, hms, withLiveBar, withLiveBarPaced, paceLiveBarVolume, paceFractionAtMinute, sessionStartEpoch, quoteDateIso, completedBars, withFormingBar, closeCacheGet, closeCacheSet, sessionEndedFor };
 })(window);

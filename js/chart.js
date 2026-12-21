@@ -182,6 +182,7 @@
         const yO = yOf(b.open), yC = yOf(b.close);
         ctx.fillRect(x - bodyW / 2, Math.min(yO, yC), bodyW, Math.max(1, Math.abs(yC - yO)));
         if (b.isLive) { ctx.strokeStyle = '#f0b429'; ctx.strokeRect(x - bodyW / 2 - 1, Math.min(yO, yC) - 1, bodyW + 2, Math.max(1, Math.abs(yC - yO)) + 2); }
+        else if (b.isPostClose) { ctx.strokeStyle = '#f0b429'; ctx.setLineDash([3, 2]); ctx.strokeRect(x - bodyW / 2 - 1, Math.min(yO, yC) - 1, bodyW + 2, Math.max(1, Math.abs(yC - yO)) + 2); ctx.setLineDash([]); }
       });
 
       // MAs
@@ -700,7 +701,7 @@
       const k = keyOf(b.date);
       if (k !== curKey) {
         if (cur) out.push(cur);
-        cur = { date: b.date, open: b.open, high: b.high, low: b.low, close: b.close, volumeShares: b.volumeShares || 0, isLive: !!b.isLive };
+        cur = { date: b.date, open: b.open, high: b.high, low: b.low, close: b.close, volumeShares: b.volumeShares || 0, isLive: !!b.isLive, isPostClose: !!b.isPostClose, fromCache: !!b.fromCache, cacheSavedAt: b.cacheSavedAt || null };
         curKey = k;
       } else {
         cur.date = b.date;
@@ -709,6 +710,9 @@
         cur.close = b.close;
         cur.volumeShares += b.volumeShares || 0;
         cur.isLive = !!b.isLive;
+        cur.isPostClose = !!b.isPostClose;
+        cur.fromCache = !!b.fromCache;
+        cur.cacheSavedAt = b.cacheSavedAt || null;
       }
     }
     if (cur) out.push(cur);
