@@ -452,6 +452,69 @@
   function slotDeadline(min) { return min + 4; } // slot + 4 min window (Job backup deadline)
   function inTradeWindow(mins) { return mins >= TRADE_START_MIN && mins <= TRADE_END_MIN; }
 
+  // ---- 卡位提醒 scan slots (AlertScan, v1.5.6.50) ----
+  // Alert scans start 09:15: three early alert-only slots
+  // (09:15/09:20/09:25, never trade), then the penguin's
+  // 09:30–13:00 slots. 46 slots total, bookkeeping separate
+  // from the penguin's 43. Missed slots are 未執行， never
+  // backfilled; epoch-suppressed slots (window fully before
+  // the grid-upgrade / feature-enable minute) are not marked.
+  const ALERT_SLOTS_MIN = [];
+  for (let m = 9 * 60 + 15; m <= 13 * 60; m += 5) ALERT_SLOTS_MIN.push(m);
+  const AlertScan = {
+    SLOTS_MIN: ALERT_SLOTS_MIN,
+    SLOT_COUNT: 46,
+    EARLY_SLOTS: [555, 560, 565],
+    FIRST_SHARED_SLOT: 570,
+    ALERT_START_MIN: 555,
+    ALERT_END_MIN: 815,
+    GRID_VERSION: 50,
+    slotLabel,
+    slotDeadline(min) { return min === 780 ? 816 : min + 4; },
+    inAlertWindow(mins) { return mins >= this.ALERT_START_MIN && mins <= this.ALERT_END_MIN; },
+    currentSlot(nowMin) {
+      if (!this.inAlertWindow(nowMin)) return null;
+      let cur = null;
+      for (const s of this.SLOTS_MIN) {
+        if (s <= nowMin && nowMin <= this.slotDeadline(s)) cur = s;
+      }
+      return cur;
+    },
+    epochSuppressed(slotMin, epochMin) {
+      return epochMin > 0 && this.slotDeadline(slotMin) < epochMin;
+    },
+    missedSlots(nowMin, executedSet, epochMin) {
+      return this.SLOTS_MIN.filter(s =>
+        nowMin > this.slotDeadline(s) && !executedSet.has(slotLabel(s)) &&
+        !this.epochSuppressed(s, epochMin || 0));
+    },
+    nextDue(nowMin, executedSet, epochMin) {
+      const slot = this.currentSlot(nowMin);
+      if (slot == null || executedSet.has(slotLabel(slot))) return null;
+      const missedBefore = this.missedSlots(nowMin, executedSet, epochMin)
+        .filter(s => s < slot).map(slotLabel);
+      return { slotMin: slot, slot: slotLabel(slot), missedBefore };
+    },
+    nextSlotToday(nowMin, executedSet) {
+      for (const s of this.SLOTS_MIN) {
+        if (s > nowMin && !executedSet.has(slotLabel(s))) return slotLabel(s);
+      }
+      return null;
+    },
+    doneCount(executedSet) {
+      return this.SLOTS_MIN.filter(s => executedSet.has(slotLabel(s))).length;
+    },
+    statusText(executedSet, nowMin, epochMin) {
+      const next = this.nextDue(nowMin, executedSet, epochMin)
+        ? '下次卡位掃描 現在'
+        : (this.nextSlotToday(nowMin, executedSet)
+          ? '下次卡位掃描 ' + this.nextSlotToday(nowMin, executedSet)
+          : '下次卡位掃描 次一交易日 09:15');
+      return next + '・今日卡位已掃描 ' + this.doneCount(executedSet) + '/' + this.SLOT_COUNT +
+        '・錯過 ' + this.missedSlots(nowMin, executedSet, epochMin).length + ' 次';
+    }
+  };
+
   // ---- PositionAlerts （卡位提醒） ----
   const Alerts = {
     SCORE_MIN: 54, SCORE_MAX: 67, LAUNCH_SCORE_MAX: 70,
@@ -500,5 +563,6 @@
   global.PaperEngine = E;
   global.PaperCandidate = { fromBars: candidateFromBars, attachIntraday };
   global.PaperScan = { SLOTS_MIN, TRADE_START_MIN, TRADE_END_MIN, slotLabel, slotDeadline, inTradeWindow };
+  global.AlertScan = AlertScan;
   global.PositionAlerts = Alerts;
 })(window);

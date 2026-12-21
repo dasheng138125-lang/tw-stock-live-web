@@ -140,6 +140,45 @@
     const lowBreak = lows.length >= 2 && lows[lows.length - 1] < lows[lows.length - 2];
     return { ready: true, vwapDistPct, vwapSlope30, openingRangeHigh, higherLows, intradayLowBreak: lowBreak };
   }
+  // Alert-scan variant (v1.5.6.50, APK PaperIntraday.computeAlert):
+  // before 09:30 the 30-minute lookbacks cannot fire, so early
+  // 卡位 slots use a since-open VWAP slope + completed 5-minute
+  // higher lows + first-15-minute opening range. From 09:30 it
+  // delegates to intradayCompute unchanged.
+  function intradayComputeAlert(points, price, scanEpochSec) {
+    const start = sessionStartEpoch(scanEpochSec);
+    if (scanEpochSec >= start + 1800) return intradayCompute(points, price, scanEpochSec);
+    const notReady = { ready: false, vwapDistPct: null, vwapSlope30: null, openingRangeHigh: null, higherLows: false, intradayLowBreak: false };
+    if (price <= 0 || scanEpochSec <= 0) return notReady;
+    const pts = points.filter(p => p.epochSec >= start && p.epochSec <= scanEpochSec && p.close > 0)
+      .sort((a, b) => a.epochSec - b.epochSec);
+    if (pts.length < 10) return notReady;
+    if (pts[pts.length - 1].epochSec < scanEpochSec - 900) return notReady;
+    const hasVolume = pts.some(p => p.volume > 0);
+    let vwap;
+    if (hasVolume) vwap = vwapSeries(pts);
+    else { let sum = 0; vwap = pts.map((p, i) => { sum += p.close; return sum / (i + 1); }); }
+    let vwapNow = null;
+    for (let i = vwap.length - 1; i >= 0; i--) if (vwap[i] != null) { vwapNow = vwap[i]; break; }
+    if (vwapNow == null || vwapNow <= 0) return notReady;
+    const vwapDistPct = (price / vwapNow - 1.0) * 100.0;
+    let vwapFirst = null;
+    for (let i = 0; i < vwap.length; i++) if (vwap[i] != null) { vwapFirst = vwap[i]; break; }
+    const vwapSlope = vwapFirst != null ? vwapNow - vwapFirst : null;
+    let openingRangeHigh = null;
+    for (const p of pts) if (p.epochSec < start + 900) openingRangeHigh = openingRangeHigh == null ? p.high : Math.max(openingRangeHigh, p.high);
+    const bucketLows = new Map();
+    for (const p of pts) {
+      const idx = Math.floor((p.epochSec - start) / 300);
+      const bucketEnd = start + (idx + 1) * 300;
+      if (bucketEnd > scanEpochSec) continue;
+      if (!bucketLows.has(idx) || p.low < bucketLows.get(idx)) bucketLows.set(idx, p.low);
+    }
+    const lows = [...bucketLows.keys()].sort((a, b) => a - b).map(k => bucketLows.get(k));
+    const higherLows = lows.length >= 2 && lows[lows.length - 1] > lows[lows.length - 2];
+    const lowBreak = lows.length >= 2 && lows[lows.length - 1] < lows[lows.length - 2];
+    return { ready: true, vwapDistPct, vwapSlope30: vwapSlope, openingRangeHigh, higherLows, intradayLowBreak: lowBreak };
+  }
 
   function atLimitUp(price, quote) {
     if (price <= 0 || !quote) return false;
@@ -349,6 +388,6 @@
   }
 
   global.TaipeiTime = { taipeiParts, taipeiDateIso, sessionStartEpoch, inTradingWindow, hms };
-  global.PaperIntraday = { compute: intradayCompute, sessionStartEpoch };
+  global.PaperIntraday = { compute: intradayCompute, computeAlert: intradayComputeAlert, sessionStartEpoch };
   global.LiveJudge = { judge, lines, inTradingWindow, taipeiDateIso, hms, withLiveBar, withLiveBarPaced, paceLiveBarVolume, paceFractionAtMinute, sessionStartEpoch };
 })(window);

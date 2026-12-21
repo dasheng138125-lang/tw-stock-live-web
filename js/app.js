@@ -1737,6 +1737,68 @@ changed = true;
 }
 if (changed) saveScanLog(log);
 }
+// ---------- 卡位提醒 scan bookkeeping (v1.5.6.50: 09:15 grid, 46 slots) ----------
+function alertLog() { return LS.get('alert_scans', {});}
+function saveAlertLog(log) { LS.set('alert_scans', log);}
+function alertEpoch() {
+// Stamp the 09:15 grid epoch once: today's already-executed penguin
+// scans (which evaluated alerts under the old grid) seed alert-done;
+// earlier slots are epoch-suppressed, never retro-marked 未執行.
+let ep = LS.get('alert_epoch', null);
+if (!ep || ep.v !== window.AlertScan.GRID_VERSION) {
+const today = D.todayIso();
+ep = { date: today, min: taipeiNowMinutes(), v: window.AlertScan.GRID_VERSION };
+LS.set('alert_epoch', ep);
+const log = alertLog();
+if (!log[today]) log[today] = {};
+const plog = (scanLog()[today]) || {};
+for (const label of Object.keys(plog)) {
+if (scanStatusOf(plog[label]) === 'done' && !log[today][label]) log[today][label] = { st: 'done', seeded: true };
+}
+saveAlertLog(log);
+}
+return ep;
+}
+function alertEpochMin() {
+const today = D.todayIso();
+const ep = alertEpoch();
+const since = LS.get('alert_enabled_since', null);
+const sinceMin = since && since.date === today ? since.min : 0;
+return Math.max(ep.date === today ? ep.min : 0, sinceMin);
+}
+function alertExecutedSet() {
+const todayLog = (alertLog()[D.todayIso()]) || {};
+const set = new Set();
+for (const label of Object.keys(todayLog)) {
+if (scanStatusOf(todayLog[label]) === 'done') set.add(label);
+}
+return set;
+}
+function markMissedAlertSlots() {
+if (LS.get('alert_notify', true) === false) return;
+const today = D.todayIso();
+const dow = D.dowMon1(today);
+if (dow >= 6) return;
+const log = alertLog();
+if (!log[today]) log[today] = {};
+const nowMin = taipeiNowMinutes();
+const epochMin = alertEpochMin();
+let changed = false;
+for (const slot of window.AlertScan.SLOTS_MIN) {
+const label = window.AlertScan.slotLabel(slot);
+const status = scanStatusOf(log[today][label]);
+if (status === 'done' || status === 'missed') continue;
+if (nowMin > window.AlertScan.slotDeadline(slot) && !window.AlertScan.epochSuppressed(slot, epochMin)) {
+log[today][label] = { st: 'missed', reason: status === 'running' ? '掃描中斷（頁面關閉）' : '頁面未開啟' };
+changed = true;
+}
+}
+if (changed) saveAlertLog(log);
+}
+function alertStatusText() {
+if (LS.get('alert_notify', true) === false) return '卡位掃描暫停（提醒已關閉）';
+return window.AlertScan.statusText(alertExecutedSet(), taipeiNowMinutes(), alertEpochMin());
+}
 function scanStatusOf(entry) { return typeof entry === 'string' ? entry : (entry && entry.st) || ''; }
 function nextScanText() {
 const today = D.todayIso();
@@ -1853,16 +1915,23 @@ if (cand) { candidates[p.code] = cand; list.push(cand);}
 }
 return { candidates, list};
 }
-async function attachMinutesFor(cands) {
+async function attachMinutesFor(cands, alertSlotMin) {
 // Fetch minutes only for daily-qualified / alert-prefiltered stocks (paced).
+// alertSlotMin (v1.5.6.50): alert scans cut minutes at the slot minute
+// and use the early trigger variant before 09:30.
 const E = window.PaperEngine, A = window.PositionAlerts;
 const targets = cands.filter(c => E.dailyQualifies(c) || E.qualityDailyQualifies(c) || A.dailyPrefilter(c) ||
 (S.paper && S.paper.holdings.some(h => h.code === c.code)));
 const now = D.nowSec();
+const scanEpoch = alertSlotMin != null
+? window.PaperIntraday.sessionStartEpoch(now) + (alertSlotMin - 540) * 60
+: now;
 for (const c of targets) {
 const ex = metaOf(c.code).ex;
 const mins = await D.fetchTwMinutes(c.code, ex, c.prevClose);
-const signal = window.PaperIntraday.compute(mins? mins.points: [], c.price, now);
+const signal = alertSlotMin != null
+? window.PaperIntraday.computeAlert(mins? mins.points: [], c.price, scanEpoch)
+: window.PaperIntraday.compute(mins? mins.points: [], c.price, scanEpoch);
 const updated = window.PaperCandidate.attachIntraday(c, signal);
 Object.assign(c, updated);
 await new Promise(r => setTimeout(r, 120));
@@ -1910,6 +1979,11 @@ for (const p of S.pool) exOf[p.code] = p.ex;
 const [todayAlerts, fresh] = window.PositionAlerts.evaluate(list, S.alertsToday, heldCodes, today, slotLabel, timeHhMm, exOf);
 S.alertsToday = todayAlerts;
 LS.set('alerts', { date: today, list: todayAlerts});
+// v1.5.6.50: this penguin slot also counts as an executed alert scan (n/46).
+const alog = alertLog();
+if (!alog[today]) alog[today] = {};
+alog[today][slotLabel] = { st: 'done', at: timeHhMm, scanned: list.length, alerts: fresh.length };
+saveAlertLog(alog);
 if (fresh.length && 'Notification' in window && Notification.permission === 'granted') {
 for (const a of fresh) {
 try { new Notification('卡位提醒：' + a.name + '（' + a.code + '）', { body: a.pattern + '・現價 ' + Fmt.price(a.priceSeen) +
@@ -1933,8 +2007,70 @@ log[today][slotLabel] = { st: 'missed', reason: '網路/資料失敗' };
 saveScanLog(log);
 }
 }
+async function runAlertScan(slotMin) {
+// 卡位提醒-only pass (v1.5.6.50): early slots 09:15/09:20/09:25, or a
+// 09:30+ slot whose penguin scan already executed while alerts were
+// off. Never trades; minutes cut at the slot minute.
+const today = D.todayIso();
+const slotLabel = window.AlertScan.slotLabel(slotMin);
+const log = alertLog();
+if (!log[today]) log[today] = {};
+if (scanStatusOf(log[today][slotLabel]) === 'done') return;
+log[today][slotLabel] = 'running';
+saveAlertLog(log);
+try {
+await refreshQuotes();
+const { list} = await buildCandidates();
+await attachMinutesFor(list, slotMin);
+// Re-verify the slot window: a slow pass must not alert on a later slot.
+if (window.AlertScan.currentSlot(taipeiNowMinutes()) !== slotMin) {
+log[today][slotLabel] = { st: 'missed', reason: '逾時未完成' };
+saveAlertLog(log);
+return;
+}
+const heldCodes = new Set((S.paper ? S.paper.holdings : []).map(h => h.code));
+const exOf = {};
+for (const p of S.pool) exOf[p.code] = p.ex;
+const timeHhMm = TT.hms(D.nowSec()).slice(0, 5);
+const [todayAlerts, fresh] = window.PositionAlerts.evaluate(list, S.alertsToday, heldCodes, today, slotLabel, timeHhMm, exOf);
+S.alertsToday = todayAlerts;
+LS.set('alerts', { date: today, list: todayAlerts});
+if (fresh.length && 'Notification' in window && Notification.permission === 'granted') {
+for (const a of fresh) {
+try { new Notification('卡位提醒：' + a.name + '（' + a.code + '）', { body: a.pattern + '・現價 ' + Fmt.price(a.priceSeen) +
+(a.stopPrice != null ? '・止損 ' + Fmt.price(a.stopPrice) : '') + (a.targetPrice != null ? '・停利 ' + Fmt.price(a.targetPrice) : '') +
+(a.rr != null ? '・風險報酬比 約 ' + a.rr.toFixed(1) + ':1' : '') + '・虛擬提醒，非投資建議'});} catch (e) {}
+}
+}
+if (fresh.length) updatePenguinBadge();
+log[today][slotLabel] = { st: 'done', at: timeHhMm, scanned: list.length, alerts: fresh.length };
+saveAlertLog(log);
+renderAlerts();
+if (!$('view-penguin').classList.contains('hidden')) renderPenguin();
+} catch (e) {
+log[today][slotLabel] = { st: 'missed', reason: '網路/資料失敗' };
+saveAlertLog(log);
+}
+}
+function checkAlertScans() {
+if (LS.get('alert_notify', true) === false) return;
+markMissedAlertSlots();
+const dow = D.dowMon1(D.todayIso());
+if (dow >= 6) return;
+const nowMin = taipeiNowMinutes();
+const due = window.AlertScan.nextDue(nowMin, alertExecutedSet(), alertEpochMin());
+if (!due) return;
+if (due.slotMin >= window.AlertScan.FIRST_SHARED_SLOT) {
+// 09:30+ slots ride the penguin scan; only run alert-only when the
+// penguin scan already executed this slot.
+const plog = (scanLog()[D.todayIso()]) || {};
+if (scanStatusOf(plog[due.slot]) !== 'done') return;
+}
+runAlertScan(due.slotMin);
+}
 function checkScans() {
 markMissedSlots();
+checkAlertScans();
 const dow = D.dowMon1(D.todayIso());
 if (dow >= 6) return;
 const nowMin = taipeiNowMinutes();
@@ -2045,7 +2181,7 @@ let html = '<div class="card"><div class="penguin-hero"><img src="assets/icon-19
 '<div class="assets-big">' + Fmt.money(assets) + '</div>' +
 '<div class="' + chgClass(cumPct) + '">累計 ' + Fmt.pct1(cumPct) + '・現金 ' + Fmt.money(S.paper.cash) + '</div>' +
 '<div class="muted">起始資金 NT$1,500,000・今日已交易 ' + tradesToday + '/10・持股 ' + S.paper.holdings.length + '/5</div></div></div>' +
-'<div class="note">網頁版企鵝：頁面開啟時才掃描（每 5 分鐘，09:30–13:00 共 43 次）。頁面關閉期間錯過的掃描一律標記「未執行」，絕不事後補單——只用頁面開啟時實際看到的即時價交易。規則：卡位買進（評分 54–67、距月線 −3%～+4%、動能轉強、風險報酬比 ≥2:1、站上均價線才進場）、優質股搶先卡位（法人認養）、跌破十日線出場、−6% 硬停損、漲停不追、單檔上限 1,000 元。</div></div>';
+'<div class="note">網頁版企鵝：頁面開啟時才掃描（企鵝買賣掃描 09:30–13:00 每 5 分鐘共 43 次；卡位提醒掃描 09:15 起共 46 次，早盤三次只提醒不買賣）。頁面關閉期間錯過的掃描一律標記「未執行」，絕不事後補單——只用頁面開啟時實際看到的即時價交易。規則：卡位買進（評分 54–67、距月線 −3%～+4%、動能轉強、風險報酬比 ≥2:1、站上均價線才進場）、優質股搶先卡位（法人認養）、跌破十日線出場、−6% 硬停損、漲停不追、單檔上限 1,000 元。</div></div>';
 // holdings
 html += '<div class="card"><div class="card-head"><h2>目前持股</h2></div>';
 if (!S.paper.holdings.length) html += '<div class="loading">目前空手，企鵝在等卡位機會。</div>';
@@ -2066,7 +2202,8 @@ html += '<div class="card"><div class="card-head"><h2>當沖精選五檔（虛�
 // alerts: 卡位提醒 + 盤中訊號通知 (in-page equivalents of APK notifications)
 html += '<div class="card"><div class="card-head"><h2>卡位提醒（虛擬）</h2>' +
 '<button class="mini-btn" id="alert-toggle">提醒：' + (LS.get('alert_notify', true) !== false ? '開' : '關') + '</button></div><div id="alerts-box"></div>' +
-'<div class="note">盤中掃描時符合卡位條件（站回轉強/強勢啟動＋風險報酬比 ≥2:1＋站上均價線）的股票會出現在這裡；每檔每日一次。虛擬提醒・非投資建議，買不買自己判斷。網頁版僅在頁面開啟時掃描。</div></div>';
+'<div class="note">盤中掃描 09:15–13:00 每 5 分鐘（共 46 次），符合卡位條件（站回轉強/強勢啟動＋風險報酬比 ≥2:1＋站上均價線）的股票會出現在這裡；09:15/09:20/09:25 三次早盤掃描只提醒不買賣，企鵝買賣仍從 09:30 掃描開始；每檔每日一次。虛擬提醒・非投資建議，買不買自己判斷。網頁版僅在頁面開啟時掃描。</div>' +
+'<div class="note">' + esc(alertStatusText()) + '</div></div>';
 html += '<div class="card"><div class="card-head"><h2>盤中訊號通知（虛擬）</h2>' +
 '<button class="mini-btn" id="signal-toggle">通知：' + (signalNotifyOn() ? '開' : '關') + '</button></div><div id="signal-alerts-box"></div>' +
 '<div class="note">自選＋精選＋企鵝持股的盤中買/賣訊號（5 分 K 確認）：買訊全部通知、賣訊僅自選與持股；每（股，型態）每日一次。頁面開啟時才掃描。</div></div>';
@@ -2132,6 +2269,7 @@ const at = $('alert-toggle');
 if (at) at.addEventListener('click', () => {
 const on = LS.get('alert_notify', true) !== false;
 LS.set('alert_notify', !on);
+if (!on) LS.set('alert_enabled_since', { date: D.todayIso(), min: taipeiNowMinutes() });
 at.textContent = '提醒：' + (!on ? '開' : '關');
 toast(!on ? '卡位提醒已開啟' : '卡位提醒已關閉');
 });
@@ -2195,6 +2333,7 @@ if (confirm('確定要重置虛擬帳戶？持股與交易紀錄會清除，回�
 S.paper = freshPaper();
 savePaper();
 LS.set('paper_scans', {});
+LS.set('alert_scans', {});
 renderPenguin();
 toast('虛擬帳戶已重置');
 }
@@ -3710,7 +3849,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.7（2026-12-20）・與 App v1.5.6.49 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+15分K小圖/當沖精選五檔/量價方向修正）。';
+    $('about-version').textContent = '網頁版 v1.1.8（2026-12-21）・與 App v1.5.6.50 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+15分K小圖/當沖精選五檔/量價方向修正/卡位提醒 09:15 起）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
