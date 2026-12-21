@@ -2029,6 +2029,71 @@ function maybeFetchFeed() {
   if (Date.now() - lastFeedFetchAt < feedPollIntervalMs()) return;
   fetchFeed().catch(() => {});
 }
+// ---------- strategy paper validation card (2026-12-22) ----------
+// Server runs A (original) vs C (MA-confirmed) paper strategies on
+// live-seen data for 10 trading days and publishes
+// data/paper_validation.json beside the feed. Paper only — no orders.
+let paperValidationCache = null, paperValidationAt = 0, paperValidationInFlight = null;
+function fetchPaperValidation() {
+  if (paperValidationInFlight) return paperValidationInFlight;
+  paperValidationAt = Date.now();
+  paperValidationInFlight = (async () => {
+    try {
+      const r = await fetch('data/paper_validation.json?t=' + Math.floor(Date.now() / 60000), { cache: 'no-store' });
+      if (!r.ok) return;
+      const j = await r.json();
+      if (!j || j.version !== 1 || !j.strategies) return;
+      paperValidationCache = j;
+      fillPaperValidationCard();
+    } catch (e) { /* card keeps last data / loading text */ }
+  })().finally(() => { paperValidationInFlight = null; });
+  return paperValidationInFlight;
+}
+function pvPct(x) { return x == null ? '—' : (x >= 0 ? '+' : '') + (x * 100).toFixed(2) + '%'; }
+function pvMetricsHtml(m) {
+  if (!m || !m.trades) return '<div class="muted">尚無已結算交易</div>';
+  return '<div>交易 <b>' + m.trades + '</b> 筆・勝率 <b>' + (m.winRate * 100).toFixed(1) + '%</b>・平均 <b class="' + chgClass(m.avg) + '">' + pvPct(m.avg) + '</b></div>' +
+    '<div class="muted">日等權複利 <span class="' + chgClass(m.compoundedDailyEq) + '">' + pvPct(m.compoundedDailyEq) + '</span>・最大回撤 ' + pvPct(m.maxDDDailyEq) + '・平均持有 ' + m.avgHoldMin + ' 分</div>';
+}
+function fillPaperValidationCard() {
+  const box = $('paper-validation-box');
+  if (!box) return;
+  if (Date.now() - paperValidationAt > 60000) fetchPaperValidation().catch(() => {});
+  const pv = paperValidationCache;
+  if (!pv) { box.innerHTML = '<div class="loading">紙上驗證資料載入中…</div>'; return; }
+  const dayText = pv.completed
+    ? '已完成 ' + pv.totalTradingDays + ' 個交易日（' + esc(pv.completedDate || '') + ' 結案）'
+    : '第 ' + (pv.dayIndex != null ? pv.dayIndex : pv.tradingDaysDone + 1) + ' / ' + pv.totalTradingDays + ' 個交易日' +
+      (pv.dayIndex == null ? '（今日待開盤）' : '');
+  let html = '<div class="note"><b>' + dayText + '</b>・' + esc(pv.startDate) + ' 起・紙上驗證・虛擬・非投資建議（無真實下單）</div>';
+  html += '<div class="pv-grid">';
+  for (const key of ['A', 'C']) {
+    const s = pv.strategies[key];
+    if (!s) continue;
+    html += '<div class="pv-col"><div class="sig-head">' + esc(s.label) + '</div>' + pvMetricsHtml(s.metrics) +
+      '<div class="muted">今日：' + (s.todayMetrics && s.todayMetrics.trades
+        ? s.todayMetrics.trades + ' 筆・勝率 ' + (s.todayMetrics.winRate * 100).toFixed(0) + '%・平均 ' + pvPct(s.todayMetrics.avg)
+        : '尚無結算') + '・持倉中 ' + (s.openPositions ? s.openPositions.length : 0) + ' 筆</div>';
+    for (const p of (s.openPositions || [])) {
+      html += '<div class="t-reason">持倉 ' + esc(p.name) + '（' + esc(p.code) + '）' + esc(p.entryTime) + ' @' + Fmt.price(p.entryPrice) + '・' + esc(p.entryType) + '・' + esc(p.entryVia) + '</div>';
+    }
+    for (const t of (s.todayTrades || [])) {
+      html += '<div class="t-reason">' + esc(t.name) + '（' + esc(t.code) + '）' + esc(t.entryTime) + ' @' + Fmt.price(t.entryPrice) +
+        ' → ' + esc(t.exitTime) + ' @' + Fmt.price(t.exitPrice) + '（' + esc(t.exitReason) + '）<span class="' + chgClass(t.net) + '">' + pvPct(t.net) + '</span></div>';
+    }
+    html += '</div>';
+  }
+  html += '</div>';
+  if (pv.completed && pv.finalComparison) {
+    html += '<div class="note"><b>結案判定：' + esc(pv.finalComparison.verdict) + '</b>（前向 10 日 vs 回測：A 平均 ' +
+      pvPct(pv.strategies.A.metrics.avg) + ' vs 回測 ' + pvPct(pv.backtest.A.avg) + '；C 平均 ' +
+      pvPct(pv.strategies.C.metrics.avg) + ' vs 回測 ' + pvPct(pv.backtest.C.avg) + '）</div>';
+  } else if (pv.backtest) {
+    html += '<div class="note">回測基準（21 天）：A 平均 ' + pvPct(pv.backtest.A.avg) + '・C 平均 ' + pvPct(pv.backtest.C.avg) + '（前向樣本累積中，勿以單日下結論）</div>';
+  }
+  html += '<div class="note">' + esc(pv.rules || '') + '</div>';
+  box.innerHTML = html;
+}
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && S.booted && Date.now() - lastFeedFetchAt >= 30000) fetchFeed().catch(() => {});
 });
@@ -2774,7 +2839,7 @@ if (Array.isArray(grid) && grid.length) return grid;
 // Older feed shape: build from slot maps.
 const map = kind === 'paper' ? ss.paperSlots : ss.alertSlots;
 if (!map) return null;
-const scan = kind === 'paper' ? window.PaperScan : window.AlertScan;
+const scan = window.AlertScan; // server penguin grid = 09:15 46-slot grid (2026-12-22)
 return scan.SLOTS_MIN.map(s => {
 const label = scan.slotLabel(s);
 const v = map[label];
@@ -2813,16 +2878,16 @@ serverGridCellsHtml(aGrid, '');
 if (pending) {
 // Pre-start slots are 待啟動 by definition — force pending even if an
 // older feed still carries pre-start 'missed' marks.
-const preGrid = (pGrid || window.PaperScan.SLOTS_MIN.map(s => ({ slot: window.PaperScan.slotLabel(s) })))
+const preGrid = (pGrid || window.AlertScan.SLOTS_MIN.map(s => ({ slot: window.AlertScan.slotLabel(s) })))
 .map(g => ({ slot: g.slot, status: 'pending' }));
-html += '<div class="sig-head">伺服器企鵝掃描（09:30–13:00・共 43 次）</div>' +
-'<div class="note"><b>伺服器企鵝 ' + esc(penguin.startDate || '') + ' 09:30 啟動</b>：今日伺服器企鵝尚未開始交易，掃描格為「待啟動」，不算未執行。卡位提醒與盤中訊號的伺服器掃描今日已在執行（見上方）；企鵝交易明日 09:30 起由伺服器定時執行。</div>' +
+html += '<div class="sig-head">伺服器企鵝掃描（09:15–13:00・共 ' + preGrid.length + ' 次）</div>' +
+'<div class="note"><b>伺服器企鵝 ' + esc(penguin.startDate || '') + ' 09:15 啟動</b>：今日伺服器企鵝尚未開始交易，掃描格為「待啟動」，不算未執行。卡位提醒與盤中訊號的伺服器掃描今日已在執行（見上方）；企鵝交易明日 09:15 起由伺服器定時執行。</div>' +
 serverGridCellsHtml(preGrid, '待啟動');
 } else if (pGrid) {
 const p = gridCounts(pGrid);
-html += '<div class="sig-head">伺服器企鵝掃描（09:30–13:00・共 ' + p.total + ' 次）</div>' +
+html += '<div class="sig-head">伺服器企鵝掃描（09:15–13:00・共 ' + p.total + ' 次）</div>' +
 '<div class="note">已執行 ' + p.done + '/' + p.total + (p.missed ? '・未執行 ' + p.missed + ' 次（伺服器當時未運作，依公平規則不補單）' : '') +
-'・上次執行 ' + (p.lastDone || '—') + '・下次 ' + (p.next || '次一交易日 09:30') + '</div>' +
+'・上次執行 ' + (p.lastDone || '—') + '・下次 ' + (p.next || '次一交易日 09:15') + '</div>' +
 serverGridCellsHtml(pGrid, '');
 }
 html += '<div class="note">✓＝伺服器已執行；未執行＝該班次伺服器未運作或執行失敗，依公平規則不補掃、不補單。</div></div>';
@@ -2851,13 +2916,16 @@ let html = '<div class="card"><div class="penguin-hero"><img src="assets/icon-19
 '<div class="assets-big">' + Fmt.money(assets) + '</div>' +
 '<div class="' + chgClass(cumPct) + '">累計 ' + Fmt.pct1(cumPct) + '・現金 ' + Fmt.money(paper.cash) + '</div>' +
  '<div class="muted">起始資金 NT$1,500,000・今日已交易 ' + tradesToday + '/10・持股 ' + paper.holdings.length + '/5</div>' +
-'<div class="muted">' + (serverActive ? '伺服器企鵝（同步版）・' : serverPending ? '本機企鵝・伺服器企鵝 ' + S.feed.penguin.startDate + ' 09:30 啟動・' : '') + feedStatusText() + '</div></div></div>' +
+'<div class="muted">' + (serverActive ? '伺服器企鵝（同步版）・' : serverPending ? '本機企鵝・伺服器企鵝 ' + S.feed.penguin.startDate + ' 09:15 啟動・' : '') + feedStatusText() + '</div></div></div>' +
 '<div class="note">' + (serverActive
-? '伺服器企鵝（同步版）：由伺服器定時掃描交易（09:30–13:00 每 5 分鐘共 43 次；卡位提醒 09:15 起共 46 次、僅科技股），不需開頁面，所有裝置看到同一本帳。伺服器未運作而錯過的班次標記「未執行」，絕不事後補單。'
+? '伺服器企鵝（同步版）：由伺服器定時掃描交易（09:15–13:00 每 5 分鐘共 46 次，與卡位提醒同步；卡位提醒僅科技股），不需開頁面，所有裝置看到同一本帳。伺服器未運作而錯過的班次標記「未執行」，絕不事後補單。'
 : serverPending
-? '目前顯示本機企鵝帳本（伺服器同步期間本機掃描暫停，由伺服器統一掃描）：伺服器的卡位/訊號掃描今日已在定時執行（見下方「伺服器掃描」），企鵝交易 ' + esc(S.feed.penguin.startDate) + ' 09:30 起由伺服器企鵝接手、所有裝置共用同一本帳。'
+? '目前顯示本機企鵝帳本（伺服器同步期間本機掃描暫停，由伺服器統一掃描）：伺服器的卡位/訊號掃描今日已在定時執行（見下方「伺服器掃描」），企鵝交易 ' + esc(S.feed.penguin.startDate) + ' 09:15 起由伺服器企鵝接手、所有裝置共用同一本帳。'
 : '本機企鵝：頁面開啟時才掃描（企鵝買賣掃描 09:30–13:00 每 5 分鐘共 43 次；卡位提醒掃描 09:15 起共 46 次、僅科技股（電子八大類），早盤三次只提醒不買賣）。頁面關閉期間錯過的掃描一律標記「未執行」，絕不事後補單——只用頁面開啟時實際看到的即時價交易。') +
 '規則：卡位買進（評分 54–67、距月線 −3%～+4%、動能轉強、風險報酬比 ≥2:1、站上均價線才進場）、優質股搶先卡位（法人認養）、跌破十日線出場、−6% 硬停損、漲停不追、單檔上限 1,000 元。</div></div>';
+// strategy paper validation (user 2026-12-22 「先紙上驗證一陣子」): A vs C
+// forward paper ledgers from data/paper_validation.json, filled async.
+html += '<div class="card peng-l"><div class="card-head"><h2>策略紙上驗證（虛擬・非投資建議）</h2></div><div id="paper-validation-box"><div class="loading">紙上驗證資料載入中…</div></div></div>';
 // holdings
 html += '<div class="card peng-l"><div class="card-head"><h2>目前持股</h2></div>';
 if (!paper.holdings.length) html += '<div class="loading">目前空手，企鵝在等卡位機會。</div>';
@@ -2876,7 +2944,7 @@ html += '<div class="card peng-l"><div class="card-head"><h2>每日精選五檔�
 // alerts: 卡位提醒 + 盤中訊號通知 (in-page equivalents of APK notifications)
 html += '<div class="card peng-r"><div class="card-head"><h2>卡位提醒・僅科技股（電子八大類）（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button>' +
 '<button class="mini-btn" id="alert-toggle">提醒：' + (LS.get('alert_notify', true) !== false ? '開' : '關') + '</button></div><div id="alerts-box"></div>' +
-'<div class="note">僅科技股（電子八大類：半導體/電腦及週邊/光電/通信網路/電子零組件/電子通路/資訊服務/其他電子，依證交所/櫃買官方產業別）。' + alertIndustryMissingNote() + '盤中掃描 09:15–13:00 每 5 分鐘（共 46 次），符合卡位條件（站回轉強/強勢啟動＋風險報酬比 ≥2:1＋站上均價線）的股票會出現在這裡；09:15/09:20/09:25 三次早盤掃描只提醒不買賣，企鵝買賣仍從 09:30 掃描開始；每檔每日一次。虛擬提醒・非投資建議，買不買自己判斷。' + (feedFresh() ? '由伺服器定時掃描（不需開頁面），執行狀態見下方「伺服器掃描」。' : '伺服器資料未到・本機模式：僅在頁面開啟時掃描。') + '</div>' +
+'<div class="note">僅科技股（電子八大類：半導體/電腦及週邊/光電/通信網路/電子零組件/電子通路/資訊服務/其他電子，依證交所/櫃買官方產業別）。' + alertIndustryMissingNote() + '盤中掃描 09:15–13:00 每 5 分鐘（共 46 次），符合卡位條件（站回轉強/強勢啟動＋風險報酬比 ≥2:1＋站上均價線）的股票會出現在這裡；伺服器企鵝買賣掃描 09:15 起與卡位同步執行（本機企鵝舊紀錄仍為 09:30 起）；每檔每日一次。虛擬提醒・非投資建議，買不買自己判斷。' + (feedFresh() ? '由伺服器定時掃描（不需開頁面），執行狀態見下方「伺服器掃描」。' : '伺服器資料未到・本機模式：僅在頁面開啟時掃描。') + '</div>' +
 '<div class="note">' + esc(alertStatusText()) + '</div></div>';
 html += '<div class="card peng-r"><div class="card-head"><h2>盤中訊號通知・僅科技股（電子八大類）（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button>' +
 '<button class="mini-btn" id="signal-toggle">通知：' + (signalNotifyOn() ? '開' : '關') + '</button></div><div id="signal-alerts-box"></div>' +
@@ -2953,6 +3021,7 @@ renderAlerts();
 renderSignalAlerts();
 renderTightAlerts();
 renderPicks();
+fillPaperValidationCard();
 const at = $('alert-toggle');
 if (at) at.addEventListener('click', () => {
 const on = LS.get('alert_notify', true) !== false;
@@ -4544,7 +4613,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.33（2026-12-21）・五分MA5×均價線訊號：新增「五分MA站上/跌破均價線」盤中訊號——5 分 K 的 MA5 穿越均價線才確認（最早 09:30），價格已先穿越時 MA 穿越只作「五分MA確認」不重複通知，盤整中的價格穿越被 MA 確認即升級通知（鴻海 12/21 09:45 買點於 09:55 被五分MA確認，較原後續突破確認 10:05 更早）；同受盤整洗盤/反轉加強/風報比門檻，中華電盤整日通知數不增加；個股分時圖訊號開啟時橘線為五分MA5・低風報比標記首載即顯示：修正「低」字要點進個股才出現的問題——舊評分快取（無風報比欄位）不再沿用、自動重算補齊，伺服器同步資料新增全池風報比，開頁即標示，不必等本機評分算完・自選低風報比標記：自選股磚名稱前加「低」字代表目前價位建議風險報酬比低於 2:1（與排行同一規則：點按/停留可看比率，評分算完後顯示，資料不足不標）・排行低風報比標記：成交值/分數/漲幅排行中，名稱前加「低」字代表目前價位建議風險報酬比低於 2:1（點按/停留可看比率，評分算完後顯示，資料不足不標）・排行切換：成交值排行旁新增「成交值｜分數｜漲幅」切換（分數＝前200池依評分高至低，評分未出/資料不足排最後；漲幅＝依今日漲幅排序；選過的模式會記住當預設）・緊急修正：首次開啟時若股票清單抓取被中斷，排行池可能整天只剩上櫃股（已修正：清單快取改以成交值覆蓋率驗收、異常快取自動重抓、上市候選為零時自動重試）；美股評分修復（FinMind 美股欄位大小寫不符導致評分永遠載入中，現已正常顯示並快取）；法人資料未發布日改為 30 分鐘內只探測一次，不再重複抓取；上櫃快照索引與結算報價去重，開頁更省流量・效能瘦身：伺服器同步改依 5 分鐘發布節奏輪詢（盤中 2 分鐘、盤外 5 分鐘、背景分頁不抓）、評分只在完成K棒變化時重算（盤中僅更新形成K棒）、詳情切換只抓該檔報價、非顯示頁面不重繪、開頁先讀伺服器精選省去本機重算、美股報價合併抓取、分線快取延長、融券/主力/EPS 加快取；移除抓不到的期貨卡（期交所來源未開放跨站讀取）・盤整訊號突破升級：盤整區間的均價線穿越訊號若 60 分鐘內順勢走出 ≥1% 且未跌回均價線另一側，升級為「後續突破確認」卡位點並通知（區間門檻改依時間分級 1.0%/1.2%/1.5%，早盤不再誤埋真突破；鴻海 09:45 買點於 10:05 升級確認）・改名「達達即時看盤」：網站品牌、標題與分享卡同步更名，補上搜尋引擎說明（meta/robots/sitemap）讓 Google 找得到，網址不變・企鵝掃描狀態分清楚：企鵝頁新增「伺服器掃描（定時執行・不需開頁面）」區塊，顯示伺服器卡位（46 班）與企鵝（43 班）每班已執行/未執行與上次/下次時間；本機掃描格改名「本機企鵝掃描（頁面開啟才執行）」，伺服器企鵝啟動後本機紀錄收進「本機企鵝（舊）」；伺服器企鵝啟動前的班次標「待啟動」不算未執行；伺服器資料逾時顯示「伺服器資料未到・本機模式」・盤後K棒快取：收盤後官方日K未發布前，今日K棒以收盤價暫代並存入快取（金色虛框標示），抓不到資料時用快取顯示，官方資料到達後自動替換，隔天早上重開也還在・伺服器同步掃描：伺服器每 5 分鐘掃描發布共用資料，所有裝置看到同一份精選/卡位/訊號/企鵝（伺服器企鵝 12/22 09:30 啟動），伺服器資料逾時自動退回本機計算並標示・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數/卡位提醒僅科技股（電子八大類，依證交所/櫃買官方產業別，無產業資料者不提醒並註記檔數）/通知清單只顯示最新 10 則，其餘收在「更多」裡，未讀藏在更多裡時按鈕會註記未讀數/緊盯：自選頁查詢下方挑特別關注的股票，轉強/轉弱（盤中訊號、型態轉強、評分站上60/跌破40、跌破十日線）即時通知，企鵝頁有緊盯通知清單/訊號跨裝置一致：盤中訊號與緊盯訊號事件依當日全部分線重算合併，晚開頁面也重建同一份清單，10 分鐘前的舊訊號只列清單不跳通知；精選範圍釘在基準日快照；企鵝成交與卡位提醒仍以掃描當下為準、錯過不補單/盤中訊號通知僅科技股（電子八大類，依官方產業別，無產業資料者不通知並註記檔數；緊盯通知不受篩選影響，個股詳情盤中標記照常顯示/當沖精選五檔已移除（2026-12-21 使用者：參考性不大）/盤中訊號品質門檻：反向訊號 30 分鐘內需量比 ≥2.5× 且收盤離均價線 ≥0.3% 才確認；當日區間門檻依時間分級（10:00 前 1.0%、11:00 前 1.2%、之後 1.5%）且貼著均價線的穿越訊號屬盤整洗盤，只在個股圖灰色標記、不進盤中/緊盯通知，真突破區間（收盤超出當日高低點 ≥0.3%）才通知；盤整穿越後 60 分鐘內順勢 ≥1% 且未跌回均價線另一側者升級為後續突破確認卡位點並通知；買訊風險報酬比 <1:1 只列清單標「風報比低」，不計未讀不跳通知；盤整日交替訊號 ≥4 次時詳情清單頂部顯示盤整洗盤摘要/掃描池擴大為成交值前200（卡位提醒、企鵝候選、大戶比對、每日精選與成交值排行皆為前200；今日精選存檔不變，下一輪重算起用前200池）。';
+    $('about-version').textContent = '網頁版 v1.1.34（2026-12-22）・伺服器企鵝改 09:15 開始操作：決策掃描 09:15–13:00 每 5 分鐘共 46 班與卡位提醒同步（原 09:30 起 43 班），交易窗 09:15–13:35、只用掃描當下看到的價格、錯過班次標未執行不補單、漲停不追；本機企鵝與 App 企鵝不變・策略紙上驗證：企鵝頁新增「策略紙上驗證」卡，A 原策略（價格×均價線）與 C 合併策略（價格穿越＋五分MA確認）以相同進出場規則（訊號K棒收盤進場、反向訊號/停損-3%/停利+6%/13:25出場、含手續費與當沖稅、買訊風報比<1不進場）在伺服器即時紙上對跑 10 個交易日，顯示交易數/勝率/平均報酬/日等權複利/最大回撤與今日交易明細，錯過班次不補單；紙上驗證・虛擬・非投資建議・五分MA5×均價線訊號：新增「五分MA站上/跌破均價線」盤中訊號——5 分 K 的 MA5 穿越均價線才確認（最早 09:30），價格已先穿越時 MA 穿越只作「五分MA確認」不重複通知，盤整中的價格穿越被 MA 確認即升級通知（鴻海 12/21 09:45 買點於 09:55 被五分MA確認，較原後續突破確認 10:05 更早）；同受盤整洗盤/反轉加強/風報比門檻，中華電盤整日通知數不增加；個股分時圖訊號開啟時橘線為五分MA5・低風報比標記首載即顯示：修正「低」字要點進個股才出現的問題——舊評分快取（無風報比欄位）不再沿用、自動重算補齊，伺服器同步資料新增全池風報比，開頁即標示，不必等本機評分算完・自選低風報比標記：自選股磚名稱前加「低」字代表目前價位建議風險報酬比低於 2:1（與排行同一規則：點按/停留可看比率，評分算完後顯示，資料不足不標）・排行低風報比標記：成交值/分數/漲幅排行中，名稱前加「低」字代表目前價位建議風險報酬比低於 2:1（點按/停留可看比率，評分算完後顯示，資料不足不標）・排行切換：成交值排行旁新增「成交值｜分數｜漲幅」切換（分數＝前200池依評分高至低，評分未出/資料不足排最後；漲幅＝依今日漲幅排序；選過的模式會記住當預設）・緊急修正：首次開啟時若股票清單抓取被中斷，排行池可能整天只剩上櫃股（已修正：清單快取改以成交值覆蓋率驗收、異常快取自動重抓、上市候選為零時自動重試）；美股評分修復（FinMind 美股欄位大小寫不符導致評分永遠載入中，現已正常顯示並快取）；法人資料未發布日改為 30 分鐘內只探測一次，不再重複抓取；上櫃快照索引與結算報價去重，開頁更省流量・效能瘦身：伺服器同步改依 5 分鐘發布節奏輪詢（盤中 2 分鐘、盤外 5 分鐘、背景分頁不抓）、評分只在完成K棒變化時重算（盤中僅更新形成K棒）、詳情切換只抓該檔報價、非顯示頁面不重繪、開頁先讀伺服器精選省去本機重算、美股報價合併抓取、分線快取延長、融券/主力/EPS 加快取；移除抓不到的期貨卡（期交所來源未開放跨站讀取）・盤整訊號突破升級：盤整區間的均價線穿越訊號若 60 分鐘內順勢走出 ≥1% 且未跌回均價線另一側，升級為「後續突破確認」卡位點並通知（區間門檻改依時間分級 1.0%/1.2%/1.5%，早盤不再誤埋真突破；鴻海 09:45 買點於 10:05 升級確認）・改名「達達即時看盤」：網站品牌、標題與分享卡同步更名，補上搜尋引擎說明（meta/robots/sitemap）讓 Google 找得到，網址不變・企鵝掃描狀態分清楚：企鵝頁新增「伺服器掃描（定時執行・不需開頁面）」區塊，顯示伺服器卡位（46 班）與企鵝（43 班）每班已執行/未執行與上次/下次時間；本機掃描格改名「本機企鵝掃描（頁面開啟才執行）」，伺服器企鵝啟動後本機紀錄收進「本機企鵝（舊）」；伺服器企鵝啟動前的班次標「待啟動」不算未執行；伺服器資料逾時顯示「伺服器資料未到・本機模式」・盤後K棒快取：收盤後官方日K未發布前，今日K棒以收盤價暫代並存入快取（金色虛框標示），抓不到資料時用快取顯示，官方資料到達後自動替換，隔天早上重開也還在・伺服器同步掃描：伺服器每 5 分鐘掃描發布共用資料，所有裝置看到同一份精選/卡位/訊號/企鵝（伺服器企鵝 12/22 09:30 啟動），伺服器資料逾時自動退回本機計算並標示・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數/卡位提醒僅科技股（電子八大類，依證交所/櫃買官方產業別，無產業資料者不提醒並註記檔數）/通知清單只顯示最新 10 則，其餘收在「更多」裡，未讀藏在更多裡時按鈕會註記未讀數/緊盯：自選頁查詢下方挑特別關注的股票，轉強/轉弱（盤中訊號、型態轉強、評分站上60/跌破40、跌破十日線）即時通知，企鵝頁有緊盯通知清單/訊號跨裝置一致：盤中訊號與緊盯訊號事件依當日全部分線重算合併，晚開頁面也重建同一份清單，10 分鐘前的舊訊號只列清單不跳通知；精選範圍釘在基準日快照；企鵝成交與卡位提醒仍以掃描當下為準、錯過不補單/盤中訊號通知僅科技股（電子八大類，依官方產業別，無產業資料者不通知並註記檔數；緊盯通知不受篩選影響，個股詳情盤中標記照常顯示/當沖精選五檔已移除（2026-12-21 使用者：參考性不大）/盤中訊號品質門檻：反向訊號 30 分鐘內需量比 ≥2.5× 且收盤離均價線 ≥0.3% 才確認；當日區間門檻依時間分級（10:00 前 1.0%、11:00 前 1.2%、之後 1.5%）且貼著均價線的穿越訊號屬盤整洗盤，只在個股圖灰色標記、不進盤中/緊盯通知，真突破區間（收盤超出當日高低點 ≥0.3%）才通知；盤整穿越後 60 分鐘內順勢 ≥1% 且未跌回均價線另一側者升級為後續突破確認卡位點並通知；買訊風險報酬比 <1:1 只列清單標「風報比低」，不計未讀不跳通知；盤整日交替訊號 ≥4 次時詳情清單頂部顯示盤整洗盤摘要/掃描池擴大為成交值前200（卡位提醒、企鵝候選、大戶比對、每日精選與成交值排行皆為前200；今日精選存檔不變，下一輪重算起用前200池）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];

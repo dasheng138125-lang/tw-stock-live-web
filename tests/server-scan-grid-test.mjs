@@ -35,7 +35,7 @@ const api = fn(...Object.values(sandbox));
 const grid = (slots, doneUpTo, missedUpTo) => slots.map((s, i) => ({
   slot: s, status: i < doneUpTo ? 'done' : i < missedUpTo ? 'missed' : 'pending' }));
 const alertLabels = E.AlertScan.SLOTS_MIN.map(s => E.AlertScan.slotLabel(s));
-const paperLabels = E.PaperScan.SLOTS_MIN.map(s => E.PaperScan.slotLabel(s));
+const paperLabels = E.AlertScan.SLOTS_MIN.map(s => E.AlertScan.slotLabel(s)); // server penguin 09:15 grid (2026-12-22)
 
 // 1) Today (2026-12-21): server alert scans ran from 12:25 (8 done, 38
 // pre-deploy missed); penguin pending -> 待啟動， zero 未執行 for penguin.
@@ -47,7 +47,7 @@ let html = api.serverScanHtml();
 ok(html.includes('伺服器掃描（定時執行・不需開頁面）'), 'server block title');
 ok(html.includes('已執行 8/46'), 'alert executed 8/46');
 ok(html.includes('上次執行 13:00'), 'alert last scan 13:00');
-ok(html.includes('伺服器企鵝 2026-12-22 09:30 啟動'), 'pending start text');
+ok(html.includes('伺服器企鵝 2026-12-22 09:15 啟動'), 'pending start text');
 ok(html.includes('待啟動'), 'pending mark shown');
 const penguinSection = html.slice(html.indexOf('伺服器企鵝掃描'));
 ok(!penguinSection.includes('未執行</span>') && !penguinSection.includes('未執行 '), 'pending penguin: no 未執行 cells');
@@ -61,9 +61,9 @@ S.feed = { generatedAtHm: '10:07', penguin: { status: 'active', startDate: '2026
   scanStatus: { poolSize: 200, error: null,
     alertGrid: grid(alertLabels, 11, 11), paperGrid: grid(paperLabels, 7, 8) } };
 html = api.serverScanHtml();
-ok(html.includes('已執行 7/43'), 'active penguin 7/43');
+ok(html.includes('已執行 7/46'), 'active penguin 7/46');
 ok(html.includes('未執行 1 次'), 'active penguin missed counted');
-ok(html.includes('下次 10:10'), 'active penguin next slot');
+ok(html.includes('下次 09:55'), 'active penguin next slot');
 
 // 3) Stale / absent feed -> 本機模式 block.
 fresh = false;
@@ -81,7 +81,7 @@ ok(app.includes('伺服器資料未到・本機模式'), 'feedStatusText local-m
 ok(!app.includes('<h2>今日掃描（09:30–13:00）</h2>'), 'ambiguous 今日掃描 title gone');
 // Version bump
 const sw = fs.readFileSync(path.join(WEB, 'sw.js'), 'utf8');
-ok(sw.includes('twstock-web-v42'), 'SW v37');
-ok(app.includes('v1.1.33'), 'web v1.1.29');
+ok(sw.includes('twstock-web-v43'), 'SW v43');
+ok(app.includes('v1.1.34'), 'web v1.1.34');
 console.log(`server-scan-grid-test: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

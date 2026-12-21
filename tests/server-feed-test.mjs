@@ -31,7 +31,9 @@ if (fs.existsSync(feedPath)) {
   ok(f.alerts && Array.isArray(f.alerts.list), 'alerts list');
   ok(f.signalsByCode && typeof f.signalsByCode === 'object', 'signalsByCode');
   const codes = Object.keys(f.signalsByCode);
-  ok(codes.length >= 50, 'signals cover pool');
+  // Pre-market feeds legitimately carry no signals yet (no minutes for
+  // today); coverage is required once the session has started.
+  ok(codes.length >= 50 || (f.generatedAtHm || '') < '09:15', 'signals cover pool (or pre-market feed)');
   const sample = f.signalsByCode[codes.find(c => f.signalsByCode[c].signals.length)] || null;
   if (sample) {
     const s = sample.signals[0];
@@ -49,7 +51,7 @@ if (fs.existsSync(feedPath)) {
   ok(f.penguin && (f.penguin.status === 'pending' || f.penguin.status === 'active'), 'penguin status');
   if (f.penguin.status === 'pending') ok(f.penguin.startDate === '2026-12-22', 'penguin start 12/22');
   ok(f.scanStatus && f.scanStatus.alert && f.scanStatus.alert.total === 46, 'alert slots 46');
-  ok(f.scanStatus.paper && f.scanStatus.paper.total === 43, 'paper slots 43');
+  ok(f.scanStatus.paper && f.scanStatus.paper.total === 46, 'server paper slots 46 (09:15 start)');
   // Two-device convergence: same feed -> same notification set.
   const deviceSet = (watch) => {
     const out = [];
