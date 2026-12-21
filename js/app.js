@@ -1834,6 +1834,7 @@ function applyFeed() {
     LS.set('alerts', { date: D.todayIso(), list: S.alertsToday });
   }
   signalsFromFeed();
+  renderPicks();
   renderAlerts();
   renderSignalAlerts();
   updatePenguinBadge();
