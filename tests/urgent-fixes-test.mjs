@@ -1,4 +1,4 @@
-// Urgent fixes v1.1.28 / SW v37 (2026-12-21 perf measurement findings):
+// Urgent fixes v1.1.29 / SW v37 (2026-12-21 perf measurement findings):
 // F1 first-visit nameindex cache poisoning (fallback never cached,
 //    trade-value acceptance, poisoned-cache heal, MI_INDEX retry in
 //    pool build, OTC-only pool never cached/accepted),

@@ -30,7 +30,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
-<link rel="stylesheet" href="css/app.css?v=37">
+<link rel="stylesheet" href="css/app.css?v=38">
 </head>
 <body>
 <header id="topbar">
@@ -81,8 +81,13 @@
     <div id="home-alerts" class="card hidden"></div>
     <div class="card" id="home-ranking-card">
       <div class="card-head">
-        <h2>成交值排行 Top 200</h2>
+        <h2 id="ranking-title">成交值排行 Top 200</h2>
         <span id="ranking-status" class="muted"></span>
+      </div>
+      <div class="rank-mode-seg" role="group" aria-label="排行方式">
+        <button class="rank-mode-btn" data-rank-mode="turnover">成交值</button>
+        <button class="rank-mode-btn" data-rank-mode="score">分數</button>
+        <button class="rank-mode-btn" data-rank-mode="change">漲幅</button>
       </div>
       <div id="ranking-list" class="stock-list"></div>
       <div id="ranking-note" class="note"></div>
@@ -186,16 +191,16 @@
 
 <div id="toast" class="toast hidden"></div>
 
-<script src="js/indicators.js?v=37"></script>
-<script src="js/score.js?v=37"></script>
-<script src="js/verdict.js?v=37"></script>
-<script src="js/livejudge.js?v=37"></script>
-<script src="js/intradaysignals.js?v=37"></script>
-<script src="js/tightwatch.js?v=37"></script>
-<script src="js/weeklypicks.js?v=37"></script>
-<script src="js/paper.js?v=37"></script>
-<script src="js/data.js?v=37"></script>
-<script src="js/chart.js?v=37"></script>
-<script src="js/app.js?v=37"></script>
+<script src="js/indicators.js?v=38"></script>
+<script src="js/score.js?v=38"></script>
+<script src="js/verdict.js?v=38"></script>
+<script src="js/livejudge.js?v=38"></script>
+<script src="js/intradaysignals.js?v=38"></script>
+<script src="js/tightwatch.js?v=38"></script>
+<script src="js/weeklypicks.js?v=38"></script>
+<script src="js/paper.js?v=38"></script>
+<script src="js/data.js?v=38"></script>
+<script src="js/chart.js?v=38"></script>
+<script src="js/app.js?v=38"></script>
 </body>
 </html>

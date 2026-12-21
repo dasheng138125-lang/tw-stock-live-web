@@ -232,7 +232,13 @@ async function waitSettled(page, ledger, phaseT0, { quietMs = 4000, maxMs = 1800
 const report = { measuredAt: new Date().toISOString(), origin: ORIGIN, harness: 'playwright-core + local GH-Pages-like server; external via Node fetch with faithful CORS; timings include sandbox proxy hop', phases: {} };
 const log = (...a) => console.log(...a);
 
-const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, serviceWorkers: 'allow' });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, serviceWorkers: process.env.PERF_NOSW ? 'block' : 'allow' });
+if (process.env.PERF_NOSW) {
+  // Block SW entirely (route interception does not catch the SW script
+  // fetch in this Playwright build): register() rejects, the app catches
+  // it, and boot#1 runs without the controllerchange reload.
+  report.noSW = true;
+}
 const page = await ctx.newPage();
 await page.addInitScript(INIT);
 const ledger = newLedger();
@@ -249,12 +255,18 @@ try {
 } catch { log('  cold boot wait timed out'); }
 const coldQuiet = await waitSettled(page, ledger, coldT0, { quietMs: 5000, maxMs: 240000, label: 'cold-tail' });
 const coldPerf = await pagePerf(page);
-const coldState = await page.evaluate(() => ({
-  rows: document.querySelectorAll('#ranking-list .stock-row').length,
-  scored: [...document.querySelectorAll('#ranking-list .score-badge')].filter(b => /^[0-9]+$/.test(b.textContent.trim())).length,
-  failedCells: [...document.querySelectorAll('#ranking-list .score-badge')].filter(b => /資料不足/.test(b.textContent)).length,
-  rankingStatus: (document.getElementById('ranking-status') || {}).innerText || '',
-})).catch(() => ({}));
+const coldState = await page.evaluate(() => {
+  const poolC = JSON.parse(localStorage.getItem('twweb_pool') || 'null');
+  const niC = JSON.parse(localStorage.getItem('twweb_nameindex') || 'null');
+  return {
+    rows: document.querySelectorAll('#ranking-list .stock-row').length,
+    scored: [...document.querySelectorAll('#ranking-list .score-badge')].filter(b => /^[0-9]+$/.test(b.textContent.trim())).length,
+    failedCells: [...document.querySelectorAll('#ranking-list .score-badge')].filter(b => /資料不足/.test(b.textContent)).length,
+    rankingStatus: (document.getElementById('ranking-status') || {}).innerText || '',
+    poolCache: poolC ? { date: poolC.date, size: poolC.size, len: (poolC.pool || []).length, tse: (poolC.pool || []).filter(p => p.ex === 'tse').length, otc: (poolC.pool || []).filter(p => p.ex === 'otc').length } : null,
+    nameindexCache: niC ? { date: niC.date, entries: (niC.entries || []).length, withTradeValue: (niC.entries || []).filter(e => e.tradeValue > 0).length } : null,
+  };
+}).catch(() => ({}));
 report.phases.cold = { wallMs: Date.now() - coldT0, reachedQuiet: coldQuiet, state: coldState, nav: coldPerf.nav, paints: coldPerf.paints, lcp: coldPerf.lcp, milestones: coldPerf.milestones, longtasks: ltSummary(coldPerf.longtasks), heap: await heap(cdp), pageMem: coldPerf.mem, storage: coldPerf.storage, errors: coldPerf.errors, net: summarize(ledger.list.slice(), coldT0) };
 {
   const fcp = coldPerf.paints && coldPerf.paints['first-contentful-paint'];
@@ -292,6 +304,7 @@ await page.click('[data-view="intl"]');
 try { await page.waitForFunction(() => { const el = document.getElementById('us-list'); return el && el.querySelectorAll('.stock-row').length >= 10; }, null, { timeout: 120000 }); } catch { log('  intl rows wait timed out'); }
 const intlRowsMs = Date.now() - intlT0;
 const intlQuiet = await waitSettled(page, ledger, intlT0, { quietMs: 4000, maxMs: 240000, label: 'intl' });
+await page.waitForTimeout(8000); // let any post-fetch scoring/rendering land before reading state
 const intlState = await page.evaluate(() => ({
   rows: document.querySelectorAll('#us-list .stock-row').length,
   scored: [...document.querySelectorAll('#us-list .score-badge')].filter(b => /^[0-9]+$/.test(b.textContent.trim())).length,
@@ -325,8 +338,12 @@ for (const label of ['warm', 'warm2']) {
   } catch { log('  boot wait timed out'); }
   const quiet = await waitSettled(page, ledger, t0, { quietMs: 5000, maxMs: 180000, label: label + '-tail' });
   const perf = await pagePerf(page);
+  perf.state = await page.evaluate(() => ({
+    rows: document.querySelectorAll('#ranking-list .stock-row').length,
+    scored: [...document.querySelectorAll('#ranking-list .score-badge')].filter(b => /^[0-9]+$/.test(b.textContent.trim())).length,
+  })).catch(() => ({}));
   const list = ledger.list.slice(mark);
-  report.phases[label] = { wallMs: Date.now() - t0, reachedQuiet: quiet, nav: perf.nav, paints: perf.paints, lcp: perf.lcp, milestones: perf.milestones, longtasks: ltSummary(perf.longtasks), heap: await heap(cdp), pageMem: perf.mem, storage: perf.storage, net: summarize(list, t0), swServed: list.filter(r => r.fromSW).length };
+  report.phases[label] = { wallMs: Date.now() - t0, reachedQuiet: quiet, state: perf.state, nav: perf.nav, paints: perf.paints, lcp: perf.lcp, milestones: perf.milestones, longtasks: ltSummary(perf.longtasks), heap: await heap(cdp), pageMem: perf.mem, storage: perf.storage, net: summarize(list, t0), swServed: list.filter(r => r.fromSW).length };
   await page.screenshot({ path: '/tmp/perf-' + label + '.png' }).catch(() => {});
 }
 

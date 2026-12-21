@@ -256,7 +256,7 @@
   async function loadSectors() {
     if (sectorCache) return sectorCache;
     try {
-      const json = await fetchJson('data/sector_map.json?v=37');
+      const json = await fetchJson('data/sector_map.json?v=38');
       const defs = (json.industries || []).map(ind => ({
         name: ind.name, group: ind.group || '其他',
         stocks: (ind.stocks || []).map(s => ({ code: s.code, name: s.name, ex: s.ex }))
@@ -281,7 +281,7 @@
   async function loadIndustryMap() {
     if (industryCache) return industryCache;
     try {
-      const json = await fetchJson('data/industry_map.json?v=37');
+      const json = await fetchJson('data/industry_map.json?v=38');
       industryCache = { date: json.date || null, tech8: json.tech8 || [], industry: json.industry || {} };
     } catch (e) { industryCache = { date: null, tech8: [], industry: {} }; }
     return industryCache;
@@ -379,6 +379,25 @@
 
   /** Pure pool selection: merge listed + OTC candidates, dedupe by code,
    * rank by previous-day turnover, take the top `size`. Exported for tests. */
+  // Ranking display order (user 2026-12-21: 成交值｜分數｜漲幅 toggle).
+  // Pool membership is always turnover-Top200; the mode only reorders.
+  // scoreOf/pctOf return numbers or null; nulls sink to the bottom in
+  // their original turnover order (stable), never a fake value.
+  function sortRanking(rows, mode, scoreOf, pctOf) {
+    const list = (rows || []).slice();
+    if (mode !== 'score' && mode !== 'change') return list;
+    const keyOf = mode === 'score' ? scoreOf : pctOf;
+    return list
+      .map((r, i) => ({ r, i, k: keyOf ? keyOf(r.code) : null }))
+      .sort((a, b) => {
+        if (a.k == null && b.k == null) return a.i - b.i;
+        if (a.k == null) return 1;
+        if (b.k == null) return -1;
+        return (b.k - a.k) || (a.i - b.i);
+      })
+      .map(x => x.r);
+  }
+
   function buildTurnoverPool(listed, otc, size) {
     const seen = new Set();
     return [...(listed || []), ...(otc || [])]
@@ -702,7 +721,7 @@
   }
   function snapshotIndexBars() {
     if (!_indexSnapshotPromise) {
-      _indexSnapshotPromise = fetchJson('data/index-bars.json?v=37', { timeoutMs: 6000 })
+      _indexSnapshotPromise = fetchJson('data/index-bars.json?v=38', { timeoutMs: 6000 })
         .then(parseIndexSnapshot)
         .catch(() => null)
         .then(bars => {
@@ -1357,7 +1376,7 @@
   async function loadTdccSnapshot() {
     if (tdccSnapshotCache) return tdccSnapshotCache;
     try {
-      const snap = await fetchJson('data/tdcc-snapshot.json?v=37', { timeoutMs: 15000 });
+      const snap = await fetchJson('data/tdcc-snapshot.json?v=38', { timeoutMs: 15000 });
       tdccSnapshotCache = snap;
       return snap;
     } catch (e) { return null; }
@@ -1856,7 +1875,7 @@
     LS, num, longNum, rocToIso, todayIso, nowSec, addDaysIso, ymdOf, dowMon1,
     fetchText, fetchJson, finmindUsable: () => finmindUsable,
     fetchQuotes, fetchCnyesQuotes, quoteChangePct, intradayAvgPrice, turnoverKey,
-    POOL_SIZE, buildTurnoverPool,
+    POOL_SIZE, buildTurnoverPool, sortRanking,
     fetchNameIndex, fetchTurnoverPool, nameIndexAcceptable, nameIndexCoverage,
     parseFinmindBars, fetchT86Day, t86NegHit, loadOtcSnapIndex,
     loadSectors, sectorUniverse, loadIndustryMap,

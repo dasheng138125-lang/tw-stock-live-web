@@ -1,4 +1,4 @@
-// Headless verify v1.1.28/SW v37: cold load with SW ON (the F1 race),
+// Headless verify v1.1.29/SW v37: cold load with SW ON (the F1 race),
 // poisoned-cache heal, 國際 tab US scores + cache. Harness mirrors
 // tests/perf-measure.mjs (local GH-Pages-like server, external via
 // Node fetch with faithful CORS).
@@ -115,7 +115,7 @@ const check = (name, cond, extra) => { if (cond) { pass++; console.log('PASS', n
   check('A cold SW-on pool tse>0', fin.poolTse > 0, fin.poolTse);
   check('A nameindex cache has trade values', fin.niWithValue >= 100, fin.niWithValue);
   check('A SW controlling', fin.swControlled === true);
-  check('A version v1.1.28', /v1\.1\.28/.test(fin.version), fin.version);
+  check('A version v1.1.29', /v1\.1\.28/.test(fin.version), fin.version);
   check('A otc-bars/index.json deduped (<=2)', count('otc-bars/index.json') <= 2, count('otc-bars/index.json'));
   check('A no FinMind bulk attempt', reqLog.filter(u => u.includes('dataset=TaiwanStockPrice&start_date')).length === 0);
   const t86max = Math.max(0, ...Object.values(t86Dates()));

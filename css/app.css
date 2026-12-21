@@ -59,6 +59,13 @@ img, canvas, video { max-width: 100%; }
 .mini-btn { background: var(--card2); color: var(--text); border: 1px solid var(--border);
   border-radius: 8px; padding: 5px 12px; font-size: 13px; cursor: pointer; }
 .mini-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.rank-mode-seg { display: flex; gap: 0; margin: 2px 0 8px; }
+.rank-mode-btn { background: var(--card2); color: var(--muted, #9aa4b2); border: 1px solid var(--border);
+  padding: 5px 14px; font-size: 13px; cursor: pointer; }
+.rank-mode-btn:first-child { border-radius: 8px 0 0 8px; }
+.rank-mode-btn:last-child { border-radius: 0 8px 8px 0; }
+.rank-mode-btn + .rank-mode-btn { border-left: none; }
+.rank-mode-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
 .mini-btn:active { opacity: .75; }
 .notif-more-btn { display: block; margin: 8px auto 2px; padding: 6px 18px; }
 
