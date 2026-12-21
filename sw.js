@@ -13,12 +13,13 @@
 // v29: server sync feed (2026-12-21) — web renders shared server picks/alerts/signals/penguin when live_feed.json is fresh.
 // v31: scan pool expanded 成交值 Top100 -> Top200 (user 2026-12-21 12:42) — 卡位提醒/penguin/大戶/每日精選 pools, ranking Top 200, quote batches <=40 paced, pool cache size-guarded so a Top100 cache never poses as Top200; today's picks archive untouched (wider pool from next recompute).
 // v30: intraday signal quality gate (user 2026-12-21) — 30-min whipsaw guard (vol ≥2.5× + ≥0.3% beyond VWAP), range-bound （盤整洗盤） markers dimmed and excluded from notifications, buy R:R <1:1 list-only （風報比低， no badge/toast), range alternation summary on detail. (App wiring rode the v29 commit; v30 ships the engine/chart/css so caches refresh.)
+// v34: rebrand to 達達即時看盤 + SEO (user 2026-12-21) — title/meta/OG/JSON-LD, robots.txt + sitemap.xml, noscript intro; URL unchanged.
 // v32: post-close K-bar bridge + close-bar cache (user 2026-12-21 14:15) — after 13:30 today's candle no longer vanishes while STOCK_DAY lags: synthesized from the quote OHLC, persisted to localStorage, replaced by the official bar on arrival; bars cache no longer freezes on savedDate===today.
-const CACHE = 'twstock-web-v32';
+const CACHE = 'twstock-web-v34';
 const SHELL = [
-  './', './index.html', './css/app.css?v=32',
-  './js/indicators.js?v=32', './js/score.js?v=32', './js/verdict.js?v=32', './js/livejudge.js?v=32', './js/intradaysignals.js?v=32', './js/tightwatch.js?v=32',
-  './js/weeklypicks.js?v=32', './js/paper.js?v=32', './js/data.js?v=32', './js/chart.js?v=32', './js/app.js?v=32',
+  './', './index.html', './css/app.css?v=34',
+  './js/indicators.js?v=34', './js/score.js?v=34', './js/verdict.js?v=34', './js/livejudge.js?v=34', './js/intradaysignals.js?v=34', './js/tightwatch.js?v=34',
+  './js/weeklypicks.js?v=34', './js/paper.js?v=34', './js/data.js?v=34', './js/chart.js?v=34', './js/app.js?v=34',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
   './data/sector_map.json', './data/industry_map.json', './data/tdcc-snapshot.json', './data/index-bars.json', './manifest.webmanifest'
 ];

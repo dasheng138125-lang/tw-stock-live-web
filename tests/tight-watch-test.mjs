@@ -111,8 +111,8 @@ const buyFixture = { price: 2150, prevClose: 2125, score: 55, pattern: '轉強�
   bars5: [{ close: 2145, vwap: 2135, endEpoch: EPOCH }, { close: 2150, vwap: 2140, endEpoch: EPOCH + 300 }] };
 const fired1 = await page.evaluate(fx => window.__tightEvaluate('2330', fx), buyFixture);
 check('buy fixture on tight stock fires 1 event', fired1.length === 1 && fired1[0].side === 'UP', JSON.stringify(fired1));
-await page.waitForFunction(() => document.title === '（1）台股即時看盤', null, { timeout: 5000 }).catch(() => {});
-check('title （1）after tight event', (await page.title()) === '（1）台股即時看盤', await page.title());
+await page.waitForFunction(() => document.title === '（1）達達即時看盤', null, { timeout: 5000 }).catch(() => {});
+check('title （1）after tight event', (await page.title()) === '（1）達達即時看盤', await page.title());
 check('badge 1', await page.evaluate(() => { const b = document.querySelector('.tab-penguin .tab-badge'); return b && b.textContent; }) === '1');
 check('card mini-list shows event with ack btn', await page.evaluate(() =>
   document.querySelectorAll('#tight-events [data-ack-btn]').length === 1 &&
@@ -122,7 +122,7 @@ check('tight row shows 最近訊號', await page.evaluate(() =>
 
 const firedNon = await page.evaluate(fx => window.__tightEvaluate('2317', fx), buyFixture);
 check('same fixture on non-tight stock fires nothing', firedNon.length === 0);
-check('title still （1）', (await page.title()) === '（1）台股即時看盤', await page.title());
+check('title still （1）', (await page.title()) === '（1）達達即時看盤', await page.title());
 
 // Score crossing 59 → 61 (once/day), then MA10 break.
 await page.evaluate(() => window.__tightEvaluate('2330', { price: 2155, prevClose: 2125, score: 59, pattern: '轉強觀察', ma10Price: 2100, signals: [], bars5: [] }));
@@ -133,8 +133,8 @@ check('score crossing not repeated', firedScore2.length === 0);
 const firedMa = await page.evaluate(ep => window.__tightEvaluate('2330', { price: 2080, prevClose: 2125, score: 63, pattern: '轉強觀察', ma10Price: 2100, signals: [],
   bars5: [{ close: 2120, vwap: 2115, endEpoch: ep }, { close: 2110, vwap: 2112, endEpoch: ep + 300 }, { close: 2090, vwap: 2105, endEpoch: ep + 600 }, { close: 2080, vwap: 2100, endEpoch: ep + 900 }] }), EPOCH);
 check('MA10 break fires DOWN/ma10', firedMa.length === 1 && firedMa[0].kind === 'ma10' && firedMa[0].side === 'DOWN', JSON.stringify(firedMa));
-await page.waitForFunction(() => document.title === '（3）台股即時看盤', null, { timeout: 5000 }).catch(() => {});
-check('title （3）with 3 tight events', (await page.title()) === '（3）台股即時看盤', await page.title());
+await page.waitForFunction(() => document.title === '（3）達達即時看盤', null, { timeout: 5000 }).catch(() => {});
+check('title （3）with 3 tight events', (await page.title()) === '（3）達達即時看盤', await page.title());
 
 // ---------- penguin 緊盯通知 list + ack flow ----------
 await page.click('.tab-penguin');
@@ -144,21 +144,21 @@ check('tight chips 轉強×2 轉弱×1', await page.evaluate(() => {
   const t = document.querySelector('#tight-alerts-box').textContent;
   return (t.match(/緊盯轉強/g) || []).length === 2 && (t.match(/緊盯轉弱/g) || []).length === 1;
 }));
-check('opening penguin does not bulk-clear tight', (await page.title()) === '（3）台股即時看盤', await page.title());
+check('opening penguin does not bulk-clear tight', (await page.title()) === '（3）達達即時看盤', await page.title());
 await page.click('#tight-alerts-box [data-ack-btn]');
-await page.waitForFunction(() => document.title === '（2）台股即時看盤', null, { timeout: 5000 }).catch(() => {});
-check('ack one tight → （2）', (await page.title()) === '（2）台股即時看盤', await page.title());
+await page.waitForFunction(() => document.title === '（2）達達即時看盤', null, { timeout: 5000 }).catch(() => {});
+check('ack one tight → （2）', (await page.title()) === '（2）達達即時看盤', await page.title());
 check('acked tight row dimmed', await page.evaluate(() => !!document.querySelector('#tight-alerts-box .notif-acked')));
 await page.locator('#tight-alerts-box [data-tight-code] .t-reason').nth(1).click(); // 2nd row (1st was acked above)
-await page.waitForFunction(() => document.title === '（1）台股即時看盤', null, { timeout: 5000 }).catch(() => {});
-check('row tap acks → （1）', (await page.title()) === '（1）台股即時看盤', await page.title());
+await page.waitForFunction(() => document.title === '（1）達達即時看盤', null, { timeout: 5000 }).catch(() => {});
+check('row tap acks → （1）', (await page.title()) === '（1）達達即時看盤', await page.title());
 await page.click('#d-back');
 await page.waitForSelector('.tab-penguin', { state: 'visible', timeout: 10000 }).catch(() => {});
 await page.click('.tab-penguin');
 await page.waitForSelector('#tight-alerts-box [data-ack-btn]', { timeout: 10000 }).catch(() => {});
 await page.click('#view-penguin .ack-all-btn');
-await page.waitForFunction(() => document.title === '台股即時看盤', null, { timeout: 5000 }).catch(() => {});
-check('ack-all clears tight too', (await page.title()) === '台股即時看盤' &&
+await page.waitForFunction(() => document.title === '達達即時看盤', null, { timeout: 5000 }).catch(() => {});
+check('ack-all clears tight too', (await page.title()) === '達達即時看盤' &&
   await page.evaluate(() => window.__unackedNotifCount() === 0), await page.title());
 
 // Toggle off: selection empties, event history remains.

@@ -1814,8 +1814,8 @@ function feedFresh() {
 }
 function feedStatusText() {
   if (feedFresh()) return '伺服器同步 ' + S.feed.generatedAtHm;
-  if (S.feed) return '本機計算（伺服器資料 ' + S.feed.generatedAtHm + '，已逾時）';
-  return '本機計算';
+  if (S.feed) return '伺服器資料未到・本機模式（伺服器資料 ' + S.feed.generatedAtHm + '，已逾時）';
+  return '伺服器資料未到・本機模式';
 }
 function serverHoldings() {
   return (feedFresh() && S.feed.penguin && S.feed.penguin.status === 'active')
@@ -2134,10 +2134,10 @@ function evaluateTightCheap() {
   if (Date.now() - lastTightFullScan > 240000) { scanTightWatch(true).catch(() => {}); return; }
   scanTightWatch(false).catch(() => {});
 }
-// Browser-tab title unread prefix (user 2026-12-21): （N）台股即時看盤 when
+// Browser-tab title unread prefix (user 2026-12-21): （N）達達即時看盤 when
 // unread reminders exist, so a background tab still shows the count. Mirrors
 // the penguin tab badge exactly (same unseen source, same clear moment).
-const BASE_TITLE = '台股即時看盤';
+const BASE_TITLE = '達達即時看盤';
 let faviconOrigHref = null;
 const faviconCache = {};
 function updateTitleBadge(unseen) {
@@ -2530,12 +2530,13 @@ html += '<div class="note">與今日執行差異：今日另有 ' + executedExtr
 }
 return html;
 }
+// Local penguin scan grid: THIS device's page-open scans only. The
+// server's execution state lives in serverScanHtml() below — the two
+// must never be conflated (2026-12-21: server pre-start slots rendered
+// as 43×未執行 in this grid and read as "nothing ran").
 function scanGridHtml() {
 const today = D.todayIso();
-// Server sync: grid reflects the server's slot execution when fresh.
-const log = (feedFresh() && S.feed.scanStatus && S.feed.scanStatus.paperSlots)
-  ? Object.fromEntries(Object.entries(S.feed.scanStatus.paperSlots).map(([k, v]) => [k, v === 'done' ? { st: 'done' } : v === 'missed' ? { st: 'missed', reason: '伺服器未執行' } : v]))
-  : (scanLog()[today]) || {};
+const log = (scanLog()[today]) || {};
 const nowMin = taipeiNowMinutes();
 return '<div class="scan-grid">' + window.PaperScan.SLOTS_MIN.map(slot => {
 const label = window.PaperScan.slotLabel(slot);
@@ -2548,6 +2549,78 @@ const title = entry && typeof entry === 'object'
 : '';
 return '<span class="scan-cell ' + cls + '"' + (title ? ' title="' + esc(title) + '"' : '') + '>' + label + (mark? ' ' + mark: '') + '</span>';
 }).join('') + '</div><div class="note">' + esc(nextScanText()) + '・掃描格可點按查看摘要（看過檔數/買賣/提醒）</div>';
+}
+// Server scan status block: the shared scanner runs on schedule whether
+// or not any page is open. Shows 卡位 (46) + penguin (43) execution from
+// the feed, with last/next scan times.
+function serverGridCellsHtml(grid, pendingMark) {
+return '<div class="scan-grid">' + grid.map(g => {
+const cls = g.status === 'done'? 'done': g.status === 'missed'? 'missed': g.status === 'running'? 'now': 'pending';
+const mark = g.status === 'done'? '✓': g.status === 'missed'? '未執行': g.status === 'running'? '執行中': pendingMark;
+return '<span class="scan-cell ' + cls + '">' + esc(g.slot) + (mark? ' ' + mark: '') + '</span>';
+}).join('') + '</div>';
+}
+function serverGridOf(kind) {
+const ss = S.feed && S.feed.scanStatus;
+if (!ss) return null;
+const grid = kind === 'paper' ? (ss.paperGrid || (S.feed.penguin && S.feed.penguin.scanGrid)) : ss.alertGrid;
+if (Array.isArray(grid) && grid.length) return grid;
+// Older feed shape: build from slot maps.
+const map = kind === 'paper' ? ss.paperSlots : ss.alertSlots;
+if (!map) return null;
+const scan = kind === 'paper' ? window.PaperScan : window.AlertScan;
+return scan.SLOTS_MIN.map(s => {
+const label = scan.slotLabel(s);
+const v = map[label];
+return { slot: label, status: v === 'done'? 'done': v === 'missed'? 'missed': 'pending' };
+});
+}
+function gridCounts(grid) {
+let done = 0, missed = 0, pending = 0, lastDone = null, next = null;
+for (const g of grid) {
+if (g.status === 'done') { done++; lastDone = g.slot; }
+else if (g.status === 'missed') missed++;
+else { pending++; if (!next) next = g.slot; }
+}
+return { done, missed, pending, total: grid.length, lastDone, next };
+}
+function serverScanHtml() {
+if (!feedFresh() || !S.feed.scanStatus) {
+return '<div class="card peng-r"><div class="card-head"><h2>伺服器掃描</h2></div>' +
+'<div class="note"><b>伺服器資料未到・本機模式</b>：目前顯示的是這台裝置本機計算的結果（頁面開啟才掃描）。伺服器資料到達後會自動切換為共用掃描結果。</div></div>';
+}
+const ss = S.feed.scanStatus;
+const aGrid = serverGridOf('alert');
+const pGrid = serverGridOf('paper');
+const penguin = S.feed.penguin || {};
+const pending = penguin.status === 'pending';
+let html = '<div class="card peng-r"><div class="card-head"><h2>伺服器掃描（定時執行・不需開頁面）</h2></div>' +
+'<div class="note">伺服器每 5 分鐘自動掃描並發布共用資料，所有裝置看到同一份；頁面關著也會執行。資料時間：伺服器同步 ' + esc(S.feed.generatedAtHm || '') +
+(ss.poolSize ? '・掃描池成交值前 ' + ss.poolSize : '') + (ss.error ? '・<span class="err">上次錯誤：' + esc(ss.error) + '</span>' : '') + '</div>';
+if (aGrid) {
+const a = gridCounts(aGrid);
+html += '<div class="sig-head">卡位提醒掃描（09:15–13:00・共 ' + a.total + ' 次）</div>' +
+'<div class="note">已執行 ' + a.done + '/' + a.total + (a.missed ? '・未執行 ' + a.missed + ' 次（伺服器當時未運作，依公平規則不補掃）' : '') +
+'・上次執行 ' + (a.lastDone || '—') + '・下次 ' + (a.next || '次一交易日 09:15') + '</div>' +
+serverGridCellsHtml(aGrid, '');
+}
+if (pending) {
+// Pre-start slots are 待啟動 by definition — force pending even if an
+// older feed still carries pre-start 'missed' marks.
+const preGrid = (pGrid || window.PaperScan.SLOTS_MIN.map(s => ({ slot: window.PaperScan.slotLabel(s) })))
+.map(g => ({ slot: g.slot, status: 'pending' }));
+html += '<div class="sig-head">伺服器企鵝掃描（09:30–13:00・共 43 次）</div>' +
+'<div class="note"><b>伺服器企鵝 ' + esc(penguin.startDate || '') + ' 09:30 啟動</b>：今日伺服器企鵝尚未開始交易，掃描格為「待啟動」，不算未執行。卡位提醒與盤中訊號的伺服器掃描今日已在執行（見上方）；企鵝交易明日 09:30 起由伺服器定時執行。</div>' +
+serverGridCellsHtml(preGrid, '待啟動');
+} else if (pGrid) {
+const p = gridCounts(pGrid);
+html += '<div class="sig-head">伺服器企鵝掃描（09:30–13:00・共 ' + p.total + ' 次）</div>' +
+'<div class="note">已執行 ' + p.done + '/' + p.total + (p.missed ? '・未執行 ' + p.missed + ' 次（伺服器當時未運作，依公平規則不補單）' : '') +
+'・上次執行 ' + (p.lastDone || '—') + '・下次 ' + (p.next || '次一交易日 09:30') + '</div>' +
+serverGridCellsHtml(pGrid, '');
+}
+html += '<div class="note">✓＝伺服器已執行；未執行＝該班次伺服器未運作或執行失敗，依公平規則不補掃、不補單。</div></div>';
+return html;
 }
 async function renderPenguin() {
 const root = $('penguin-root');
@@ -2573,7 +2646,12 @@ let html = '<div class="card"><div class="penguin-hero"><img src="assets/icon-19
 '<div class="' + chgClass(cumPct) + '">累計 ' + Fmt.pct1(cumPct) + '・現金 ' + Fmt.money(paper.cash) + '</div>' +
  '<div class="muted">起始資金 NT$1,500,000・今日已交易 ' + tradesToday + '/10・持股 ' + paper.holdings.length + '/5</div>' +
 '<div class="muted">' + (serverActive ? '伺服器企鵝（同步版）・' : serverPending ? '本機企鵝・伺服器企鵝 ' + S.feed.penguin.startDate + ' 09:30 啟動・' : '') + feedStatusText() + '</div></div></div>' +
-'<div class="note">網頁版企鵝：頁面開啟時才掃描（企鵝買賣掃描 09:30–13:00 每 5 分鐘共 43 次；卡位提醒掃描 09:15 起共 46 次、僅科技股（電子八大類），早盤三次只提醒不買賣）。頁面關閉期間錯過的掃描一律標記「未執行」，絕不事後補單——只用頁面開啟時實際看到的即時價交易。規則：卡位買進（評分 54–67、距月線 −3%～+4%、動能轉強、風險報酬比 ≥2:1、站上均價線才進場）、優質股搶先卡位（法人認養）、跌破十日線出場、−6% 硬停損、漲停不追、單檔上限 1,000 元。</div></div>';
+'<div class="note">' + (serverActive
+? '伺服器企鵝（同步版）：由伺服器定時掃描交易（09:30–13:00 每 5 分鐘共 43 次；卡位提醒 09:15 起共 46 次、僅科技股），不需開頁面，所有裝置看到同一本帳。伺服器未運作而錯過的班次標記「未執行」，絕不事後補單。'
+: serverPending
+? '目前顯示本機企鵝帳本（伺服器同步期間本機掃描暫停，由伺服器統一掃描）：伺服器的卡位/訊號掃描今日已在定時執行（見下方「伺服器掃描」），企鵝交易 ' + esc(S.feed.penguin.startDate) + ' 09:30 起由伺服器企鵝接手、所有裝置共用同一本帳。'
+: '本機企鵝：頁面開啟時才掃描（企鵝買賣掃描 09:30–13:00 每 5 分鐘共 43 次；卡位提醒掃描 09:15 起共 46 次、僅科技股（電子八大類），早盤三次只提醒不買賣）。頁面關閉期間錯過的掃描一律標記「未執行」，絕不事後補單——只用頁面開啟時實際看到的即時價交易。') +
+'規則：卡位買進（評分 54–67、距月線 −3%～+4%、動能轉強、風險報酬比 ≥2:1、站上均價線才進場）、優質股搶先卡位（法人認養）、跌破十日線出場、−6% 硬停損、漲停不追、單檔上限 1,000 元。</div></div>';
 // holdings
 html += '<div class="card peng-l"><div class="card-head"><h2>目前持股</h2></div>';
 if (!paper.holdings.length) html += '<div class="loading">目前空手，企鵝在等卡位機會。</div>';
@@ -2592,7 +2670,7 @@ html += '<div class="card peng-l"><div class="card-head"><h2>每日精選五檔�
 // alerts: 卡位提醒 + 盤中訊號通知 (in-page equivalents of APK notifications)
 html += '<div class="card peng-r"><div class="card-head"><h2>卡位提醒・僅科技股（電子八大類）（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button>' +
 '<button class="mini-btn" id="alert-toggle">提醒：' + (LS.get('alert_notify', true) !== false ? '開' : '關') + '</button></div><div id="alerts-box"></div>' +
-'<div class="note">僅科技股（電子八大類：半導體/電腦及週邊/光電/通信網路/電子零組件/電子通路/資訊服務/其他電子，依證交所/櫃買官方產業別）。' + alertIndustryMissingNote() + '盤中掃描 09:15–13:00 每 5 分鐘（共 46 次），符合卡位條件（站回轉強/強勢啟動＋風險報酬比 ≥2:1＋站上均價線）的股票會出現在這裡；09:15/09:20/09:25 三次早盤掃描只提醒不買賣，企鵝買賣仍從 09:30 掃描開始；每檔每日一次。虛擬提醒・非投資建議，買不買自己判斷。網頁版僅在頁面開啟時掃描。</div>' +
+'<div class="note">僅科技股（電子八大類：半導體/電腦及週邊/光電/通信網路/電子零組件/電子通路/資訊服務/其他電子，依證交所/櫃買官方產業別）。' + alertIndustryMissingNote() + '盤中掃描 09:15–13:00 每 5 分鐘（共 46 次），符合卡位條件（站回轉強/強勢啟動＋風險報酬比 ≥2:1＋站上均價線）的股票會出現在這裡；09:15/09:20/09:25 三次早盤掃描只提醒不買賣，企鵝買賣仍從 09:30 掃描開始；每檔每日一次。虛擬提醒・非投資建議，買不買自己判斷。' + (feedFresh() ? '由伺服器定時掃描（不需開頁面），執行狀態見下方「伺服器掃描」。' : '伺服器資料未到・本機模式：僅在頁面開啟時掃描。') + '</div>' +
 '<div class="note">' + esc(alertStatusText()) + '</div></div>';
 html += '<div class="card peng-r"><div class="card-head"><h2>盤中訊號通知・僅科技股（電子八大類）（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button>' +
 '<button class="mini-btn" id="signal-toggle">通知：' + (signalNotifyOn() ? '開' : '關') + '</button></div><div id="signal-alerts-box"></div>' +
@@ -2600,9 +2678,18 @@ html += '<div class="card peng-r"><div class="card-head"><h2>盤中訊號通知�
 // 緊盯通知： user-picked close-watch stocks' 轉強/轉弱 events (own type)
 html += '<div class="card peng-r"><div class="card-head"><h2>緊盯通知（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button></div><div id="tight-alerts-box"></div>' +
 '<div class="note">自選頁「緊盯」清單的轉強/轉弱通知：盤中買/賣訊號（5 分 K 確認，反轉需加強確認）、型態轉強（站回轉強/強勢啟動）、評分站上 60/跌破 40、跌破十日線（連續兩根 5 分 K 確認）；每（股，事件）每日一次，不受科技股篩選影響（緊盯是你親自挑的股票，非科技股也通知）。盤中訊號與跌破十日線依當日分線重算、換裝置一致，舊事件只列清單不跳通知；評分/型態穿越以本機觀察到的變化為準。虛擬參考，非投資建議。</div></div>';
-// scans
-html += '<div class="card peng-r"><div class="card-head"><h2>今日掃描（09:30–13:00）</h2></div>' + scanGridHtml() +
-'<div class="note">✓＝已執行；未執行＝頁面未開啟或掃描失敗，依公平規則不補單。</div></div>';
+// scans: server execution status first (shared, scheduled), then the
+// local penguin's page-open grid, clearly labeled as local-only.
+html += serverScanHtml();
+const localGridCard = '<div class="card-head"><h2>本機企鵝掃描（09:30–13:00・頁面開啟才執行）</h2></div>' + scanGridHtml() +
+'<div class="note">這是這台裝置本機企鵝的掃描紀錄：✓＝本機已執行；未執行＝當時頁面未開啟或掃描失敗，依公平規則不補單。伺服器掃描的執行狀態看上方「伺服器掃描」。' +
+(feedFresh() ? '目前伺服器同步中，本機掃描暫停（避免各裝置結果不一致），空格不算未執行。' : '') + '</div>';
+if (serverActive) {
+html += '<div class="card peng-r"><details class="local-penguin-old"><summary>本機企鵝（舊）掃描紀錄</summary>' + localGridCard +
+'<div class="note">伺服器企鵝啟動後以伺服器帳本為準；本機企鵝不再交易，紀錄保留供對照。</div></details></div>';
+} else {
+html += '<div class="card peng-r">' + localGridCard + '</div>';
+}
 // preview
 html += '<div class="card peng-l"><div class="card-head"><h2>明日策略預覽</h2><button class="mini-btn" id="btn-preview">計算預覽</button></div><div id="preview-box"><div class="loading">以最新收盤資料試算明日可能的動作（預覽，不成交）。</div></div></div>';
 // trades
@@ -2720,7 +2807,7 @@ lines.push({ text: Fmt.mmdd(t.date) + ' ' + (t.side === 'BUY' ? '買進' : '賣�
 }
 lines.push({ text: '下單條件：卡位（評分54–67）＋風險報酬比≥2:1＋站上均價線', cls: 'normal' });
 lines.push({ text: '出場：跌破十日線／−6%硬停損／漲多量縮獲利了結', cls: 'normal' });
-shareCardImage('企鵝操盤戰績（虛擬）', '起始資金 NT$1,500,000・頁面開啟時才掃描', lines, '虛擬模擬・非投資建議・台股即時看盤網頁版');
+shareCardImage('企鵝操盤戰績（虛擬）', '起始資金 NT$1,500,000・頁面開啟時才掃描', lines, '虛擬模擬・非投資建議・達達即時看盤網頁版');
 });
 const resetBtn = $('btn-paper-reset');
 if (resetBtn) resetBtn.addEventListener('click', () => {
@@ -3066,7 +3153,7 @@ lines.push({ text: metaOf(code).name + '（' + code + '）外資 ' + Fmt.signedI
 }
 }
 if (!lines.length) { toast('此卡資料尚未取得，無法分享'); return; }
-shareCardImage(title, subtitle, lines, '台股即時看盤・網頁版・虛擬參考非投資建議');
+shareCardImage(title, subtitle, lines, '達達即時看盤・網頁版・虛擬參考非投資建議');
 }
 
 // ---------- international (US) ----------
@@ -4275,7 +4362,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.23（2026-12-21）・盤後K棒快取：收盤後官方日K未發布前，今日K棒以收盤價暫代並存入快取（金色虛框標示），抓不到資料時用快取顯示，官方資料到達後自動替換，隔天早上重開也還在・伺服器同步掃描：伺服器每 5 分鐘掃描發布共用資料，所有裝置看到同一份精選/卡位/訊號/企鵝（伺服器企鵝 12/22 09:30 啟動），伺服器資料逾時自動退回本機計算並標示・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數/卡位提醒僅科技股（電子八大類，依證交所/櫃買官方產業別，無產業資料者不提醒並註記檔數）/通知清單只顯示最新 10 則，其餘收在「更多」裡，未讀藏在更多裡時按鈕會註記未讀數/緊盯：自選頁查詢下方挑特別關注的股票，轉強/轉弱（盤中訊號、型態轉強、評分站上60/跌破40、跌破十日線）即時通知，企鵝頁有緊盯通知清單/訊號跨裝置一致：盤中訊號與緊盯訊號事件依當日全部分線重算合併，晚開頁面也重建同一份清單，10 分鐘前的舊訊號只列清單不跳通知；精選範圍釘在基準日快照；企鵝成交與卡位提醒仍以掃描當下為準、錯過不補單/盤中訊號通知僅科技股（電子八大類，依官方產業別，無產業資料者不通知並註記檔數；緊盯通知不受篩選影響，個股詳情盤中標記照常顯示/當沖精選五檔已移除（2026-12-21 使用者：參考性不大）/盤中訊號品質門檻：反向訊號 30 分鐘內需量比 ≥2.5× 且收盤離均價線 ≥0.3% 才確認；當日區間 <1.5% 且貼著均價線的穿越訊號屬盤整洗盤，只在個股圖灰色標記、不進盤中/緊盯通知，真突破區間（收盤超出當日高低點 ≥0.3%）才通知；買訊風險報酬比 <1:1 只列清單標「風報比低」，不計未讀不跳通知；盤整日交替訊號 ≥4 次時詳情清單頂部顯示盤整洗盤摘要/掃描池擴大為成交值前200（卡位提醒、企鵝候選、大戶比對、每日精選與成交值排行皆為前200；今日精選存檔不變，下一輪重算起用前200池）。';
+    $('about-version').textContent = '網頁版 v1.1.25（2026-12-21）・改名「達達即時看盤」：網站品牌、標題與分享卡同步更名，補上搜尋引擎說明（meta/robots/sitemap）讓 Google 找得到，網址不變・企鵝掃描狀態分清楚：企鵝頁新增「伺服器掃描（定時執行・不需開頁面）」區塊，顯示伺服器卡位（46 班）與企鵝（43 班）每班已執行/未執行與上次/下次時間；本機掃描格改名「本機企鵝掃描（頁面開啟才執行）」，伺服器企鵝啟動後本機紀錄收進「本機企鵝（舊）」；伺服器企鵝啟動前的班次標「待啟動」不算未執行；伺服器資料逾時顯示「伺服器資料未到・本機模式」・盤後K棒快取：收盤後官方日K未發布前，今日K棒以收盤價暫代並存入快取（金色虛框標示），抓不到資料時用快取顯示，官方資料到達後自動替換，隔天早上重開也還在・伺服器同步掃描：伺服器每 5 分鐘掃描發布共用資料，所有裝置看到同一份精選/卡位/訊號/企鵝（伺服器企鵝 12/22 09:30 啟動），伺服器資料逾時自動退回本機計算並標示・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數/卡位提醒僅科技股（電子八大類，依證交所/櫃買官方產業別，無產業資料者不提醒並註記檔數）/通知清單只顯示最新 10 則，其餘收在「更多」裡，未讀藏在更多裡時按鈕會註記未讀數/緊盯：自選頁查詢下方挑特別關注的股票，轉強/轉弱（盤中訊號、型態轉強、評分站上60/跌破40、跌破十日線）即時通知，企鵝頁有緊盯通知清單/訊號跨裝置一致：盤中訊號與緊盯訊號事件依當日全部分線重算合併，晚開頁面也重建同一份清單，10 分鐘前的舊訊號只列清單不跳通知；精選範圍釘在基準日快照；企鵝成交與卡位提醒仍以掃描當下為準、錯過不補單/盤中訊號通知僅科技股（電子八大類，依官方產業別，無產業資料者不通知並註記檔數；緊盯通知不受篩選影響，個股詳情盤中標記照常顯示/當沖精選五檔已移除（2026-12-21 使用者：參考性不大）/盤中訊號品質門檻：反向訊號 30 分鐘內需量比 ≥2.5× 且收盤離均價線 ≥0.3% 才確認；當日區間 <1.5% 且貼著均價線的穿越訊號屬盤整洗盤，只在個股圖灰色標記、不進盤中/緊盯通知，真突破區間（收盤超出當日高低點 ≥0.3%）才通知；買訊風險報酬比 <1:1 只列清單標「風報比低」，不計未讀不跳通知；盤整日交替訊號 ≥4 次時詳情清單頂部顯示盤整洗盤摘要/掃描池擴大為成交值前200（卡位提醒、企鵝候選、大戶比對、每日精選與成交值排行皆為前200；今日精選存檔不變，下一輪重算起用前200池）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];

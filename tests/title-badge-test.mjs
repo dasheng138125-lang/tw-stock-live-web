@@ -1,4 +1,4 @@
-// Browser-tab title unread prefix (user 2026-12-21): （N）台股即時看盤 when
+// Browser-tab title unread prefix (user 2026-12-21): （N）達達即時看盤 when
 // unread reminders exist; mirrors the penguin tab badge (same unseen source:
 // signal_alerts unseen + today's 卡位 alerts; clears at the same moment).
 // Serves the local site; external APIs aborted (title logic needs no network).
@@ -56,14 +56,14 @@ const seed = (sigUnseen, alertCount) => page.evaluate(([su, ac]) => {
 }, [sigUnseen, alertCount]);
 
 // 1. No unread → plain title, no badge, original favicon.
-check('plain title at start', (await title()) === '台股即時看盤', await title());
+check('plain title at start', (await title()) === '達達即時看盤', await title());
 check('no badge at start', (await badgeText()) === null);
 check('original favicon at start', (await faviconHref()) === 'assets/icon-192.png', await faviconHref());
 
 // 2. Two unread signal alerts arrive → （2） prefix + badge + favicon badge.
 await seed(2, 0);
 await page.evaluate(() => window.__titleBadgeRefresh());
-check('title （2）after 2 unread', (await title()) === '（2）台股即時看盤', await title());
+check('title （2）after 2 unread', (await title()) === '（2）達達即時看盤', await title());
 check('badge 2', (await badgeText()) === '2', await badgeText());
 await page.waitForFunction(() => document.querySelector('link[rel="icon"]').getAttribute('href').startsWith('data:image/png'), null, { timeout: 5000 }).catch(() => {});
 check('favicon badged (data URL)', (await faviconHref()).startsWith('data:image/png'), (await faviconHref()).slice(0, 40));
@@ -72,10 +72,10 @@ check('favicon badged (data URL)', (await faviconHref()).startsWith('data:image/
 // acking each item via 「我知道了」/全部知道了 clears title+badge+favicon.
 await page.click('.tab-penguin');
 await page.waitForSelector('#signal-alerts-box [data-ack-btn]', { timeout: 10000 }).catch(() => {});
-check('title still （2）after penguin view (no bulk clear)', (await title()) === '（2）台股即時看盤', await title());
+check('title still （2）after penguin view (no bulk clear)', (await title()) === '（2）達達即時看盤', await title());
 await page.evaluate(() => window.__ackAllNotifs());
-await page.waitForFunction(() => document.title === '台股即時看盤', null, { timeout: 10000 }).catch(() => {});
-check('title plain after ack-all', (await title()) === '台股即時看盤', await title());
+await page.waitForFunction(() => document.title === '達達即時看盤', null, { timeout: 10000 }).catch(() => {});
+check('title plain after ack-all', (await title()) === '達達即時看盤', await title());
 check('badge cleared after ack-all', (await badgeText()) === null);
 check('favicon restored', (await faviconHref()) === 'assets/icon-192.png', await faviconHref());
 
@@ -84,18 +84,18 @@ await page.click('[data-view="home"]');
 await page.evaluate(() => localStorage.removeItem('twweb_notif_acks'));
 await seed(1, 1);
 await page.evaluate(() => window.__titleBadgeRefresh());
-check('title （2）signal+卡位', (await title()) === '（2）台股即時看盤', await title());
+check('title （2）signal+卡位', (await title()) === '（2）達達即時看盤', await title());
 await page.click('.tab-penguin');
 await page.waitForSelector('#signal-alerts-box [data-ack-btn]', { timeout: 10000 }).catch(() => {});
 await page.click('#signal-alerts-box [data-ack-btn]');
-await page.waitForFunction(() => document.title === '（1）台股即時看盤', null, { timeout: 10000 }).catch(() => {});
-check('title （1）after ack signal only （卡位 remains)', (await title()) === '（1）台股即時看盤', await title());
+await page.waitForFunction(() => document.title === '（1）達達即時看盤', null, { timeout: 10000 }).catch(() => {});
+check('title （1）after ack signal only （卡位 remains)', (await title()) === '（1）達達即時看盤', await title());
 check('badge 1', (await badgeText()) === '1', await badgeText());
 
 // 5. Reload with stored unacked → prefix present on load.
 await page.reload({ waitUntil: 'domcontentloaded' });
-await page.waitForFunction(() => document.title === '（1）台股即時看盤', null, { timeout: 15000 }).catch(() => {});
-check('title （1）after reload (stored unacked)', (await title()) === '（1）台股即時看盤', await title());
+await page.waitForFunction(() => document.title === '（1）達達即時看盤', null, { timeout: 15000 }).catch(() => {});
+check('title （1）after reload (stored unacked)', (await title()) === '（1）達達即時看盤', await title());
 
 // 6. Cap: 12 unread → title shows full count, badge caps at 9+.
 await page.evaluate(() => {
@@ -107,7 +107,7 @@ await page.evaluate(() => {
   localStorage.removeItem('twweb_notif_acks');
   window.__titleBadgeRefresh();
 });
-check('title （12）full count', (await title()) === '（12）台股即時看盤', await title());
+check('title （12）full count', (await title()) === '（12）達達即時看盤', await title());
 check('badge 9+ cap', (await badgeText()) === '9+', await badgeText());
 
 await browser.close();

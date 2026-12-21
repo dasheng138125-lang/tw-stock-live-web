@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://dasheng138125-lang.github.io/tw-stock-live-web/sitemap.xml

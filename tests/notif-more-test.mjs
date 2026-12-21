@@ -58,8 +58,8 @@ await page.evaluate(() => {
   localStorage.removeItem('twweb_notif_acks');
 });
 await page.reload({ waitUntil: 'domcontentloaded' });
-await page.waitForFunction(() => document.title === '（26）台股即時看盤', null, { timeout: 15000 }).catch(() => {});
-check('title （26）counts hidden unacked too', (await page.title()) === '（26）台股即時看盤', await page.title());
+await page.waitForFunction(() => document.title === '（26）達達即時看盤', null, { timeout: 15000 }).catch(() => {});
+check('title （26）counts hidden unacked too', (await page.title()) === '（26）達達即時看盤', await page.title());
 
 await page.click('.tab-penguin');
 await page.waitForSelector('#signal-alerts-box [data-notif-more="sig"]', { timeout: 10000 });
@@ -91,8 +91,8 @@ await page.evaluate(() => {
   const rows = document.querySelectorAll('#signal-alerts-box [data-sig-code]');
   rows[rows.length - 1].querySelector('[data-ack-btn]').click();
 });
-await page.waitForFunction(() => document.title === '（25）台股即時看盤', null, { timeout: 5000 }).catch(() => {});
-check('ack hidden row decrements title to （25）', (await page.title()) === '（25）台股即時看盤', await page.title());
+await page.waitForFunction(() => document.title === '（25）達達即時看盤', null, { timeout: 5000 }).catch(() => {});
+check('ack hidden row decrements title to （25）', (await page.title()) === '（25）達達即時看盤', await page.title());
 check('still expanded after ack re-render', await page.evaluate(() =>
   document.querySelectorAll('#signal-alerts-box [data-sig-code]').length) === 14);
 
@@ -134,8 +134,8 @@ check('all 8 signals shown', await page.evaluate(() =>
 // Version wiring.
 const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 const app = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
-check('sw v30', sw.includes('twstock-web-v32') && sw.includes('?v=32'));
-check('about v1.1.21 + 更多 note', app.includes('網頁版 v1.1.23') && app.includes('只顯示最新 10 則'));
+check('sw v30', sw.includes('twstock-web-v34') && sw.includes('?v=34'));
+check('about v1.1.21 + 更多 note', app.includes('網頁版 v1.1.25') && app.includes('只顯示最新 10 則'));
 
 await browser.close();
 server.close();

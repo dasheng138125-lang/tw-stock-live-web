@@ -51,14 +51,14 @@ await page.evaluate(() => {
   localStorage.removeItem('twweb_notif_acks');
 });
 await page.reload({ waitUntil: 'domcontentloaded' });
-await page.waitForFunction(() => document.title === '（3）台股即時看盤', null, { timeout: 15000 }).catch(() => {});
-check('title （3）with 3 unacked', (await page.title()) === '（3）台股即時看盤', await page.title());
+await page.waitForFunction(() => document.title === '（3）達達即時看盤', null, { timeout: 15000 }).catch(() => {});
+check('title （3）with 3 unacked', (await page.title()) === '（3）達達即時看盤', await page.title());
 check('badge 3', await page.evaluate(() => { const b = document.querySelector('.tab-penguin .tab-badge'); return b && b.textContent; }) === '3');
 
 // Opening penguin page must NOT bulk-clear anymore.
 await page.click('.tab-penguin');
 await page.waitForSelector('#signal-alerts-box [data-ack-btn]', { timeout: 10000 });
-check('title still （3）after penguin view (no bulk clear)', (await page.title()) === '（3）台股即時看盤', await page.title());
+check('title still （3）after penguin view (no bulk clear)', (await page.title()) === '（3）達達即時看盤', await page.title());
 check('3 ack buttons in penguin lists', await page.evaluate(() =>
   document.querySelectorAll('#signal-alerts-box [data-ack-btn], #alerts-box [data-ack-btn]').length) === 3);
 check('unread rows styled', await page.evaluate(() =>
@@ -70,8 +70,8 @@ check('全部知道了 visible', await page.evaluate(() => {
 
 // Ack one signal via its 我知道了 button → （2）, row dimmed + 已確認.
 await page.click('#signal-alerts-box [data-ack-btn]');
-await page.waitForFunction(() => document.title === '（2）台股即時看盤', null, { timeout: 5000 }).catch(() => {});
-check('title （2）after ack one', (await page.title()) === '（2）台股即時看盤', await page.title());
+await page.waitForFunction(() => document.title === '（2）達達即時看盤', null, { timeout: 5000 }).catch(() => {});
+check('title （2）after ack one', (await page.title()) === '（2）達達即時看盤', await page.title());
 check('acked row dimmed with 已確認', await page.evaluate(() => {
   const r = document.querySelector('#signal-alerts-box .notif-acked');
   return !!r && r.textContent.includes('已確認');
@@ -81,8 +81,8 @@ check('2 ack buttons remain', await page.evaluate(() =>
 
 // Tapping a notification row (opens detail) also acks it → （1）.
 await page.click('#alerts-box [data-alert-code] .t-reason');
-await page.waitForFunction(() => document.title === '（1）台股即時看盤', null, { timeout: 5000 }).catch(() => {});
-check('title （1）after row tap ack', (await page.title()) === '（1）台股即時看盤', await page.title());
+await page.waitForFunction(() => document.title === '（1）達達即時看盤', null, { timeout: 5000 }).catch(() => {});
+check('title （1）after row tap ack', (await page.title()) === '（1）達達即時看盤', await page.title());
 await page.click('#d-back');
 await page.waitForSelector('.tab-penguin', { state: 'visible', timeout: 10000 }).catch(() => {});
 await page.click('.tab-penguin');
@@ -90,8 +90,8 @@ await page.waitForSelector('#signal-alerts-box [data-ack-btn]', { timeout: 10000
 
 // 全部知道了 → plain title, no badge, no ack buttons.
 await page.click('#view-penguin .ack-all-btn');
-await page.waitForFunction(() => document.title === '台股即時看盤', null, { timeout: 5000 }).catch(() => {});
-check('title plain after 全部知道了', (await page.title()) === '台股即時看盤', await page.title());
+await page.waitForFunction(() => document.title === '達達即時看盤', null, { timeout: 5000 }).catch(() => {});
+check('title plain after 全部知道了', (await page.title()) === '達達即時看盤', await page.title());
 check('badge gone after ack-all', await page.evaluate(() => !document.querySelector('.tab-penguin .tab-badge')));
 check('no ack buttons after ack-all', await page.evaluate(() =>
   document.querySelectorAll('#signal-alerts-box [data-ack-btn], #alerts-box [data-ack-btn]').length) === 0);
@@ -101,7 +101,7 @@ check('all rows acked style', await page.evaluate(() =>
 // Reload persists ack state.
 await page.reload({ waitUntil: 'domcontentloaded' });
 await page.waitForFunction(() => typeof window.__unackedNotifCount === 'function', null, { timeout: 15000 });
-check('title plain after reload (acks persisted)', (await page.title()) === '台股即時看盤', await page.title());
+check('title plain after reload (acks persisted)', (await page.title()) === '達達即時看盤', await page.title());
 check('unacked count 0 after reload', await page.evaluate(() => window.__unackedNotifCount()) === 0);
 
 // New notification after ack increments from current → （1）.
@@ -112,7 +112,7 @@ await page.evaluate(() => {
   localStorage.setItem('twweb_signal_alerts', JSON.stringify(st));
   window.__titleBadgeRefresh();
 });
-check('title （1）after new notification', (await page.title()) === '（1）台股即時看盤', await page.title());
+check('title （1）after new notification', (await page.title()) === '（1）達達即時看盤', await page.title());
 await page.click('.tab-penguin');
 await page.waitForSelector('#signal-alerts-box [data-ack-btn]', { timeout: 10000 }).catch(() => {});
 check('new row shows ack button', await page.evaluate(() =>

@@ -3,19 +3,38 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>台股即時看盤</title>
+<title>達達即時看盤｜台股即時報價・技術分析・企鵝操盤</title>
+<meta name="description" content="達達即時看盤：免費台股即時看盤工具，提供台股即時報價、成交值排行、K線技術分析（十日線評比）、卡位提醒、盤中買賣訊號、每日精選與企鵝操盤虛擬模擬。上市上櫃即時行情、三大法人與大戶持股追蹤，手機與電腦都能用。">
+<meta name="keywords" content="台股即時看盤,台股即時報價,台股看盤,技術分析,十日線,卡位提醒,企鵝操盤,盤中訊號,每日精選,成交值排行">
+<link rel="canonical" href="https://dasheng138125-lang.github.io/tw-stock-live-web/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="達達即時看盤">
+<meta property="og:title" content="達達即時看盤｜台股即時報價・技術分析・企鵝操盤">
+<meta property="og:description" content="免費台股即時看盤：即時報價、K線技術分析（十日線評比）、卡位提醒、盤中訊號、每日精選與企鵝操盤虛擬模擬。">
+<meta property="og:url" content="https://dasheng138125-lang.github.io/tw-stock-live-web/">
+<meta property="og:image" content="https://dasheng138125-lang.github.io/tw-stock-live-web/assets/icon-512.png">
+<meta property="og:locale" content="zh_TW">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="達達即時看盤｜台股即時報價・技術分析・企鵝操盤">
+<meta name="twitter:description" content="免費台股即時看盤：即時報價、K線技術分析（十日線評比）、卡位提醒、盤中訊號、每日精選與企鵝操盤虛擬模擬。">
+<meta name="twitter:image" content="https://dasheng138125-lang.github.io/tw-stock-live-web/assets/icon-512.png">
+<!-- Google Search Console 驗證碼預留位：使用者在 Search Console 取得 HTML 標記驗證碼後，把下一行註解內的 meta 標籤取消註解並填入 content 值即可（請勿填入未經核發的代碼） -->
+<!-- <meta name="google-site-verification" content="REPLACE_WITH_VERIFICATION_CODE"> -->
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"WebApplication","name":"達達即時看盤","alternateName":"台股即時看盤","url":"https://dasheng138125-lang.github.io/tw-stock-live-web/","description":"免費台股即時看盤工具：台股即時報價、K線技術分析（十日線評比）、卡位提醒、盤中買賣訊號、每日精選與企鵝操盤虛擬模擬。","applicationCategory":"FinanceApplication","operatingSystem":"Web","inLanguage":"zh-TW","offers":{"@type":"Offer","price":"0","priceCurrency":"TWD"}}
+</script>
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="台股看盤">
+<meta name="apple-mobile-web-app-title" content="達達即時看盤">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
-<link rel="stylesheet" href="css/app.css?v=32">
+<link rel="stylesheet" href="css/app.css?v=34">
 </head>
 <body>
 <header id="topbar">
-  <div class="brand"><img src="assets/icon-192.png" alt="" class="brand-icon"><span>台股即時看盤</span></div>
+  <div class="brand"><img src="assets/icon-192.png" alt="" class="brand-icon"><h1 class="brand-name">達達即時看盤</h1><span class="brand-sub">台股即時看盤</span></div>
   <div class="top-actions">
     <span id="clock-label" class="clock-label"></span>
     <button id="btn-refresh" class="icon-btn" aria-label="重新整理">↻</button>
@@ -23,6 +42,23 @@
 </header>
 <div id="alert-banner" class="alert-banner hidden"></div>
 <div id="progress-bar" class="progress-bar hidden"><div id="progress-fill"></div><span id="progress-text"></span></div>
+
+<noscript>
+  <div class="card" style="margin:12px">
+    <h2>達達即時看盤｜台股即時報價・技術分析・企鵝操盤</h2>
+    <p>達達即時看盤是免費的台股即時看盤工具，提供上市、上櫃股票的即時報價與成交值排行，並以十日線為核心做 K 線技術分析評比（線型、籌碼、量能綜合評分）。</p>
+    <p>主要功能：</p>
+    <ul>
+      <li>台股即時報價與大盤走勢、成交值排行 Top 200</li>
+      <li>個股 K 線技術分析：均線、布林通道、MACD、KD、RSI 與十日線評比</li>
+      <li>卡位提醒：盤中每 5 分鐘掃描，科技股轉強卡位時通知</li>
+      <li>盤中買賣訊號：5 分 K 確認的站上/跌破均價線、突破與背離訊號</li>
+      <li>每日精選五檔與企鵝操盤虛擬模擬（虛擬參考，非投資建議）</li>
+      <li>三大法人買賣超、大戶持股增減排行與美股國際行情</li>
+    </ul>
+    <p>本頁需要啟用 JavaScript 才能顯示即時行情。啟用後重新整理即可使用；所有評分與價位建議皆為虛擬參考，非投資建議。</p>
+  </div>
+</noscript>
 
 <main id="main">
   <!-- 總覽 -->
@@ -128,7 +164,7 @@
     <div class="card">
       <div class="card-head"><h2>關於這個網頁版</h2></div>
       <div class="about">
-        <p>台股即時看盤・網頁版（給 iPhone 朋友用）：Safari 開啟後「分享 → 加入主畫面」，就能像 App 一樣全螢幕使用。</p>
+        <p>達達即時看盤（台股即時看盤）・網頁版（給 iPhone 朋友用）：Safari 開啟後「分享 → 加入主畫面」，就能像 App 一樣全螢幕使用。</p>
         <p>資料來源：證交所、鉅亨、集保結算所。資料以快取優先顯示並標示資料日，背景自動更新。所有評分、價位建議、精選與企鵝操盤都是虛擬參考，非投資建議，買不買自己判斷。</p>
         <p id="about-version" class="muted"></p>
       </div>
@@ -150,16 +186,16 @@
 
 <div id="toast" class="toast hidden"></div>
 
-<script src="js/indicators.js?v=32"></script>
-<script src="js/score.js?v=32"></script>
-<script src="js/verdict.js?v=32"></script>
-<script src="js/livejudge.js?v=32"></script>
-<script src="js/intradaysignals.js?v=32"></script>
-<script src="js/tightwatch.js?v=32"></script>
-<script src="js/weeklypicks.js?v=32"></script>
-<script src="js/paper.js?v=32"></script>
-<script src="js/data.js?v=32"></script>
-<script src="js/chart.js?v=32"></script>
-<script src="js/app.js?v=32"></script>
+<script src="js/indicators.js?v=34"></script>
+<script src="js/score.js?v=34"></script>
+<script src="js/verdict.js?v=34"></script>
+<script src="js/livejudge.js?v=34"></script>
+<script src="js/intradaysignals.js?v=34"></script>
+<script src="js/tightwatch.js?v=34"></script>
+<script src="js/weeklypicks.js?v=34"></script>
+<script src="js/paper.js?v=34"></script>
+<script src="js/data.js?v=34"></script>
+<script src="js/chart.js?v=34"></script>
+<script src="js/app.js?v=34"></script>
 </body>
 </html>
