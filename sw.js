@@ -28,11 +28,11 @@
 // v32: post-close K-bar bridge + close-bar cache (user 2026-12-21 14:15) — after 13:30 today's candle no longer vanishes while STOCK_DAY lags: synthesized from the quote OHLC, persisted to localStorage, replaced by the official bar on arrival; bars cache no longer freezes on savedDate===today.
 const CACHE = 'twstock-web-v45';
 const SHELL = [
-  './', './index.html', './css/app.css?v=43',
-  './js/indicators.js?v=43', './js/score.js?v=43', './js/verdict.js?v=43', './js/livejudge.js?v=43', './js/intradaysignals.js?v=43', './js/tightwatch.js?v=43',
-  './js/weeklypicks.js?v=43', './js/paper.js?v=43', './js/data.js?v=43', './js/chart.js?v=43', './js/app.js?v=43',
+  './', './index.html', './css/app.css?v=45',
+  './js/indicators.js?v=45', './js/score.js?v=45', './js/verdict.js?v=45', './js/livejudge.js?v=45', './js/intradaysignals.js?v=45', './js/tightwatch.js?v=45',
+  './js/weeklypicks.js?v=45', './js/paper.js?v=45', './js/data.js?v=45', './js/chart.js?v=45', './js/app.js?v=45',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
-  './data/sector_map.json?v=43', './data/industry_map.json?v=43', './data/tdcc-snapshot.json?v=43', './data/index-bars.json?v=43', './manifest.webmanifest'
+  './data/sector_map.json?v=45', './data/industry_map.json?v=45', './data/tdcc-snapshot.json?v=45', './data/index-bars.json?v=45', './manifest.webmanifest'
 ];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -85,7 +85,7 @@ self.addEventListener('fetch', e => {
   }
   if (url.pathname.includes('/data/') && url.pathname.endsWith('.json')) {
     // Static data snapshots (sector/industry/tdcc/index-bars): cache-first
-    // under versioned URLs (?v=43 in SHELL + data.js fetches). They only
+    // under versioned URLs (?v=45 in SHELL + data.js fetches). They only
     // change at deploy, when the CACHE name bumps — no per-load
     // revalidation traffic. (live_feed.json and otc-bars handled above.)
     e.respondWith(
