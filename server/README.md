@@ -64,39 +64,53 @@ https://dasheng138125-lang.github.io/tw-stock-live-web/data/live_feed.json
 
 VM 當日多次重啟（09:18–10:37、11:19–12:02 停機）凍結 feed，
 使用者批准搬到外部主機。掃描器改跑 GitHub Actions，程式在 web
-repo `server/`（與本目錄同源），workflow `.github/workflows/scan.yml`：
+repo `server/`（與本目錄同源），workflow `.github/workflows/scan.yml`。
 
-- 排程（UTC cron，台北 = UTC+8）：週一至五 TW 09:00–13:55 每
-  5 分鐘 + 偏移 2 分鐘的備援觸發（抗 GitHub cron 延遲；班次窗
-  4 分鐘內有兩次機會，冪等 tick 讓多餘觸發不做事、不 commit）、
-  15:05/15:10 精選、21:05/21:10 晚間、週六 15:05 大戶合併。
-  `concurrency: server-scan` 保證不重疊，排隊的舊 run 被最新取代。
+架構（session loop + VM 待命）：GitHub cron 2026-12 嚴重延遲/
+掉班（實測本 repo 排程 12:15–12:32 八次觸發全未建立；公開量測
+5 分鐘排程約 1/3 班次不觸發、中位延遲約 7 分鐘），班次窗只有
+4 分鐘，cron-per-slot 不可行。改為一天三次 session run：
+排程只負責啟動 session（早盤 TW 08:50/08:57/09:04 三個交錯
+觸發、午盤 14:53/15:00、晚間 20:53/21:00、週六 14:53；
+`concurrency: server-scan` 去重），run 內部每約 2 分鐘 tick
+一次直到 session 結束（13:45 / 15:12 / 21:12）。VM hook
+`tw-stock-server-scan` 改待命：盤中每分鐘檢查已發布 feed，
+逾 8 分鐘未更新才接手 tick（先從 repo 同步帳本、tick 後
+commit 回 repo），涵蓋 session 沒啟動/中途死亡；接手首班
+喚醒 agent 通知。看門狗 `tw-stock-feed-watchdog` 維持運行。
+
 - 帳本（`server/state/server_state.json` 企鵝帳本、
   `paper-validation.json`、`paper-reports/`）與 feed 同一 commit
-  入庫，耐久且可稽核。快取（`idb_cache.json`、`ls_cache.json`）
-  走 actions/cache，遺失只讓一班變慢（重抓），不影響帳本。
+  入庫，耐久且可稽核，repo 為帳本唯一真相。快取
+  （`idb_cache.json`、`ls_cache.json`）走 actions/cache，遺失
+  只讓頭幾班變慢（重抓），不影響帳本。
 - 環境變數：`TW_WEB_DIR=<repo>`、`TW_STATE_DIR=<repo>/server/state`、
-  `TW_NO_PUBLISH=1`（workflow 統一 commit，scan.mjs 不自己 push）。
-  本機預設值不變，VM rollback 直接可用。
+  `TW_NO_PUBLISH=1`（workflow/待命 wrapper 統一 commit，scan.mjs
+  不自己 push）。本機預設值不變，VM rollback 直接可用。
 - 切換閘門：repo variable `SCAN_ENABLED`；排程 run 僅在
-  `SCAN_ENABLED=true` 時執行，確保與 VM hook 永遠只有一個 writer。
-- 班次語意不變：遲到 run 執行當前到期班次，先前班次標未執行、
-  永不補單。GitHub cron 可能延遲數分鐘，偏移備援觸發降低漏班；
-  真漏了就誠實未執行。
-- 切換紀錄 2026-12-22：12:11 停 VM hook（最後一班 12:10 完成、
-  feed 12:11）→ 種入當下帳本（企鵝 cash NT$1,493,006、無持股、
-  2 筆交易）→ workflow_dispatch 首跑成功 → 12:12 啟用排程。
-  VM 看門狗 hook `tw-stock-feed-watchdog` 維持運行，照常監看
-  已發布 feed 新鮮度。
+  `SCAN_ENABLED=true` 時執行。待命 hook 以 feed 新鮮度為閘門，
+  與 Actions 不會同時寫（feed 逾 8 分鐘且無進行中 session
+  才接手；極端競態下帳本以 repo 最後 commit 為準）。
+- 班次語意不變：遲到 tick 執行當前到期班次，先前班次標
+  未執行、永不補單。
+- 切換紀錄 2026-12-22：12:11 停 VM hook（最後一班 12:10、
+  feed 12:11）→ 種入帳本（企鵝 cash NT$1,493,006、無持股、
+  2 筆交易）→ dispatch 首跑成功；cron-per-slot 排程未觸發，
+  12:15 班次未執行、12:20 由手動 dispatch 執行；12:25–12:30
+  VM 暫時接回；12:32 session loop 上線（手動 dispatch 早盤
+  session），12:35/12:40 班次由 Actions 準時完成，帳本連續。
+  資料源（鉅亨/TWSE/TDCC/FinMind）從 Actions runner 可達，
+  tick 約 20–40 秒。
 
 ### Rollback（Actions 故障時）
 
 1. `gh variable set SCAN_ENABLED --body false`（停排程；等進行中
-   run 結束，`gh run list --workflow server-scan`）。
+   session 結束或取消它，`gh run list --workflow server-scan`）。
 2. 把 repo 最新帳本同步回 VM：`git pull` 後複製
    `server/state/server_state.json`、`paper-validation.json` 到
    `~/workspace/stock-app/server/state/`（快取可留 VM 舊檔）。
-3. 重新啟用 VM hook `tw-stock-server-scan`，手動跑一班
-   `node scan.mjs --tick` 確認 feed 更新。
-注意：rollback 前務必先停 Actions 排程，兩個 writer 同時跑會讓
-帳本分叉。
+3. 待命 hook 會在 feed 逾 8 分鐘後自動接手；要立即全量接回，
+   手動跑一班 `node scan.mjs --tick` 確認 feed 更新即可
+   （待命閘門會持續覆蓋後續班次）。
+注意：rollback 前務必先停 Actions 排程/session，兩個 writer
+同時跑會讓帳本分叉。
