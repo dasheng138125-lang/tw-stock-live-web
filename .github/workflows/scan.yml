@@ -1,32 +1,45 @@
 name: server-scan
 
-# Server-side sync scanner (migrated from VM hook 2026-12-22 after
-# repeated VM restarts froze the feed). Runs the same scan.mjs tick;
-# slot semantics unchanged: a late run executes the current due slot,
+# Server-side sync scanner on GitHub Actions (migrated from VM hook
+# 2026-12-22 after repeated VM restarts froze the feed).
+#
+# Why a session loop instead of cron-per-slot: GitHub's schedule
+# queue is severely delayed/dropped in Dec 2026 (measured: ~1/3 of
+# 5-minute slots never created, median start delay ~7 min). Our slot
+# window is 4 minutes, so cron-per-slot would miss many slots.
+# Instead one run stays alive for the whole session and ticks every
+# ~2 minutes internally; schedule only has to start the session
+# (several staggered triggers + concurrency dedupe). The VM hook
+# remains as standby: it only ticks when the published feed is
+# stale >8 min, covering a late/never-started session.
+# Slot semantics unchanged: late tick executes the current due slot,
 # earlier slots are marked missed (未執行), never backfilled.
 # All cron times UTC; Asia/Taipei = UTC+8, no DST.
 on:
   schedule:
-    # TW Mon-Fri 09:00-13:55 every 5 min (slot grid 09:15-13:00,
-    # feed refresh through 13:40).
-    - cron: '*/5 1-5 * * 1-5'
-    # Offset backup triggers (+2 min): GitHub cron can start minutes
-    # late under load; a second chance inside the 4-minute slot
-    # window keeps slots from going missed. Runs that find the slot
-    # done and the feed fresh commit nothing.
-    - cron: '2-59/5 1-5 * * 1-5'
-    # TW 15:05/15:10 daily picks recompute.
-    - cron: '5,10 7 * * 1-5'
-    # TW 21:05/21:10 evening refresh.
-    - cron: '5,10 13 * * 1-5'
-    # Sat TW 15:05 weekly holder (大戶) merge refresh.
-    - cron: '5 7 * * 6'
+    # Morning session starts (TW 08:50 / 08:57 / 09:04, Mon-Fri).
+    - cron: '50,57 0 * * 1-5'
+    - cron: '4 1 * * 1-5'
+    # Afternoon picks session (TW 14:53 / 15:00).
+    - cron: '53 6 * * 1-5'
+    - cron: '0 7 * * 1-5'
+    # Evening refresh session (TW 20:53 / 21:00).
+    - cron: '53 12 * * 1-5'
+    - cron: '0 13 * * 1-5'
+    # Saturday holder (大戶) merge (TW 14:53).
+    - cron: '53 6 * * 6'
   workflow_dispatch:
+    inputs:
+      session:
+        description: 'morning | afternoon | evening | auto'
+        required: false
+        default: 'auto'
 
 permissions:
   contents: write
 
-# Never overlap ticks; a queued run is replaced by the newest one.
+# One session at a time; queued duplicates are replaced by newest
+# and exit immediately if their window has passed.
 concurrency:
   group: server-scan
   cancel-in-progress: false
@@ -34,19 +47,18 @@ concurrency:
 jobs:
   scan:
     # Cutover gate: scheduled runs stay off until repo variable
-    # SCAN_ENABLED=true (set after the VM hook is disabled, so there
-    # is never more than one writer). Manual dispatch always runs.
+    # SCAN_ENABLED=true. Manual dispatch always runs.
     if: github.event_name == 'workflow_dispatch' || vars.SCAN_ENABLED == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
       # Daily-bars / reference caches only. Ledgers are committed to
-      # the repo below, so cache eviction can never lose them; a cold
-      # cache only makes one tick slower (refetch).
+      # the repo every iteration, so cache eviction can never lose
+      # them; a cold cache only makes early ticks slower (refetch).
       - uses: actions/cache@v4
         with:
           path: |
@@ -55,33 +67,55 @@ jobs:
           key: scan-cache-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             scan-cache-
-      - name: scan tick
+      - name: session loop
         env:
           TW_WEB_DIR: ${{ github.workspace }}
           TW_STATE_DIR: ${{ github.workspace }}/server/state
           TW_NO_PUBLISH: '1'
-        run: |
-          echo "runner start (UTC): $(date -u '+%F %T')  (Taipei: $(TZ=Asia/Taipei date '+%F %T'))"
-          node server/scan.mjs --tick
-      - name: commit feed + ledgers
-        if: always()
+          SESSION_INPUT: ${{ inputs.session }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/live_feed.json data/paper_validation.json \
-            server/state/server_state.json \
-            server/state/paper-validation.json \
-            server/paper-reports
-          if git diff --cached --quiet; then
-            echo "no changes to commit"
-            exit 0
+          # Session end (Taipei HH:MM) by input or current Taipei time.
+          tw_hm=$(TZ=Asia/Taipei date +%H:%M)
+          session="$SESSION_INPUT"
+          if [ -z "$session" ] || [ "$session" = "auto" ]; then
+            if   [ "$tw_hm" \< "13:50" ]; then session=morning
+            elif [ "$tw_hm" \< "16:00" ]; then session=afternoon
+            else session=evening; fi
           fi
-          git commit -m "scan $(TZ=Asia/Taipei date '+%Y-%m-%d %H:%M') [skip ci]"
-          for i in 1 2 3; do
-            if git push; then exit 0; fi
-            echo "push failed, rebasing (attempt $i)"
-            git pull --rebase
-            sleep 5
+          case "$session" in
+            morning)   end_hm="13:45" ;;
+            afternoon) end_hm="15:12" ;;
+            evening)   end_hm="21:12" ;;
+            *) echo "unknown session $session"; exit 1 ;;
+          esac
+          end_epoch=$(TZ=Asia/Taipei date -d "today $end_hm" +%s)
+          echo "session=$session taipei_now=$tw_hm end=$end_hm"
+          commit_state() {
+            git add data/live_feed.json data/paper_validation.json \
+              server/state/server_state.json \
+              server/state/paper-validation.json \
+              server/paper-reports
+            if git diff --cached --quiet; then return 0; fi
+            git commit -q -m "scan $(TZ=Asia/Taipei date '+%Y-%m-%d %H:%M') [skip ci]"
+            for i in 1 2 3; do
+              if git push -q; then return 0; fi
+              echo "push failed, rebasing (attempt $i)"
+              git pull --rebase -q || true
+              sleep 5
+            done
+            echo "push failed after retries" >&2
+            return 1
+          }
+          while [ "$(date +%s)" -lt "$end_epoch" ]; do
+            echo "--- tick $(TZ=Asia/Taipei date '+%F %T') ---"
+            node server/scan.mjs --tick || echo "tick exited non-zero (state still committed)"
+            commit_state || echo "commit/push failed this iteration"
+            # Sleep to the next 2-minute boundary (Taipei == UTC minute).
+            now=$(date +%s); sleep_s=$((120 - now % 120))
+            remain=$((end_epoch - now))
+            if [ "$sleep_s" -gt "$remain" ]; then sleep_s=$remain; fi
+            if [ "$sleep_s" -gt 0 ]; then sleep "$sleep_s"; fi
           done
-          echo "push failed after retries" >&2
-          exit 1
+          echo "session $session done $(TZ=Asia/Taipei date '+%F %T')"
