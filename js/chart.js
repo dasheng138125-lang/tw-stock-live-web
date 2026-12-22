@@ -585,7 +585,11 @@
         const c = chips[i];
         // Range-bound （盤整洗盤） markers stay visible but gray/dimmed:
         // they are reference noise, not actionable signals.
-        const color = (a.m && (a.m.rangeBound || a.m.notifyEligible === false)) ? '#7d838d' : (a.m && a.m.early ? '#b8860b' : (a.buy ? UP : DOWN));
+        // 搶買 light red / 搶賣 light green (user 2026-12-22 17:48):
+        // buy/sell family but distinct from solid 買/賣 markers;
+        // dark label text for contrast on the pale chip.
+        const isEarly = !!(a.m && a.m.early) && !(a.m.rangeBound || a.m.notifyEligible === false);
+        const color = (a.m && (a.m.rangeBound || a.m.notifyEligible === false)) ? '#7d838d' : (isEarly ? (a.buy ? '#f3b3ae' : '#a9dcb2') : (a.buy ? UP : DOWN));
         // triangle at anchor point
         ctx.fillStyle = color;
         ctx.beginPath();
@@ -594,7 +598,7 @@
         ctx.closePath(); ctx.fill();
         // chip
         ctx.beginPath(); ctx.roundRect(c.left, c.top, c.width, c.height, 4); ctx.fill();
-        ctx.fillStyle = '#fff'; ctx.fillText(a.label, c.left + 5, c.top + 11);
+        ctx.fillStyle = isEarly ? (a.buy ? '#6d130d' : '#0f3d1c') : '#fff'; ctx.fillText(a.label, c.left + 5, c.top + 11);
         canvas._markerChips.push({ marker: a.m, left: c.left, top: c.top, width: c.width, height: c.height });
       });
     }

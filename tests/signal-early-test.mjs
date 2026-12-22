@@ -116,7 +116,14 @@ check('攻擊量: inert without prevDayVolumeLots', IS.earlyMarkers(h4979, START
 // --- 搶買 in 盤中訊號通知 list (v1.1.42 wiring) ---
 const appSrc = (await import('node:fs')).readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
 check('feed pool-wide 搶買入清單', appSrc.includes('early-lane BUY signals') && appSrc.includes("rec.tech = !!(rec.industry"));
-check('搶買 amber chip', appSrc.includes("a.early ? (a.side === 'BUY' ? '搶買' : '搶賣')"));
+check('搶買 chip label', appSrc.includes("a.early ? (a.side === 'BUY' ? '搶買' : '搶賣')"));
+// color split (user 2026-12-22 17:48): 搶買 light red, 搶賣 light green
+const cssSrc = (await import('node:fs')).readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
+const chartSrc = (await import('node:fs')).readFileSync(new URL('../js/chart.js', import.meta.url), 'utf8');
+check('搶買 light-red chip css', cssSrc.includes('.sig-chip.early-up') && cssSrc.includes('#f3b3ae'));
+check('搶賣 light-green chip css', cssSrc.includes('.sig-chip.early-down') && cssSrc.includes('#a9dcb2'));
+check('no amber early chip left', !cssSrc.includes('.sig-chip.early {') && !chartSrc.includes("'#b8860b'"));
+check('chart markers light red/green', chartSrc.includes("a.buy ? '#f3b3ae' : '#a9dcb2'"));
 check('量未達攻擊量 tag', appSrc.includes('量未達攻擊量'));
 check('搶買 toast title', appSrc.includes("'搶買：'"));
 console.log(`\n${pass} passed, ${fail} failed`);

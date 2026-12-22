@@ -347,7 +347,11 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
 .sig-chip.up { background: #b71c1c; color: #fff; }
 .sig-chip.down { background: #1b5e20; color: #fff; }
 .sig-chip.range { background: #555b63; color: #d7dae0; }
-.sig-chip.early { background: #b8860b; color: #fff; }
+/* 搶買/搶賣 (early lane): light red / light green so they read as
+   buy/sell family but distinct from solid 買點/賣點 (user 2026-12-22
+   17:48 — both amber was confusing). Dark text for contrast. */
+.sig-chip.early-up { background: #f3b3ae; color: #6d130d; }
+.sig-chip.early-down { background: #a9dcb2; color: #0f3d1c; }
 .sig-desc { color: var(--text); }
 .sig-row.range { opacity: .62; }
 .sig-range-summary {
