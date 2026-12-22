@@ -59,3 +59,44 @@ done/missed/pending/lastDone/next 摘要，`penguin.scanGrid` 同步發布，
 https://dasheng138125-lang.github.io/tw-stock-live-web/data/live_feed.json
 （GitHub Pages CDN 延遲實測約 1–2 分鐘）。網頁端 60 秒 poll；
 盤中 feed 超過 12 分鐘未更新或抓取失敗 → 退回本機計算並標示。
+
+## GitHub Actions 遷移（2026-12-22）
+
+VM 當日多次重啟（09:18–10:37、11:19–12:02 停機）凍結 feed，
+使用者批准搬到外部主機。掃描器改跑 GitHub Actions，程式在 web
+repo `server/`（與本目錄同源），workflow `.github/workflows/scan.yml`：
+
+- 排程（UTC cron，台北 = UTC+8）：週一至五 TW 09:00–13:55 每
+  5 分鐘 + 偏移 2 分鐘的備援觸發（抗 GitHub cron 延遲；班次窗
+  4 分鐘內有兩次機會，冪等 tick 讓多餘觸發不做事、不 commit）、
+  15:05/15:10 精選、21:05/21:10 晚間、週六 15:05 大戶合併。
+  `concurrency: server-scan` 保證不重疊，排隊的舊 run 被最新取代。
+- 帳本（`server/state/server_state.json` 企鵝帳本、
+  `paper-validation.json`、`paper-reports/`）與 feed 同一 commit
+  入庫，耐久且可稽核。快取（`idb_cache.json`、`ls_cache.json`）
+  走 actions/cache，遺失只讓一班變慢（重抓），不影響帳本。
+- 環境變數：`TW_WEB_DIR=<repo>`、`TW_STATE_DIR=<repo>/server/state`、
+  `TW_NO_PUBLISH=1`（workflow 統一 commit，scan.mjs 不自己 push）。
+  本機預設值不變，VM rollback 直接可用。
+- 切換閘門：repo variable `SCAN_ENABLED`；排程 run 僅在
+  `SCAN_ENABLED=true` 時執行，確保與 VM hook 永遠只有一個 writer。
+- 班次語意不變：遲到 run 執行當前到期班次，先前班次標未執行、
+  永不補單。GitHub cron 可能延遲數分鐘，偏移備援觸發降低漏班；
+  真漏了就誠實未執行。
+- 切換紀錄 2026-12-22：12:11 停 VM hook（最後一班 12:10 完成、
+  feed 12:11）→ 種入當下帳本（企鵝 cash NT$1,493,006、無持股、
+  2 筆交易）→ workflow_dispatch 首跑成功 → 12:12 啟用排程。
+  VM 看門狗 hook `tw-stock-feed-watchdog` 維持運行，照常監看
+  已發布 feed 新鮮度。
+
+### Rollback（Actions 故障時）
+
+1. `gh variable set SCAN_ENABLED --body false`（停排程；等進行中
+   run 結束，`gh run list --workflow server-scan`）。
+2. 把 repo 最新帳本同步回 VM：`git pull` 後複製
+   `server/state/server_state.json`、`paper-validation.json` 到
+   `~/workspace/stock-app/server/state/`（快取可留 VM 舊檔）。
+3. 重新啟用 VM hook `tw-stock-server-scan`，手動跑一班
+   `node scan.mjs --tick` 確認 feed 更新。
+注意：rollback 前務必先停 Actions 排程，兩個 writer 同時跑會讓
+帳本分叉。
