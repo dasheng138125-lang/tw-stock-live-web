@@ -427,6 +427,33 @@
     return { setData, updateBars, setSubplot, setLevels, resetView, draw, zoom, panBars };
   }
 
+  // Split the intraday price line into red/green runs vs prev close
+  // (user 2026-12-22 19:10: above yesterday red, below green,
+  // alternating within the day). Crossing points are interpolated
+  // so the color flips exactly on the prev-close dashed line.
+  // Returns [{up, pts:[{epochSec, close}]}]; no prevClose -> one
+  // red run. Points exactly on prevClose count as up (red).
+  function lineSegments(points, prevClose) {
+    const pts = (points || []).filter(p => p && isFinite(p.epochSec) && isFinite(p.close));
+    if (!pts.length) return [];
+    if (!(prevClose > 0)) return [{ up: true, pts: pts.slice() }];
+    const segs = [];
+    let cur = { up: pts[0].close >= prevClose, pts: [pts[0]] };
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const aUp = a.close >= prevClose, bUp = b.close >= prevClose;
+      if (aUp === bUp) { cur.pts.push(b); continue; }
+      // crossing between a and b: interpolate epoch at prevClose
+      const t = (prevClose - a.close) / (b.close - a.close);
+      const cross = { epochSec: a.epochSec + t * (b.epochSec - a.epochSec), close: prevClose };
+      cur.pts.push(cross);
+      segs.push(cur);
+      cur = { up: bUp, pts: [cross, b] };
+    }
+    segs.push(cur);
+    return segs;
+  }
+
   // ---- intraday minute chart (price + VWAP + prevClose + markers) ----
   // opts: { markers, indexMode, showMarkers, onMarkerTap, dateLabel }
   // Markers mirror APK MinuteChartView v42/v43: red ▲ 買 below the point,
@@ -508,10 +535,19 @@
       ctx.fillStyle = '#f0b429'; ctx.fillText('昨收', padL + 4, yOf(prevClose) - 3);
     }
     const last = points[points.length - 1].close;
-    ctx.strokeStyle = prevClose && last < prevClose ? DOWN : UP; ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    points.forEach((p, i) => { const x = xOf(p.epochSec), y = yOf(p.close); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
-    ctx.stroke();
+    // Price line red above prev close / green below, split at
+    // crossings (user 2026-12-22 19:10 聯發科： morning red,
+    // afternoon green — not one color for the whole day).
+    const lineSegs = lineSegments(points, prevClose);
+    ctx.lineWidth = 1.6; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    for (const seg of lineSegs) {
+      ctx.strokeStyle = seg.up ? UP : DOWN;
+      ctx.beginPath();
+      seg.pts.forEach((p, i) => { const x = xOf(p.epochSec), y = yOf(p.close); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+      ctx.stroke();
+    }
+    canvas.setAttribute('data-line-segments', String(lineSegs.length));
+    canvas.setAttribute('data-line-up-segments', String(lineSegs.filter(s => s.up).length));
     ctx.strokeStyle = '#58a6ff'; ctx.lineWidth = 1.1; ctx.beginPath();
     let st = false;
     points.forEach((p, i) => { const v = vwapPts[i]; if (v == null) return; const x = xOf(p.epochSec), y = yOf(v); if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); });
@@ -786,5 +822,5 @@
     return out;
   }
 
-  global.KChart = { create, drawMinutes, drawMiniDaily, drawDayCandle, aggregateBars };
+  global.KChart = { create, drawMinutes, drawMiniDaily, drawDayCandle, aggregateBars, lineSegments };
 })(window);
