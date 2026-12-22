@@ -128,7 +128,9 @@
       const prev = this.load(code);
       const days = prev && prev.days ? prev.days : {};
       for (const [iso, arr] of Object.entries(byDay)) {
-        if (arr.length >= 5) days[iso] = arr; // keep the fuller copy
+        // Today is kept from the first forming bar (arr.length 1–4 at
+        // the open); past days still need >=5 to count as a session.
+        if (arr.length >= 5 || iso === D.todayIso()) days[iso] = arr;
       }
       const keys = Object.keys(days).sort();
       while (keys.length > 3) delete days[keys.shift()];
@@ -143,7 +145,7 @@
           .filter(a => Array.isArray(a) && a.length >= 6 && a[4] > 0 && isFinite(a[0]))
           .map(a => ({ epochSec: a[0], open: a[1], high: a[2], low: a[3], close: a[4], volume: a[5] || 0 }))
           .sort((x, y) => x.epochSec - y.epochSec);
-        if (points.length >= 5) return { points, dateIso: iso };
+        if (points.length >= 5 || (iso === D.todayIso() && points.length >= 1)) return { points, dateIso: iso };
       }
       return null;
     }
@@ -1060,7 +1062,7 @@
         const sigs = renderMinutesWithSignals(minCanvas, points, q ? q.prevClose : null, { indexMode: true });
         const lastSig = sigs.length ? sigs[sigs.length - 1] : null;
         const trend = lastSig ? (lastSig.buy ? '轉強' : '轉弱') : (q && q.prevClose && q.price >= q.prevClose ? '偏多' : '偏弱');
-        status.textContent = (dateIso === D.todayIso() ? '今日盤中' : Fmt.mmdd(dateIso) + ' 盤中走勢') +
+        status.textContent = (dateIso === D.todayIso() ? '今日盤中' : Fmt.mmdd(dateIso) + ' 盤中走勢' + (inSession() ? '（今日分時資料更新中）' : '')) +
           '・趨勢 ' + trend + '・轉強/轉弱訊號 ' + sigs.length + ' 個・更新於 ' + TT.hms(D.nowSec());
       };
       const stored = MinuteStore.latest('t00');
@@ -1070,9 +1072,11 @@
         const m = await D.fetchTaiexMinutes(q ? q.prevClose : null);
         if (m && m.points.length) {
           MinuteStore.save('t00', m.points);
+          const fresh = sessionWindow(m.points);
           const latest = MinuteStore.latest('t00');
-          if (latest && homePeriod === 'min') render(latest.points, latest.dateIso);
-          else if (homePeriod === 'min') render(m.points, sessionWindow(m.points).dateIso);
+          if (homePeriod === 'min' && fresh.dateIso && (!latest || fresh.dateIso >= latest.dateIso)) render(fresh.points, fresh.dateIso);
+          else if (latest && homePeriod === 'min') render(latest.points, latest.dateIso);
+          else if (homePeriod === 'min') render(m.points, fresh.dateIso);
         } else if (!stored) minutesFail(status, () => renderHomeChart());
       } catch (e) { if (!stored) minutesFail(status, () => renderHomeChart()); }
     } else {
@@ -4102,7 +4106,8 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       const note = $('minutes-note');
       if (note) {
         note.textContent = points && points.length
-          ? (dateIso === D.todayIso() ? '今日盤中走勢' : Fmt.mmdd(dateIso) + ' 盤中走勢') + '・藍線為均價線（VWAP）・橘線為五分MA5（訊號開啟時）'
+          ? (dateIso === D.todayIso() ? '今日盤中走勢' : Fmt.mmdd(dateIso) + ' 盤中走勢' +
+              (inSession() ? '（今日分時資料更新中）' : '')) + '・藍線為均價線（VWAP）・橘線為五分MA5（訊號開啟時）'
           : '尚無分時資料';
       }
     };
@@ -4123,24 +4128,46 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     const loadDetailMinutes = () => {
       D.fetchTwMinutes(d.code, d.ex, q ? q.prevClose : null).then(m => {
         if (!m || !m.points.length) {
-          if (!MinuteStore.latest(d.code)) {
+          const stored = MinuteStore.latest(d.code);
+          if (!stored) {
             const n1 = $('minutes-note'); if (n1) n1.textContent = '分時資料暫時無法取得';
             minutesRetry($('sig-list'), loadDetailMinutes);
+          } else if (inSession() && stored.dateIso !== D.todayIso()) {
+            // Never silently present yesterday as current in-session.
+            renderDetailMinutes(stored.points, stored.dateIso);
           }
           return;
         }
         MinuteStore.save(d.code, m.points);
+        const fresh = sessionWindow(m.points);
         const latest = MinuteStore.latest(d.code);
-        if (latest) renderDetailMinutes(latest.points, latest.dateIso);
-        else renderDetailMinutes(m.points, sessionWindow(m.points).dateIso);
+        // Fresh session wins when it is newer (e.g. today's first bars
+        // vs yesterday's stored session).
+        if (fresh.dateIso && (!latest || fresh.dateIso >= latest.dateIso)) {
+          renderDetailMinutes(fresh.points, fresh.dateIso);
+        } else if (latest) renderDetailMinutes(latest.points, latest.dateIso);
+        else renderDetailMinutes(m.points, fresh.dateIso);
       }).catch(() => {
-        if (!MinuteStore.latest(d.code)) {
+        const stored = MinuteStore.latest(d.code);
+        if (!stored) {
           const n1 = $('minutes-note'); if (n1) n1.textContent = '分時資料暫時無法取得';
           minutesRetry($('sig-list'), loadDetailMinutes);
+        } else if (inSession() && stored.dateIso !== D.todayIso()) {
+          renderDetailMinutes(stored.points, stored.dateIso);
         }
       });
     };
     loadDetailMinutes();
+    // Keep the detail minute chart live: refresh ~every 45s in-session
+    // (tickTimers calls this; previously minutes loaded once on open,
+    // so a page opened pre-open showed yesterday all day).
+    let lastDetailMinAt = Date.now();
+    S.detailMinutesRefresh = () => {
+      if (!S.detail || S.detail.code !== d.code) return;
+      if (Date.now() - lastDetailMinAt < 45000) return;
+      lastDetailMinAt = Date.now();
+      loadDetailMinutes();
+    };
     // insti table: 今日 + 近5/10/20日累計 summary, then daily rows with ▲▼
     const instiBox = $('insti-box');
     if (instiBox && c.series && c.series.length) {
@@ -4619,7 +4646,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.35（2026-12-22）・伺服器企鵝只買科技股：買進限電子八大類（依官方產業別），取消非科技股・高分例外、無產業資料不買，明日策略預覽同步只列科技股預計買進（舊預覽自動重算）；本機企鵝與 App 企鵝不變・伺服器企鵝改 09:15 開始操作：決策掃描 09:15–13:00 每 5 分鐘共 46 班與卡位提醒同步（原 09:30 起 43 班），交易窗 09:15–13:35、只用掃描當下看到的價格、錯過班次標未執行不補單、漲停不追；本機企鵝與 App 企鵝不變・策略紙上驗證：企鵝頁新增「策略紙上驗證」卡，A 原策略（價格×均價線）與 C 合併策略（價格穿越＋五分MA確認）以相同進出場規則（訊號K棒收盤進場、反向訊號/停損-3%/停利+6%/13:25出場、含手續費與當沖稅、買訊風報比<1不進場）在伺服器即時紙上對跑 10 個交易日，顯示交易數/勝率/平均報酬/日等權複利/最大回撤與今日交易明細，錯過班次不補單；紙上驗證・虛擬・非投資建議・五分MA5×均價線訊號：新增「五分MA站上/跌破均價線」盤中訊號——5 分 K 的 MA5 穿越均價線才確認（最早 09:30），價格已先穿越時 MA 穿越只作「五分MA確認」不重複通知，盤整中的價格穿越被 MA 確認即升級通知（鴻海 12/21 09:45 買點於 09:55 被五分MA確認，較原後續突破確認 10:05 更早）；同受盤整洗盤/反轉加強/風報比門檻，中華電盤整日通知數不增加；個股分時圖訊號開啟時橘線為五分MA5・低風報比標記首載即顯示：修正「低」字要點進個股才出現的問題——舊評分快取（無風報比欄位）不再沿用、自動重算補齊，伺服器同步資料新增全池風報比，開頁即標示，不必等本機評分算完・自選低風報比標記：自選股磚名稱前加「低」字代表目前價位建議風險報酬比低於 2:1（與排行同一規則：點按/停留可看比率，評分算完後顯示，資料不足不標）・排行低風報比標記：成交值/分數/漲幅排行中，名稱前加「低」字代表目前價位建議風險報酬比低於 2:1（點按/停留可看比率，評分算完後顯示，資料不足不標）・排行切換：成交值排行旁新增「成交值｜分數｜漲幅」切換（分數＝前200池依評分高至低，評分未出/資料不足排最後；漲幅＝依今日漲幅排序；選過的模式會記住當預設）・緊急修正：首次開啟時若股票清單抓取被中斷，排行池可能整天只剩上櫃股（已修正：清單快取改以成交值覆蓋率驗收、異常快取自動重抓、上市候選為零時自動重試）；美股評分修復（FinMind 美股欄位大小寫不符導致評分永遠載入中，現已正常顯示並快取）；法人資料未發布日改為 30 分鐘內只探測一次，不再重複抓取；上櫃快照索引與結算報價去重，開頁更省流量・效能瘦身：伺服器同步改依 5 分鐘發布節奏輪詢（盤中 2 分鐘、盤外 5 分鐘、背景分頁不抓）、評分只在完成K棒變化時重算（盤中僅更新形成K棒）、詳情切換只抓該檔報價、非顯示頁面不重繪、開頁先讀伺服器精選省去本機重算、美股報價合併抓取、分線快取延長、融券/主力/EPS 加快取；移除抓不到的期貨卡（期交所來源未開放跨站讀取）・盤整訊號突破升級：盤整區間的均價線穿越訊號若 60 分鐘內順勢走出 ≥1% 且未跌回均價線另一側，升級為「後續突破確認」卡位點並通知（區間門檻改依時間分級 1.0%/1.2%/1.5%，早盤不再誤埋真突破；鴻海 09:45 買點於 10:05 升級確認）・改名「達達即時看盤」：網站品牌、標題與分享卡同步更名，補上搜尋引擎說明（meta/robots/sitemap）讓 Google 找得到，網址不變・企鵝掃描狀態分清楚：企鵝頁新增「伺服器掃描（定時執行・不需開頁面）」區塊，顯示伺服器卡位（46 班）與企鵝（43 班）每班已執行/未執行與上次/下次時間；本機掃描格改名「本機企鵝掃描（頁面開啟才執行）」，伺服器企鵝啟動後本機紀錄收進「本機企鵝（舊）」；伺服器企鵝啟動前的班次標「待啟動」不算未執行；伺服器資料逾時顯示「伺服器資料未到・本機模式」・盤後K棒快取：收盤後官方日K未發布前，今日K棒以收盤價暫代並存入快取（金色虛框標示），抓不到資料時用快取顯示，官方資料到達後自動替換，隔天早上重開也還在・伺服器同步掃描：伺服器每 5 分鐘掃描發布共用資料，所有裝置看到同一份精選/卡位/訊號/企鵝（伺服器企鵝 12/22 09:30 啟動），伺服器資料逾時自動退回本機計算並標示・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數/卡位提醒僅科技股（電子八大類，依證交所/櫃買官方產業別，無產業資料者不提醒並註記檔數）/通知清單只顯示最新 10 則，其餘收在「更多」裡，未讀藏在更多裡時按鈕會註記未讀數/緊盯：自選頁查詢下方挑特別關注的股票，轉強/轉弱（盤中訊號、型態轉強、評分站上60/跌破40、跌破十日線）即時通知，企鵝頁有緊盯通知清單/訊號跨裝置一致：盤中訊號與緊盯訊號事件依當日全部分線重算合併，晚開頁面也重建同一份清單，10 分鐘前的舊訊號只列清單不跳通知；精選範圍釘在基準日快照；企鵝成交與卡位提醒仍以掃描當下為準、錯過不補單/盤中訊號通知僅科技股（電子八大類，依官方產業別，無產業資料者不通知並註記檔數；緊盯通知不受篩選影響，個股詳情盤中標記照常顯示/當沖精選五檔已移除（2026-12-21 使用者：參考性不大）/盤中訊號品質門檻：反向訊號 30 分鐘內需量比 ≥2.5× 且收盤離均價線 ≥0.3% 才確認；當日區間門檻依時間分級（10:00 前 1.0%、11:00 前 1.2%、之後 1.5%）且貼著均價線的穿越訊號屬盤整洗盤，只在個股圖灰色標記、不進盤中/緊盯通知，真突破區間（收盤超出當日高低點 ≥0.3%）才通知；盤整穿越後 60 分鐘內順勢 ≥1% 且未跌回均價線另一側者升級為後續突破確認卡位點並通知；買訊風險報酬比 <1:1 只列清單標「風報比低」，不計未讀不跳通知；盤整日交替訊號 ≥4 次時詳情清單頂部顯示盤整洗盤摘要/掃描池擴大為成交值前200（卡位提醒、企鵝候選、大戶比對、每日精選與成交值排行皆為前200；今日精選存檔不變，下一輪重算起用前200池）。';
+    $('about-version').textContent = '網頁版 v1.1.36（2026-12-22）・開盤分時圖修正：開盤初期今日分線不足 5 根時不再誤顯示昨日走勢，詳情分時圖盤中每 45 秒自動更新，今日資料未到時標示更新中・伺服器企鵝只買科技股：買進限電子八大類（依官方產業別），取消非科技股・高分例外、無產業資料不買，明日策略預覽同步只列科技股預計買進（舊預覽自動重算）；本機企鵝與 App 企鵝不變・伺服器企鵝改 09:15 開始操作：決策掃描 09:15–13:00 每 5 分鐘共 46 班與卡位提醒同步（原 09:30 起 43 班），交易窗 09:15–13:35、只用掃描當下看到的價格、錯過班次標未執行不補單、漲停不追；本機企鵝與 App 企鵝不變・策略紙上驗證：企鵝頁新增「策略紙上驗證」卡，A 原策略（價格×均價線）與 C 合併策略（價格穿越＋五分MA確認）以相同進出場規則（訊號K棒收盤進場、反向訊號/停損-3%/停利+6%/13:25出場、含手續費與當沖稅、買訊風報比<1不進場）在伺服器即時紙上對跑 10 個交易日，顯示交易數/勝率/平均報酬/日等權複利/最大回撤與今日交易明細，錯過班次不補單；紙上驗證・虛擬・非投資建議・五分MA5×均價線訊號：新增「五分MA站上/跌破均價線」盤中訊號——5 分 K 的 MA5 穿越均價線才確認（最早 09:30），價格已先穿越時 MA 穿越只作「五分MA確認」不重複通知，盤整中的價格穿越被 MA 確認即升級通知（鴻海 12/21 09:45 買點於 09:55 被五分MA確認，較原後續突破確認 10:05 更早）；同受盤整洗盤/反轉加強/風報比門檻，中華電盤整日通知數不增加；個股分時圖訊號開啟時橘線為五分MA5・低風報比標記首載即顯示：修正「低」字要點進個股才出現的問題——舊評分快取（無風報比欄位）不再沿用、自動重算補齊，伺服器同步資料新增全池風報比，開頁即標示，不必等本機評分算完・自選低風報比標記：自選股磚名稱前加「低」字代表目前價位建議風險報酬比低於 2:1（與排行同一規則：點按/停留可看比率，評分算完後顯示，資料不足不標）・排行低風報比標記：成交值/分數/漲幅排行中，名稱前加「低」字代表目前價位建議風險報酬比低於 2:1（點按/停留可看比率，評分算完後顯示，資料不足不標）・排行切換：成交值排行旁新增「成交值｜分數｜漲幅」切換（分數＝前200池依評分高至低，評分未出/資料不足排最後；漲幅＝依今日漲幅排序；選過的模式會記住當預設）・緊急修正：首次開啟時若股票清單抓取被中斷，排行池可能整天只剩上櫃股（已修正：清單快取改以成交值覆蓋率驗收、異常快取自動重抓、上市候選為零時自動重試）；美股評分修復（FinMind 美股欄位大小寫不符導致評分永遠載入中，現已正常顯示並快取）；法人資料未發布日改為 30 分鐘內只探測一次，不再重複抓取；上櫃快照索引與結算報價去重，開頁更省流量・效能瘦身：伺服器同步改依 5 分鐘發布節奏輪詢（盤中 2 分鐘、盤外 5 分鐘、背景分頁不抓）、評分只在完成K棒變化時重算（盤中僅更新形成K棒）、詳情切換只抓該檔報價、非顯示頁面不重繪、開頁先讀伺服器精選省去本機重算、美股報價合併抓取、分線快取延長、融券/主力/EPS 加快取；移除抓不到的期貨卡（期交所來源未開放跨站讀取）・盤整訊號突破升級：盤整區間的均價線穿越訊號若 60 分鐘內順勢走出 ≥1% 且未跌回均價線另一側，升級為「後續突破確認」卡位點並通知（區間門檻改依時間分級 1.0%/1.2%/1.5%，早盤不再誤埋真突破；鴻海 09:45 買點於 10:05 升級確認）・改名「達達即時看盤」：網站品牌、標題與分享卡同步更名，補上搜尋引擎說明（meta/robots/sitemap）讓 Google 找得到，網址不變・企鵝掃描狀態分清楚：企鵝頁新增「伺服器掃描（定時執行・不需開頁面）」區塊，顯示伺服器卡位（46 班）與企鵝（43 班）每班已執行/未執行與上次/下次時間；本機掃描格改名「本機企鵝掃描（頁面開啟才執行）」，伺服器企鵝啟動後本機紀錄收進「本機企鵝（舊）」；伺服器企鵝啟動前的班次標「待啟動」不算未執行；伺服器資料逾時顯示「伺服器資料未到・本機模式」・盤後K棒快取：收盤後官方日K未發布前，今日K棒以收盤價暫代並存入快取（金色虛框標示），抓不到資料時用快取顯示，官方資料到達後自動替換，隔天早上重開也還在・伺服器同步掃描：伺服器每 5 分鐘掃描發布共用資料，所有裝置看到同一份精選/卡位/訊號/企鵝（伺服器企鵝 12/22 09:30 啟動），伺服器資料逾時自動退回本機計算並標示・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數/卡位提醒僅科技股（電子八大類，依證交所/櫃買官方產業別，無產業資料者不提醒並註記檔數）/通知清單只顯示最新 10 則，其餘收在「更多」裡，未讀藏在更多裡時按鈕會註記未讀數/緊盯：自選頁查詢下方挑特別關注的股票，轉強/轉弱（盤中訊號、型態轉強、評分站上60/跌破40、跌破十日線）即時通知，企鵝頁有緊盯通知清單/訊號跨裝置一致：盤中訊號與緊盯訊號事件依當日全部分線重算合併，晚開頁面也重建同一份清單，10 分鐘前的舊訊號只列清單不跳通知；精選範圍釘在基準日快照；企鵝成交與卡位提醒仍以掃描當下為準、錯過不補單/盤中訊號通知僅科技股（電子八大類，依官方產業別，無產業資料者不通知並註記檔數；緊盯通知不受篩選影響，個股詳情盤中標記照常顯示/當沖精選五檔已移除（2026-12-21 使用者：參考性不大）/盤中訊號品質門檻：反向訊號 30 分鐘內需量比 ≥2.5× 且收盤離均價線 ≥0.3% 才確認；當日區間門檻依時間分級（10:00 前 1.0%、11:00 前 1.2%、之後 1.5%）且貼著均價線的穿越訊號屬盤整洗盤，只在個股圖灰色標記、不進盤中/緊盯通知，真突破區間（收盤超出當日高低點 ≥0.3%）才通知；盤整穿越後 60 分鐘內順勢 ≥1% 且未跌回均價線另一側者升級為後續突破確認卡位點並通知；買訊風險報酬比 <1:1 只列清單標「風報比低」，不計未讀不跳通知；盤整日交替訊號 ≥4 次時詳情清單頂部顯示盤整洗盤摘要/掃描池擴大為成交值前200（卡位提醒、企鵝候選、大戶比對、每日精選與成交值排行皆為前200；今日精選存檔不變，下一輪重算起用前200池）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
@@ -4765,6 +4792,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
         if (S.detail && S.detail.kind === 'tw') {
           renderDetailHead();
           if (S.detailChartRefresh) S.detailChartRefresh();
+          if (S.detailMinutesRefresh) S.detailMinutesRefresh();
         }
       } catch (e) { /* next tick retries */ }
     }

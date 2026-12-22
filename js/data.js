@@ -854,7 +854,12 @@
       const url = 'https://ws.api.cnyes.com/ws/api/v1/charting/history?symbol=' + symbol + '&resolution=1&from=' + (now - days * 86400) + '&to=' + now;
       try {
         const v = parseCnyesCharting(await fetchJson(url), prevClose);
-        if (v && v.points.length >= 5) {
+        // Early session: Cnyes returns only today's forming bars (1–4
+        // points before ~09:04). Accept them — the old >=5 gate made
+        // fetchMinutes return null at the open and charts silently
+        // kept yesterday's session (user report 2026-12-22 09:01).
+        const lastPt = v && v.points.length ? v.points[v.points.length - 1] : null;
+        if (v && (v.points.length >= 5 || (lastPt && TT.taipeiDateIso(lastPt.epochSec) === todayIso()))) {
           minutesCache.set(symbol, { at: Date.now(), value: v });
           return v;
         }

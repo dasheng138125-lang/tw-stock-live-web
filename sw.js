@@ -13,6 +13,7 @@
 // v29: server sync feed (2026-12-21) — web renders shared server picks/alerts/signals/penguin when live_feed.json is fresh.
 // v31: scan pool expanded 成交值 Top100 -> Top200 (user 2026-12-21 12:42) — 卡位提醒/penguin/大戶/每日精選 pools, ranking Top 200, quote batches <=40 paced, pool cache size-guarded so a Top100 cache never poses as Top200; today's picks archive untouched (wider pool from next recompute).
 // v30: intraday signal quality gate (user 2026-12-21) — 30-min whipsaw guard (vol ≥2.5× + ≥0.3% beyond VWAP), range-bound （盤整洗盤） markers dimmed and excluded from notifications, buy R:R <1:1 list-only （風報比低， no badge/toast), range alternation summary on detail. (App wiring rode the v29 commit; v30 ships the engine/chart/css so caches refresh.)
+// v45: open-session minute chart fix — fetchMinutes/MinuteStore accept today's first 1-4 forming bars (was >=5 gate -> yesterday's chart at open), detail minutes refresh every 45s in-session, stale-date label shows 今日分時資料更新中.
 // v44: server penguin buys TECH ONLY (user 2026-12-22 07:18 「企鵝一樣改成都是買科技股」) — decide opts.techOnly8 gates buys to 電子八大類 via industry_map (非科技股・高分例外 lane removed server-side, missing-industry excluded); 明日策略預覽 mirrors the rule and pre-rule saved previews are invalidated/recomputed; local/APK penguins unchanged.
 // v43: server penguin starts 09:15 (user 2026-12-22 07:09) — server decision scans 09:15–13:00 (46 slots, aligned with 卡位）, grid/labels updated, local/APK penguins unchanged; strategy paper validation card （策略紙上驗證） on the penguin page: A vs C forward paper ledgers from data/paper_validation.json, 10 trading days from 2026-12-22.
 // v42: MA5×VWAP intraday signal (user 2026-12-21 20:28 「用5分K的MA5做」) — 五分MA站上/跌破均價線： MA5 of 5-min closes crossing VWAP (earliest 09:30), same whipsaw/range/follow-through/R:R gates with MA5-vs-VWAP distances; an MA cross within 30 min after a price cross confirms it （五分MA確認， range price crosses upgrade at the MA bar) instead of notifying twice; detail minute chart draws the orange 五分MA5 line with the signal toggle. Server scanner inherits via the shared engine.
@@ -25,7 +26,7 @@
 // v35: range-signal breakout upgrade (user 2026-12-21 15:17, 2317 09:45 cross was the real 卡位 entry buried by the range gate) — time-scaled range threshold (1.0%/1.2%/1.5%) + follow-through upgrade (≥1% within 60 min without a VWAP give-back → breakout-confirmed, notifies from the upgrade bar).
 // v34: rebrand to 達達即時看盤 + SEO (user 2026-12-21) — title/meta/OG/JSON-LD, robots.txt + sitemap.xml, noscript intro; URL unchanged.
 // v32: post-close K-bar bridge + close-bar cache (user 2026-12-21 14:15) — after 13:30 today's candle no longer vanishes while STOCK_DAY lags: synthesized from the quote OHLC, persisted to localStorage, replaced by the official bar on arrival; bars cache no longer freezes on savedDate===today.
-const CACHE = 'twstock-web-v44';
+const CACHE = 'twstock-web-v45';
 const SHELL = [
   './', './index.html', './css/app.css?v=43',
   './js/indicators.js?v=43', './js/score.js?v=43', './js/verdict.js?v=43', './js/livejudge.js?v=43', './js/intradaysignals.js?v=43', './js/tightwatch.js?v=43',
