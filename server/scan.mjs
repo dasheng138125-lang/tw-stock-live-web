@@ -592,8 +592,24 @@ async function buildMarket() {
       label = E.BullBear.labelOf(total);
     }
     const tq = quoteOf('t00');
+    // 大盤風報比 (user 2026-12-22): same isIndex verdict as web;
+    // live price re-prices the ratio intraday so the <2:1 pressure
+    // alert can cross during the session.
+    let indexRR = null;
+    try {
+      const v = E.PatternVerdict.analyze(liveBars, ind, base, null, false, true);
+      const adv = v && v.priceAdvice;
+      if (adv && adv.stopPrice && adv.riskRewardTargetPrice) {
+        const price = tq ? (tq.livePrice ?? tq.price) : liveBars[liveBars.length - 1].close;
+        const rr = price > adv.stopPrice
+          ? (adv.riskRewardTargetPrice - price) / (price - adv.stopPrice) : 0;
+        indexRR = { rr: Math.round(rr * 100) / 100, price,
+          target: adv.riskRewardTargetPrice, targetKind: adv.riskRewardTargetKind,
+          stop: adv.stopPrice, dataDate: liveBars[liveBars.length - 1].date };
+      }
+    } catch (e) { /* index RR optional in feed */ }
     return { score: total, label, baseTotal: base.total, breadthPct: breadth,
-      dataDate: liveBars[liveBars.length - 1].date,
+      dataDate: liveBars[liveBars.length - 1].date, indexRR,
       taiex: tq ? { price: tq.livePrice ?? tq.price, changePct: D.quoteChangePct(tq) } : null };
   } catch (e) { log('market score failed: ' + e.message); return null; }
 }
