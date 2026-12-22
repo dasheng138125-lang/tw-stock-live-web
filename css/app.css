@@ -347,6 +347,7 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
 .sig-chip.up { background: #b71c1c; color: #fff; }
 .sig-chip.down { background: #1b5e20; color: #fff; }
 .sig-chip.range { background: #555b63; color: #d7dae0; }
+.sig-chip.early { background: #b8860b; color: #fff; }
 .sig-desc { color: var(--text); }
 .sig-row.range { opacity: .62; }
 .sig-range-summary {

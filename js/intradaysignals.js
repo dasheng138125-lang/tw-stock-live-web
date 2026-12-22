@@ -65,6 +65,29 @@
 //     across VWAP for price crosses; MA5 back across VWAP aborts an MA
 //     signal's upgrade watch), tech-only notifications, buy R:R<1
 //     list-only downgrade, replay convergence, 緊盯 eligibility.
+// Early lane 開盤搶先 (user 2026-12-22: 「前面的空窗期用一分K，後面
+// 25分用五分K，這樣來輔佐」 — 4979 spiked 09:18–09:24, first 5-min
+// buy only 09:25 @322 near the top): 1-min bars cover ONLY 09:00–09:25,
+// then the 5-min engine takes over unchanged. Opt-in via
+// {earlyLane:true} so paper validation A/C keep their exact rules.
+// Triggers (first per side per day, closed 1-min bars):
+//  - 開盤搶先・一分突破/跌破： close beyond the opening-range extreme
+//    (minutes 3–10, skipping opening-auction noise) after 09:08, with
+//    close and 1-min MA5 on the signal side of VWAP;
+//  - 開盤搶先・一分MA守住： 1-min MA5 on the signal side of VWAP for 2
+//    consecutive bars, close beyond VWAP and moving with the signal.
+// Anti-chase gates: 3-min momentum ≥0.5%, last-3-min volume ≥0.8× the
+// post-opening baseline (not collapsing), close ≤1.5% beyond VWAP,
+// move vs prevClose within [0%, +4%] (buy) / [−4%, 0%] (sell) — a stock
+// already +5% by 09:10 is chasing, not 卡位. Tuned on 2026-12-22
+// Top200 replay (n=78, win 33%, avg +0.36% net, entry 0.60% cheaper
+// than first 5-min buy; 4979 09:19 @304.5 vs 09:25 @322).
+// Handoff: a same-side 5-min signal within 35 min after an early
+// marker merges into it as 五分確認 (no double notify); opposite
+// 5-min signals still stand (exit logic). Notification: tech-only
+// (existing gate) and buy R:R ≥2:1 (mergeSignals), once/stock/day;
+// early markers first seen >10 min after their bar are replay
+// overlays — list/chart only, never toast, never count unread.
 // (k) confirmation merge: an MA cross within 30 min after a same-side
 //     price cross （站上/跌破均價線、回測均價線守住） confirms that marker
 //     instead of notifying twice — the price-cross marker gains
@@ -109,6 +132,10 @@
   const VWAP_CROSS_TYPES = PRICE_CROSS_TYPES.concat(MA_CROSS_TYPES);
   const BREAKOUT_TYPES = ['開盤區間突破', '爆量突破', '跌破開盤低點'];
   const MA_CONFIRM_SEC = 1800;
+  const EARLY_END_SEC = 25 * 60;      // lane closes 09:25, 5-min takes over
+  const EARLY_HANDOFF_SEC = 35 * 60;  // 5-min confirm merge window
+  const EARLY_TYPES = ['開盤搶先・一分突破', '開盤搶先・一分MA守住',
+    '開盤搶先・一分跌破', '開盤搶先・一分MA失守'];
 
   function fmtPrice(v) {
     if (v == null || !isFinite(v)) return '—';
@@ -400,13 +427,112 @@
     return out;
   }
 
+  // 1-min early lane (09:00–09:25 only). Points are 1-min bars
+  // (epochSec = bar time); only bars at/before 09:25 are read, so the
+  // marker set is final once 09:25 passes and identical on every
+  // device holding the same minutes (replay overlay = live result).
+  function earlyMarkers(points, sessionStartEpoch, prevClose) {
+    const bars = (points || []).filter(p => p.close > 0 &&
+      p.epochSec >= sessionStartEpoch && p.epochSec <= sessionStartEpoch + EARLY_END_SEC)
+      .slice().sort((a, b) => a.epochSec - b.epochSec);
+    if (bars.length < 6) return [];
+    let pv = 0, vv = 0;
+    const vw = [], ma = [];
+    bars.forEach((b, i) => {
+      if (b.volume > 0) { pv += ((b.high + b.low + b.close) / 3) * b.volume; vv += b.volume; }
+      vw.push(vv > 0 ? pv / vv : null);
+      ma.push(i >= 4 ? bars.slice(i - 4, i + 1).reduce((s, x) => s + x.close, 0) / 5 : null);
+    });
+    const out = [];
+    for (const buy of [true, false]) {
+      for (let i = 5; i < bars.length; i++) {
+        const b = bars[i];
+        if (vw[i] == null || ma[i] == null || ma[i - 1] == null || vw[i - 1] == null) continue;
+        const rangeBars = bars.slice(3, Math.min(i, 11));
+        if (!rangeBars.length) continue;
+        const rangeExtreme = buy ? Math.max(...rangeBars.map(x => x.high))
+                                 : Math.min(...rangeBars.map(x => x.low));
+        const brk = i >= 8 && (buy
+          ? (b.close > rangeExtreme && b.close > vw[i] && ma[i] > vw[i])
+          : (b.close < rangeExtreme && b.close < vw[i] && ma[i] < vw[i]));
+        const hold = buy
+          ? (ma[i] > vw[i] && ma[i - 1] > vw[i - 1] && b.close > vw[i] && b.close > bars[i - 1].close)
+          : (ma[i] < vw[i] && ma[i - 1] < vw[i - 1] && b.close < vw[i] && b.close < bars[i - 1].close);
+        if (!brk && !hold) continue;
+        const mom = buy ? b.close / bars[i - 3].close - 1 : 1 - b.close / bars[i - 3].close;
+        if (mom < 0.005) continue;
+        const last3 = bars.slice(i - 2, i + 1).reduce((s, x) => s + (x.volume || 0), 0) / 3;
+        const base = bars.slice(3, Math.max(3, i - 2));
+        const baseAvg = base.length ? base.reduce((s, x) => s + (x.volume || 0), 0) / base.length : 0;
+        const volMult = baseAvg > 0 ? last3 / baseAvg : null;
+        if (volMult == null || volMult < 0.8) continue;
+        const dist = buy ? b.close / vw[i] - 1 : 1 - b.close / vw[i];
+        if (dist > 0.015) continue; // anti-chase: already far beyond VWAP
+        if (prevClose > 0) {
+          const gain = buy ? b.close / prevClose - 1 : 1 - b.close / prevClose;
+          if (gain < 0 || gain > 0.04) continue; // anti-chase gain cap
+        }
+        const type = brk ? (buy ? '開盤搶先・一分突破' : '開盤搶先・一分跌破')
+                         : (buy ? '開盤搶先・一分MA守住' : '開盤搶先・一分MA失守');
+        out.push({
+          epochSec: b.epochSec, buy, type, early: true, price: b.close,
+          volMult, strength: 1.2 + Math.min(2, mom * 100),
+          notifyEligible: true, quality: 'early',
+          vwap: vw[i], ma5: ma[i],
+          reason: (brk
+            ? (buy ? '一分K突破開盤區間高點 ' : '一分K跌破開盤區間低點 ') + fmtPrice(rangeExtreme)
+            : (buy ? '一分MA5站上均價線守住' : '一分MA5跌破均價線未收回')) +
+            '，均價線 ' + fmtPrice(vw[i]) + '，3分鐘動能 ' + (mom * 100).toFixed(1) +
+            '%，量比 ' + volMult.toFixed(1) + '×（開盤搶先・1分K，09:25後以五分K確認）'
+        });
+        break; // first per side per day
+      }
+    }
+    return out.sort((a, b) => a.epochSec - b.epochSec);
+  }
+
+  // Handoff at 09:25: a same-side 5-min signal within 35 min after an
+  // early marker is its confirmation, not a second signal — merge it
+  // into the early marker （五分確認 note, no double notify). Opposite
+  // signals and later same-side signals stand on their own.
+  function mergeEarlyHandoff(markers, sessionStartEpoch) {
+    const sorted = (markers || []).slice().sort((a, b) => a.epochSec - b.epochSec);
+    const out = [];
+    for (const m of sorted) {
+      if (!m.early) {
+        const target = [...out].reverse().find(p => p.early && p.buy === m.buy &&
+          m.epochSec - p.epochSec <= EARLY_HANDOFF_SEC && p.fiveConfirmedEpochSec == null);
+        // An opposite marker between early and this one breaks the
+        // confirmation chain (the early thesis already flipped).
+        const flipped = target && out.some(p => p.buy !== m.buy &&
+          p.epochSec > target.epochSec && p.epochSec < m.epochSec);
+        if (target && !flipped) {
+          target.fiveConfirmedEpochSec = m.epochSec;
+          target.fiveConfirmedPrice = m.price;
+          if (!target.reason.includes('五分確認')) {
+            target.reason += '；五分確認（' + hmOf(m.epochSec, sessionStartEpoch) +
+              ' ' + m.type + ' 價 ' + fmtPrice(m.price) + '）';
+          }
+          continue;
+        }
+      }
+      out.push(m);
+    }
+    return out;
+  }
+
   function compute(points, sessionStartEpoch, opts) {
     const prevClose = opts == null ? null
       : (typeof opts === 'number' ? opts : (opts.prevClose != null ? opts.prevClose : null));
     const maCrossEnabled = !(opts && opts.maCross === false);
     const onlyMaCross = !!(opts && opts.onlyMaCross);
+    const earlyLane = !!(opts && opts.earlyLane);
     const bars = aggregate(points, sessionStartEpoch);
-    if (bars.length < 4) return [];
+    if (bars.length < 4) {
+      // Before ~09:20 there are not enough closed 5-min bars; the
+      // 1-min early lane is exactly the gap-filler for this window.
+      return earlyLane ? earlyMarkers(points, sessionStartEpoch, prevClose) : [];
+    }
     const accepted = [];
     let pending = null;
     const orBars = bars.slice(0, 3);
@@ -656,8 +782,11 @@
     // MA confirmation merge runs before follow-through upgrades: an MA
     // cross is itself a confirmation, so a range price cross it
     // confirms upgrades at the MA bar (not only after a later 1% move).
-    return dedupeAndCap(applyUpgrades(
+    const fiveMin = dedupeAndCap(applyUpgrades(
       mergeMaConfirmations(accepted, sessionStartEpoch), bars, sessionStartEpoch));
+    if (!earlyLane) return fiveMin;
+    return mergeEarlyHandoff(
+      earlyMarkers(points, sessionStartEpoch, prevClose).concat(fiveMin), sessionStartEpoch);
   }
 
   // Marker chip layout — port of MinuteMath.layoutMarkerChips (v43):
@@ -703,7 +832,11 @@
   // bar k without leaking its prices into bar k's VWAP).
   function replay(points, sessionStartEpoch, opts) {
     const bars = aggregate(points, sessionStartEpoch);
-    if (bars.length < 4) return [];
+    if (bars.length < 4) {
+      return (opts && opts.earlyLane)
+        ? earlyMarkers(points, sessionStartEpoch,
+            opts.prevClose != null ? opts.prevClose : null) : [];
+    }
     const pts = (points || []).filter(p => p.close > 0 && p.epochSec >= sessionStartEpoch)
       .slice().sort((a, b) => a.epochSec - b.epochSec);
     const byKey = new Map();
@@ -726,9 +859,23 @@
     }
     // Union-level MA merge (safety): a standalone MA marker from one
     // prefix and its price cross from another must still converge to
-    // the single confirmed marker on every device.
-    return mergeMaConfirmations(
+    // the single confirmed marker on every device. Early-lane markers
+    // join here too (their 09:25 handoff merge runs last, so a 5-min
+    // confirmation from any prefix folds into the early marker).
+    let merged = mergeMaConfirmations(
       [...byKey.values()].sort((a, b) => a.epochSec - b.epochSec), sessionStartEpoch);
+    if (opts && opts.earlyLane) {
+      const early = earlyMarkers(points, sessionStartEpoch,
+        opts.prevClose != null ? opts.prevClose : null);
+      // Prefer the prefix-computed early marker when present (it may
+      // already carry the 五分確認 note); add any the prefixes missed
+      // (early bars before the first 4-bar prefix closes).
+      for (const e of early) {
+        if (!merged.some(m => m.early && m.buy === e.buy)) merged.push(e);
+      }
+      merged = mergeEarlyHandoff(merged, sessionStartEpoch);
+    }
+    return merged;
   }
 
   // Merge replayed signal records into the stored list by signal id
@@ -776,6 +923,13 @@
     if (!r) return 'normal';
     if (r.rangeBound || r.quality === 'range') return 'range';
     const rr = recordRR(r);
+    // 開盤搶先 buys notify only at the standing 2:1 gate (unknown R:R
+    // is list-only — an unmeasured early entry never toasts).
+    if (r.early && r.side === 'BUY' && (rr == null || rr < 2)) return 'lowRR';
+    // Early sells are display-only for now: 2026-12-22 replay exits on
+    // them would have whipsawed (win 14% as a short proxy); they stay
+    // on chart/list as 開盤搶先 warnings, never toast.
+    if (r.early && r.side === 'SELL') return 'lowRR';
     if (r.side === 'BUY' && rr != null && rr < 1) return 'lowRR';
     return 'normal';
   }
@@ -801,6 +955,14 @@
       // signals likewise notify from the MA bar (confirmedEpochSec).
       const freshAt = Math.max(r.epochSec || 0, r.upgradedEpochSec || 0, r.confirmedEpochSec || 0) || r.epochSec;
       if (!prev) {
+        // Early-lane replay overlay: an early marker first seen long
+        // after its bar (e.g. tonight reviewing this morning) is for
+        // inspection only — no toast, no unread count, labeled 回放.
+        if (r.early && r.epochSec != null && nowSec - r.epochSec > win) {
+          r.replay = true;
+          r.countsUnread = false;
+          if (r.desc && !r.desc.includes('回放')) r.desc += '・回放標記（非即時通知）';
+        }
         byId.set(r.id, r);
         fresh.push(r);
         if (level === 'normal' && freshAt != null && nowSec - freshAt <= win) notify.push(r);
@@ -814,7 +976,10 @@
         prev.rangeBound = false;
         prev.quality = r.quality || prev.quality || 'normal';
         prev.lowRR = level === 'lowRR';
-        prev.countsUnread = level === 'normal';
+        prev.countsUnread = prev.replay ? false : level === 'normal';
+        if (r.early) prev.early = true;
+        if (r.fiveConfirmedEpochSec != null) prev.fiveConfirmedEpochSec = r.fiveConfirmedEpochSec;
+        if (r.fiveConfirmedPrice != null) prev.fiveConfirmedPrice = r.fiveConfirmedPrice;
         if (prev.epochSec == null && r.epochSec != null) prev.epochSec = r.epochSec;
         const newlyUpgraded = r.upgradedEpochSec != null && prev.upgradedEpochSec == null;
         if (r.upgradedEpochSec != null) prev.upgradedEpochSec = r.upgradedEpochSec;
@@ -843,8 +1008,8 @@
     return hm + ' ' + side + '・' + m.type + '・價 ' + fmtPrice(m.price) + '・' + m.reason;
   }
 
-  const api = { compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, dedupeAndCap, mergeMaConfirmations, layoutMarkerChips, describe, fmtPrice, fmtMult,
-    WHIPSAW_SEC, WHIPSAW_VOL_MULT, WHIPSAW_VWAP_DIST, RANGE_PCT_MAX, RANGE_VWAP_DIST, BREAKOUT_BEYOND, UPGRADE_WINDOW_SEC, UPGRADE_MOVE, MA_CONFIRM_SEC, rangeThresholdPct, VWAP_CROSS_TYPES, PRICE_CROSS_TYPES, MA_CROSS_TYPES, BREAKOUT_TYPES };
+  const api = { compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, layoutMarkerChips, describe, fmtPrice, fmtMult,
+    WHIPSAW_SEC, WHIPSAW_VOL_MULT, WHIPSAW_VWAP_DIST, RANGE_PCT_MAX, RANGE_VWAP_DIST, BREAKOUT_BEYOND, UPGRADE_WINDOW_SEC, UPGRADE_MOVE, MA_CONFIRM_SEC, EARLY_END_SEC, EARLY_HANDOFF_SEC, EARLY_TYPES, rangeThresholdPct, VWAP_CROSS_TYPES, PRICE_CROSS_TYPES, MA_CROSS_TYPES, BREAKOUT_TYPES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.IntradaySignals = api;
 })(typeof window !== 'undefined' ? window : globalThis);

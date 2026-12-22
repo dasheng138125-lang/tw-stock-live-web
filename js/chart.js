@@ -531,7 +531,7 @@
     if (markers.length && global.IntradaySignals) {
       ctx.font = 'bold 10px sans-serif';
       const anchors = markers.map(m => {
-        const label = opts.indexMode ? (m.buy ? '轉強' : '轉弱') : (m.buy ? '買' : '賣');
+        const label = opts.indexMode ? (m.buy ? '轉強' : '轉弱') : (m.early ? (m.buy ? '搶買' : '搶賣') : (m.buy ? '買' : '賣'));
         return { m, label, x: xOf(m.epochSec), y: yOf(m.price), buy: m.buy, chipW: ctx.measureText(label).width + 10, chipH: 15 };
       });
       const chips = global.IntradaySignals.layoutMarkerChips(anchors, w - padR - padL, h - padT - padB, 7, 2)
@@ -540,7 +540,7 @@
         const c = chips[i];
         // Range-bound （盤整洗盤） markers stay visible but gray/dimmed:
         // they are reference noise, not actionable signals.
-        const color = (a.m && (a.m.rangeBound || a.m.notifyEligible === false)) ? '#7d838d' : (a.buy ? UP : DOWN);
+        const color = (a.m && (a.m.rangeBound || a.m.notifyEligible === false)) ? '#7d838d' : (a.m && a.m.early ? '#b8860b' : (a.buy ? UP : DOWN));
         // triangle at anchor point
         ctx.fillStyle = color;
         ctx.beginPath();

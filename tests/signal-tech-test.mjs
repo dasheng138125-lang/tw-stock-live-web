@@ -147,7 +147,7 @@ check('app missing-industry note in signal list', app.includes('產業資料不�
 check('card subtitle 僅科技股', app.includes('盤中訊號通知・僅科技股（電子八大類）（虛擬）'));
 check('card note states gate + tight/markers exempt',
   app.includes('緊盯股票的轉強/轉弱走「緊盯通知」，不受科技股篩選影響（盤整洗盤訊號同樣不進緊盯通知）；個股詳情的盤中標記照常顯示'));
-check('detail path still computes markers directly', app.includes('IntradaySignals.compute(sessPts, sess.start, { prevClose })'));
+check('detail path still computes markers directly', app.includes('IntradaySignals.compute(sessPts, sess.start, { prevClose, earlyLane: true })'));
 check('detail signal list header intact', app.includes('今日盤中訊號：尚無確認訊號'));
 check('tight snapshot replay ungated', app.includes('snap.signals = window.IntradaySignals.replay(sess.points, sess.start, { prevClose: q.prevClose })'));
 check('tightwatch engine has no tech gate', !tight.includes('techGate') && !tight.includes('TECH8'));

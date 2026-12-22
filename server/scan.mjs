@@ -512,12 +512,15 @@ async function buildSignalsByCode(st, candidatesByCode) {
     const q = quoteOf(code);
     if (!q || q.prevClose == null) return;
     const mins = await D.fetchTwMinutes(code, meta.ex, q.prevClose).catch(() => null);
-    if (!mins || !mins.points || mins.points.length < 10) return;
+    if (!mins || !mins.points || mins.points.length < 6) return;
     const sess = sessionWindow(mins.points.filter(p => p.epochSec <= now));
-    if (sess.points.length < 10 || sess.dateIso !== today) return;
+    if (sess.points.length < 6 || sess.dateIso !== today) return;
     // prevClose opts enable the 盤整洗盤 range gate (2026-12-21 whipsaw
     // rule) — identical to the web call sites.
-    const rawSignals = E.IntradaySignals.replay(sess.points, sess.start, { prevClose: q.prevClose });
+    // Feed signals include the 09:00–09:25 1-min early lane （開盤搶先）;
+    // paper validation markers below replay WITHOUT it (rules frozen).
+    const rawSignals = E.IntradaySignals.replay(sess.points, sess.start, { prevClose: q.prevClose, earlyLane: true });
+    const rawSignalsC = E.IntradaySignals.replay(sess.points, sess.start, { prevClose: q.prevClose });
     // Paper validation strategy A replays the same minutes with MA
     // crosses disabled (pre-MA engine) — minutes fetch is shared, the
     // extra replay is pure CPU on already-fetched points.
@@ -547,7 +550,7 @@ async function buildSignalsByCode(st, candidatesByCode) {
     const bars5 = fullBars5
       .map(b => ({ close: r2(b.close), vwap: r2(b.vwap), ma5: r2(b.ma5), endEpoch: b.endEpoch }));
     paperCache.set(code, { name: meta.name || code, rr: refs.rr, bars5: fullBars5,
-      markersA: rawSignalsA, markersC: rawSignals });
+      markersA: rawSignalsA, markersC: rawSignalsC });
     out[code] = { code, name: meta.name || code, ex: meta.ex, industry: industryMap[code] || null,
       price: q.livePrice ?? q.price, prevClose: q.prevClose,
       score: c && c.score ? c.score.total : null,
