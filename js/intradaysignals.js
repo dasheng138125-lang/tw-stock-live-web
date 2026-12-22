@@ -96,6 +96,41 @@
 // total lots (opts.prevDayVolumeLots). Gate applies only when the
 // caller supplies yesterday's volume (detail/server/app-scan do;
 // index mode does not). Early SELL lane unchanged (display-only).
+// Gap lane 開口擴大 (user 2026-12-22 22:59, 4979 vs 2313): the
+// MA5−VWAP gap （開口） widening = trend strength. 4979's gap widened
+// 09:35–09:45 to +3.2% (the buy point he wants, incl. a SECOND buy
+// reminder while it keeps widening); 2313's gap peaked at +0.98% and
+// flattened — its repeat buys (09:50/10:55/11:15) were washout churn,
+// inefficient entries. Opt-in via {gapLane:true} so paper validation
+// A/C keep their exact rules.
+//  - 開口擴大・第二次買點： after the day's first buy (early 搶買
+//    counts) with no intervening sell, gap ≥1.0% + two consecutive
+//    widenings + new intraday gap high + close above VWAP fires once
+//    per expansion leg; re-arms after gap contracts below 0.5% or a
+//    sell signal. Push gates: tech scope (existing) + R:R ≥2:1
+//    (notificationLevel); no 攻擊量 gate (that is early-lane only).
+//  - Whipsaw suppression: a repeat buy whose gap is NOT expanding
+//    (gap <0.4%, or not above its level 3 bars ago, or >0.05pp below
+//    the intraday gap high) is downgraded gapFlat: gray chart marker,
+//    list-only 開口未擴大・洗盤， never toasts/counts unread. First
+//    buy of the day and pre-09:25 buys (no MA5 yet) are unchanged.
+//  - 開口縮小・賣出提醒 (user 2026-12-22 23:02, 3706 神達： morning
+//    gap widened to 1.23% 10:10, plateau ~0.8–1.0%, then contracted
+//    12:05–12:15): after a qualifying expansion leg (gap ≥1.0% after
+//    the first buy, long thesis intact), gap falling to ≤50% of the
+//    leg peak and <0.8% with two consecutive narrowings (or MA5 back
+//    below VWAP) fires one exit reminder per leg. 3706: 12:10 @71.6,
+//    5 min before the 12:15 跌破均價線 sell @71.3; 4979: 10:15 @315
+//    vs sell 11:20 @310. A sell signal first ends the leg silently.
+//    Push policy: watchlist/holdings/精選/緊盯 only (exitScope flag
+//    set by app paths); full-pool records list-only. Replay-labeled
+//    when first seen late, like gapExpand.
+// Tuned on 2026-12-22 Top200 replay: T=1.0% second-buys n=73 win18%
+// avg −1.28% net (fade day — expansion entries chased the morning
+// high; it is an add-on reminder, not a standalone entry), suppressed
+// repeats n=222 win12% avg −1.15% vs kept repeats n=39 win21%
+// avg −1.00%. 4979: second buy 09:40 @321.5 gap2.31%; 2313: none,
+// 3 of 4 repeat buys suppressed. Single-day caveat applies.
 // (k) confirmation merge: an MA cross within 30 min after a same-side
 //     price cross （站上/跌破均價線、回測均價線守住） confirms that marker
 //     instead of notifying twice — the price-cross marker gains
@@ -144,6 +179,16 @@
   const EARLY_HANDOFF_SEC = 35 * 60;  // 5-min confirm merge window
   const EARLY_TYPES = ['開盤搶先・一分突破', '開盤搶先・一分MA守住',
     '開盤搶先・一分跌破', '開盤搶先・一分MA失守'];
+  const GAP_EXPAND_PCT = 1.0;    // 開口 ≥1.0% 才算擴大 (4979 3.2% vs 2313 0.98%)
+  const GAP_REARM_PCT = 0.5;     // 開口收縮到 0.5% 以下重新待命
+  const GAP_FLAT_MIN_PCT = 0.4;  // 重複買點開口 <0.4% = 未擴大
+  const GAP_NEAR_HIGH_PP = 0.05; // 重複買點開口須在當日開口高點 0.05pp 內
+  const GAP_EXPAND_TYPE = '開口擴大・第二次買點';
+  const GAP_EXIT_TYPE = '開口縮小・賣出提醒';
+  const GAP_WATCH_TYPE = '開口收窄觀察';
+  const GAP_WATCH_PEAK_FRAC = 0.7; // 開口縮到峰值 70% 以下先觀察 (list-only)
+  const GAP_EXIT_PEAK_FRAC = 0.5; // 開口縮到峰值一半以下
+  const GAP_EXIT_MAX_PCT = 0.8;   // 且開口 <0.8% 才算實質收縮
 
   function fmtPrice(v) {
     if (v == null || !isFinite(v)) return '—';
@@ -567,12 +612,129 @@
     return out;
   }
 
+  // Gap lane (see header): second-buy reminder on MA5−VWAP gap
+  // expansion + downgrade of repeat buys while the gap is flat.
+  // Deterministic on closed bars + accepted markers, so compute and
+  // every replay prefix agree.
+  function applyGapLane(markers, bars, sessionStartEpoch) {
+    const gap = bars.map(b => (b.ma5 != null && b.vwap > 0) ? (b.ma5 / b.vwap - 1) * 100 : null);
+    const barIdx = new Map(bars.map((b, i) => [b.endEpoch, i]));
+    const sorted = (markers || []).slice().sort((a, b) => a.epochSec - b.epochSec);
+    const firstBuy = sorted.find(m => m.buy && m.notifyEligible !== false);
+    if (!firstBuy) return sorted;
+    // Whipsaw suppression: repeat buys without an expanding gap.
+    for (const m of sorted) {
+      if (!m.buy || m === firstBuy || m.early || m.gapExpand || m.gapFlat) continue;
+      const i = barIdx.get(m.epochSec);
+      if (i == null || gap[i] == null) continue; // pre-09:25: no MA5, cannot judge
+      let gmax = -Infinity;
+      for (let j = 0; j <= i; j++) if (gap[j] != null && gap[j] > gmax) gmax = gap[j];
+      const expanding = gap[i] >= GAP_FLAT_MIN_PCT &&
+        (i < 3 || gap[i - 3] == null || gap[i] > gap[i - 3]) &&
+        gap[i] >= gmax - GAP_NEAR_HIGH_PP;
+      m.gapPct = gap[i];
+      if (!expanding && !m.rangeBound) {
+        m.gapFlat = true;
+        m.quality = 'gap-flat';
+        m.notifyEligible = false;
+        if (!m.reason.includes('開口未擴大')) {
+          m.reason += '；開口未擴大・洗盤（五分MA5與均價線開口 ' + gap[i].toFixed(2) + '%，重複買點效率低）';
+        }
+      }
+    }
+    // Second-buy reminders: one per expansion leg. Exit reminders:
+    // one per leg when the gap contracts materially from its peak.
+    let armed = true, legMax = -Infinity;
+    let legActive = false, legPeak = -Infinity, exitFired = false, watchFired = false;
+    const extra = [];
+    for (let i = 2; i < bars.length; i++) {
+      if (gap[i] == null || gap[i - 1] == null || gap[i - 2] == null) continue;
+      if (gap[i] > legMax) legMax = gap[i];
+      if (!armed && gap[i] < GAP_REARM_PCT) armed = true;
+      const barEnd = bars[i].endEpoch;
+      if (barEnd <= firstBuy.epochSec) continue;
+      // Long thesis must be intact: no sell after the latest buy.
+      const lastBuy = [...sorted].reverse().find(m => m.buy && m.epochSec < barEnd);
+      const sellSince = sorted.some(m => !m.buy && lastBuy && m.epochSec > lastBuy.epochSec && m.epochSec <= barEnd);
+      // --- exit leg tracking ---
+      if (sellSince) { legActive = false; exitFired = false; watchFired = false; }
+      else if (!legActive && gap[i] >= GAP_EXPAND_PCT) { legActive = true; legPeak = gap[i]; exitFired = false; watchFired = false; }
+      if (legActive) {
+        if (gap[i] > legPeak) legPeak = gap[i];
+        const narrowing = (gap[i] < gap[i - 1] && gap[i - 1] <= gap[i - 2]) || gap[i] <= 0;
+        // Tier 1 開口收窄觀察 (list-only): first material retrace —
+        // immediate alerts wash out 18% of the time (2026-12-22
+        // replay), so this tier never pushes.
+        if (!watchFired && narrowing && gap[i] < legPeak * GAP_WATCH_PEAK_FRAC) {
+          watchFired = true;
+          extra.push({
+            epochSec: barEnd, buy: false, type: GAP_WATCH_TYPE, gapWatch: true,
+            price: bars[i].close, volMult: bars[i].volMult, strength: 1.0,
+            notifyEligible: false, quality: 'gap-watch',
+            ma5: bars[i].ma5, vwap: bars[i].vwap, gapPct: gap[i], gapPeakPct: legPeak,
+            reason: '五分MA5與均價線開口自峰值 ' + legPeak.toFixed(2) + '% 收窄至 ' +
+              gap[i].toFixed(2) + '%，先觀察是否續縮（未確認賣出）'
+          });
+        }
+        // Tier 2 confirmed exit: ≤50% of peak + <0.8% + narrowing +
+        // price below MA5 (replay: 11% re-expand vs 18% immediate).
+        if (!exitFired && narrowing && gap[i] <= legPeak * GAP_EXIT_PEAK_FRAC && gap[i] < GAP_EXIT_MAX_PCT &&
+            (bars[i].close < bars[i].ma5 || gap[i] <= 0)) {
+          exitFired = true;
+          legActive = false;
+          const note = '五分MA5與均價線開口自峰值 ' + legPeak.toFixed(2) + '% 縮小至 ' +
+            gap[i].toFixed(2) + '%（MA5 ' + fmtPrice(bars[i].ma5) + '、均價線 ' +
+            fmtPrice(bars[i].vwap) + '），趨勢轉弱賣出參考';
+          const sameBarSell = sorted.find(m => !m.buy && m.epochSec === barEnd);
+          if (sameBarSell) {
+            sameBarSell.gapExit = true;
+            sameBarSell.gapPct = gap[i];
+            if (!sameBarSell.reason.includes('開口縮小')) sameBarSell.reason += '；' + note;
+          } else {
+            extra.push({
+              epochSec: barEnd, buy: false, type: GAP_EXIT_TYPE, gapExit: true,
+              price: bars[i].close, volMult: bars[i].volMult, strength: 2.0,
+              notifyEligible: true, quality: 'gap-exit',
+              ma5: bars[i].ma5, vwap: bars[i].vwap, gapPct: gap[i], gapPeakPct: legPeak,
+              reason: note + '，' + fmtMult(bars[i].volMult)
+            });
+          }
+        }
+      }
+      if (!armed) continue;
+      if (sellSince) { armed = true; continue; }
+      if (gap[i] >= GAP_EXPAND_PCT && gap[i] > gap[i - 1] && gap[i - 1] > gap[i - 2] &&
+          gap[i] >= legMax - 1e-9 && bars[i].close > bars[i].vwap) {
+        armed = false;
+        const note = '五分MA5與均價線開口擴大至 ' + gap[i].toFixed(2) + '%（MA5 ' +
+          fmtPrice(bars[i].ma5) + '、均價線 ' + fmtPrice(bars[i].vwap) + '），趨勢轉強加碼參考';
+        // Same-bar ordinary buy: annotate it instead of a duplicate marker.
+        const sameBar = sorted.find(m => m.buy && !m.early && m.epochSec === barEnd);
+        if (sameBar) {
+          sameBar.gapExpand = true;
+          sameBar.gapPct = gap[i];
+          if (!sameBar.reason.includes('開口擴大')) sameBar.reason += '；' + note;
+          continue;
+        }
+        extra.push({
+          epochSec: barEnd, buy: true, type: GAP_EXPAND_TYPE, gapExpand: true,
+          price: bars[i].close, volMult: bars[i].volMult, strength: 2.2,
+          notifyEligible: true, quality: 'gap-expand',
+          ma5: bars[i].ma5, vwap: bars[i].vwap, gapPct: gap[i],
+          reason: note + '，' + fmtMult(bars[i].volMult)
+        });
+      }
+    }
+    return sorted.concat(extra).sort((a, b) => a.epochSec - b.epochSec);
+  }
+
   function compute(points, sessionStartEpoch, opts) {
     const prevClose = opts == null ? null
       : (typeof opts === 'number' ? opts : (opts.prevClose != null ? opts.prevClose : null));
     const maCrossEnabled = !(opts && opts.maCross === false);
     const onlyMaCross = !!(opts && opts.onlyMaCross);
     const earlyLane = !!(opts && opts.earlyLane);
+    const gapLane = !!(opts && opts.gapLane);
     const bars = aggregate(points, sessionStartEpoch);
     if (bars.length < 4) {
       // Before ~09:20 there are not enough closed 5-min bars; the
@@ -830,9 +992,9 @@
     // confirms upgrades at the MA bar (not only after a later 1% move).
     const fiveMin = dedupeAndCap(applyUpgrades(
       mergeMaConfirmations(accepted, sessionStartEpoch), bars, sessionStartEpoch));
-    if (!earlyLane) return fiveMin;
-    return mergeEarlyHandoff(
+    const combined = !earlyLane ? fiveMin : mergeEarlyHandoff(
       earlyMarkers(points, sessionStartEpoch, prevClose, opts && opts.prevDayVolumeLots, opts && opts.attackRatio).concat(fiveMin), sessionStartEpoch);
+    return gapLane ? applyGapLane(combined, bars, sessionStartEpoch) : combined;
   }
 
   // Marker chip layout — port of MinuteMath.layoutMarkerChips (v43):
@@ -899,6 +1061,7 @@
         if (!old || (old.rangeBound && !m.rangeBound) ||
             (m.quality === 'breakout-confirmed' && old.quality !== 'breakout-confirmed') ||
             (m.quality === 'ma-confirmed' && old.quality !== 'ma-confirmed') ||
+            (m.gapFlat && !old.gapFlat) || (m.gapExpand && !old.gapExpand) ||
             (m.maConfirmedEpochSec != null && old.maConfirmedEpochSec == null)) {
           byKey.set(key, m);
         }
@@ -984,6 +1147,17 @@
     // records (legacy stored / stale feed replay) are dropped from
     // the list entirely via the 'range' removal path.
     if (r.early && r.side === 'SELL' && !EARLY_SELL_ENABLED) return 'range';
+    // Gap lane: 開口未擴大 repeat buys are list-only （洗盤）; 開口擴大
+    // second buys push only with R:R ≥2:1 (tech scope is upstream).
+    if (r.gapFlat) return 'lowRR';
+    // Gap signals push TECH-ONLY (user 2026-12-22 23:03 「訊號提醒的
+    // 方向都僅限於科技股」): non-tech (tech===false, set by pool
+    // paths) list-only, same gate as 卡位/搶買.
+    if (r.gapExpand && r.side === 'BUY' && (r.tech === false || rr == null || rr < 2)) return 'lowRR';
+    // 開口縮小 exit reminders push only for watch/holdings/精選/緊盯
+    // (exitScope set by app paths); full-pool records are list-only.
+    if (r.gapExit && (r.tech === false || r.exitScope !== true)) return 'lowRR';
+    if (r.gapWatch) return 'lowRR'; // observation tier never pushes
     if (r.side === 'BUY' && rr != null && rr < 1) return 'lowRR';
     return 'normal';
   }
@@ -1012,7 +1186,7 @@
         // Early-lane replay overlay: an early marker first seen long
         // after its bar (e.g. tonight reviewing this morning) is for
         // inspection only — no toast, no unread count, labeled 回放.
-        if (r.early && r.epochSec != null && nowSec - r.epochSec > win) {
+        if ((r.early || r.gapExpand || r.gapExit) && r.epochSec != null && nowSec - r.epochSec > win) {
           r.replay = true;
           r.countsUnread = false;
           if (r.desc && !r.desc.includes('回放')) r.desc += '・回放標記（非即時通知）';
@@ -1032,6 +1206,12 @@
         prev.lowRR = level === 'lowRR';
         prev.countsUnread = prev.replay ? false : level === 'normal';
         if (r.early) prev.early = true;
+        if (r.gapExpand) prev.gapExpand = true;
+        if (r.gapExit) prev.gapExit = true;
+        if (r.gapWatch) prev.gapWatch = true;
+        if (r.exitScope != null) prev.exitScope = r.exitScope;
+        if (r.gapFlat) prev.gapFlat = true;
+        if (r.gapPct != null) prev.gapPct = r.gapPct;
         if (r.projVolRatio != null) prev.projVolRatio = r.projVolRatio;
         if (r.tech != null) prev.tech = r.tech;
         if (r.fiveConfirmedEpochSec != null) prev.fiveConfirmedEpochSec = r.fiveConfirmedEpochSec;
@@ -1064,8 +1244,8 @@
     return hm + ' ' + side + '・' + m.type + '・價 ' + fmtPrice(m.price) + '・' + m.reason;
   }
 
-  const api = { compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, layoutMarkerChips, describe, fmtPrice, fmtMult, paceFractionAtMinute, EARLY_ATTACK_RATIO, EARLY_SELL_ENABLED,
-    WHIPSAW_SEC, WHIPSAW_VOL_MULT, WHIPSAW_VWAP_DIST, RANGE_PCT_MAX, RANGE_VWAP_DIST, BREAKOUT_BEYOND, UPGRADE_WINDOW_SEC, UPGRADE_MOVE, MA_CONFIRM_SEC, EARLY_END_SEC, EARLY_HANDOFF_SEC, EARLY_TYPES, rangeThresholdPct, VWAP_CROSS_TYPES, PRICE_CROSS_TYPES, MA_CROSS_TYPES, BREAKOUT_TYPES };
+  const api = { compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, applyGapLane, layoutMarkerChips, describe, fmtPrice, fmtMult, paceFractionAtMinute, EARLY_ATTACK_RATIO, EARLY_SELL_ENABLED,
+    WHIPSAW_SEC, WHIPSAW_VOL_MULT, WHIPSAW_VWAP_DIST, RANGE_PCT_MAX, RANGE_VWAP_DIST, BREAKOUT_BEYOND, UPGRADE_WINDOW_SEC, UPGRADE_MOVE, MA_CONFIRM_SEC, EARLY_END_SEC, EARLY_HANDOFF_SEC, EARLY_TYPES, GAP_EXPAND_PCT, GAP_REARM_PCT, GAP_FLAT_MIN_PCT, GAP_NEAR_HIGH_PP, GAP_EXPAND_TYPE, GAP_EXIT_TYPE, GAP_WATCH_TYPE, GAP_WATCH_PEAK_FRAC, GAP_EXIT_PEAK_FRAC, GAP_EXIT_MAX_PCT, rangeThresholdPct, VWAP_CROSS_TYPES, PRICE_CROSS_TYPES, MA_CROSS_TYPES, BREAKOUT_TYPES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.IntradaySignals = api;
 })(typeof window !== 'undefined' ? window : globalThis);

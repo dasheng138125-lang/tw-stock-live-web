@@ -526,7 +526,7 @@ async function buildSignalsByCode(st, candidatesByCode) {
       const yBar = cc && cc.liveBars ? [...cc.liveBars].reverse().find(b => b.date < today) : null;
       if (yBar && yBar.volumeShares > 0) prevDayVolumeLots = yBar.volumeShares / 1000;
     } catch (e) { /* gate inert without yesterday volume */ }
-    const rawSignals = E.IntradaySignals.replay(sess.points, sess.start, { prevClose: q.prevClose, earlyLane: true, prevDayVolumeLots });
+    const rawSignals = E.IntradaySignals.replay(sess.points, sess.start, { prevClose: q.prevClose, earlyLane: true, gapLane: true, prevDayVolumeLots });
     const rawSignalsC = E.IntradaySignals.replay(sess.points, sess.start, { prevClose: q.prevClose });
     // Paper validation strategy A replays the same minutes with MA
     // crosses disabled (pre-MA engine) — minutes fetch is shared, the

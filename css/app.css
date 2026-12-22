@@ -352,6 +352,8 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
    17:48 — both amber was confusing). Dark text for contrast. */
 .sig-chip.early-up { background: #f3b3ae; color: #6d130d; }
 .sig-chip.early-down { background: #a9dcb2; color: #0f3d1c; }
+.sig-chip.gap-up { background: #e8590c; color: #fff; }
+.sig-chip.gap-down { background: #69db7c; color: #0f3d1c; }
 .sig-desc { color: var(--text); }
 .sig-row.range { opacity: .62; }
 .sig-range-summary {

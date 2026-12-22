@@ -612,7 +612,7 @@
     if (markers.length && global.IntradaySignals) {
       ctx.font = 'bold 10px sans-serif';
       const anchors = markers.map(m => {
-        const label = opts.indexMode ? (m.buy ? '轉強' : '轉弱') : (m.early ? '搶買' : (m.buy ? '買' : '賣'));
+        const label = opts.indexMode ? (m.buy ? '轉強' : '轉弱') : (m.gapExpand ? '加碼買' : (m.gapExit ? '縮賣' : (m.gapWatch ? '觀察' : (m.early ? '搶買' : (m.buy ? '買' : '賣'))));
         return { m, label, x: xOf(m.epochSec), y: yOf(m.price), buy: m.buy, chipW: ctx.measureText(label).width + 10, chipH: 15 };
       });
       const chips = global.IntradaySignals.layoutMarkerChips(anchors, w - padR - padL, priceH, 7, 2)
@@ -625,7 +625,10 @@
         // buy/sell family but distinct from solid 買/賣 markers;
         // dark label text for contrast on the pale chip.
         const isEarly = !!(a.m && a.m.early) && !(a.m.rangeBound || a.m.notifyEligible === false);
-        const color = (a.m && (a.m.rangeBound || a.m.notifyEligible === false)) ? '#7d838d' : (isEarly ? (a.buy ? '#f3b3ae' : '#a9dcb2') : (a.buy ? UP : DOWN));
+        // 開口擴大加碼買： deep orange, distinct from solid-red 買 and pale-red 搶買.
+        const isGap = !!(a.m && a.m.gapExpand) && !(a.m.rangeBound || a.m.notifyEligible === false);
+        const isGapExit = !!(a.m && a.m.gapExit) && !(a.m.rangeBound || a.m.notifyEligible === false);
+        const color = (a.m && (a.m.rangeBound || a.m.notifyEligible === false)) ? '#7d838d' : (isGap ? '#e8590c' : (isGapExit ? '#69db7c' : (isEarly ? (a.buy ? '#f3b3ae' : '#a9dcb2') : (a.buy ? UP : DOWN))));
         // triangle at anchor point
         ctx.fillStyle = color;
         ctx.beginPath();
@@ -634,7 +637,7 @@
         ctx.closePath(); ctx.fill();
         // chip
         ctx.beginPath(); ctx.roundRect(c.left, c.top, c.width, c.height, 4); ctx.fill();
-        ctx.fillStyle = isEarly ? (a.buy ? '#6d130d' : '#0f3d1c') : '#fff'; ctx.fillText(a.label, c.left + 5, c.top + 11);
+        ctx.fillStyle = isGapExit ? '#0f3d1c' : (isEarly ? (a.buy ? '#6d130d' : '#0f3d1c') : '#fff'); ctx.fillText(a.label, c.left + 5, c.top + 11);
         canvas._markerChips.push({ marker: a.m, left: c.left, top: c.top, width: c.width, height: c.height });
       });
     }

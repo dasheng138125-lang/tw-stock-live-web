@@ -13,6 +13,7 @@
 // v29: server sync feed (2026-12-21) — web renders shared server picks/alerts/signals/penguin when live_feed.json is fresh.
 // v31: scan pool expanded 成交值 Top100 -> Top200 (user 2026-12-21 12:42) — 卡位提醒/penguin/大戶/每日精選 pools, ranking Top 200, quote batches <=40 paced, pool cache size-guarded so a Top100 cache never poses as Top200; today's picks archive untouched (wider pool from next recompute).
 // v30: intraday signal quality gate (user 2026-12-21) — 30-min whipsaw guard (vol ≥2.5× + ≥0.3% beyond VWAP), range-bound （盤整洗盤） markers dimmed and excluded from notifications, buy R:R <1:1 list-only （風報比低， no badge/toast), range alternation summary on detail. (App wiring rode the v29 commit; v30 ships the engine/chart/css so caches refresh.)
+// v55: gap lane 開口擴大 — MA5−VWAP gap ≥1% widening to intraday high after first buy = 開口擴大・第二次買點 (orange 加碼買， push tech+R:R≥2, replay labeled); repeat buys with flat gap downgraded 開口未擴大・洗盤 list-only (user 2026-12-22 22:59 4979 vs 2313). Opt-in gapLane; paper A/C frozen.
 // v54: intraday line red above prev close / green below, split at crossings (user 2026-12-22 19:10 聯發科).
 // v53: 搶賣 removed (user 2026-12-22 long-only) — early lane BUY-only, legacy/feed early sells filtered.
 // v52: 搶買 light-red / 搶賣 light-green chips+markers (user 2026-12-22 17:48 — both amber was confusing; distinct from solid 買/賣).
@@ -34,13 +35,13 @@
 // v35: range-signal breakout upgrade (user 2026-12-21 15:17, 2317 09:45 cross was the real 卡位 entry buried by the range gate) — time-scaled range threshold (1.0%/1.2%/1.5%) + follow-through upgrade (≥1% within 60 min without a VWAP give-back → breakout-confirmed, notifies from the upgrade bar).
 // v34: rebrand to 達達即時看盤 + SEO (user 2026-12-21) — title/meta/OG/JSON-LD, robots.txt + sitemap.xml, noscript intro; URL unchanged.
 // v32: post-close K-bar bridge + close-bar cache (user 2026-12-21 14:15) — after 13:30 today's candle no longer vanishes while STOCK_DAY lags: synthesized from the quote OHLC, persisted to localStorage, replaced by the official bar on arrival; bars cache no longer freezes on savedDate===today.
-const CACHE = 'twstock-web-v54';
+const CACHE = 'twstock-web-v55';
 const SHELL = [
-  './', './index.html', './css/app.css?v=53',
-  './js/indicators.js?v=53', './js/score.js?v=53', './js/verdict.js?v=53', './js/livejudge.js?v=53', './js/intradaysignals.js?v=53', './js/tightwatch.js?v=53',
-  './js/weeklypicks.js?v=53', './js/paper.js?v=53', './js/data.js?v=53', './js/chart.js?v=53', './js/app.js?v=53',
+  './', './index.html', './css/app.css?v=55',
+  './js/indicators.js?v=55', './js/score.js?v=55', './js/verdict.js?v=55', './js/livejudge.js?v=55', './js/intradaysignals.js?v=55', './js/tightwatch.js?v=55',
+  './js/weeklypicks.js?v=55', './js/paper.js?v=55', './js/data.js?v=55', './js/chart.js?v=55', './js/app.js?v=55',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
-  './data/sector_map.json?v=53', './data/industry_map.json?v=53', './data/tdcc-snapshot.json?v=53', './data/index-bars.json?v=53', './manifest.webmanifest'
+  './data/sector_map.json?v=55', './data/industry_map.json?v=55', './data/tdcc-snapshot.json?v=55', './data/index-bars.json?v=55', './manifest.webmanifest'
 ];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -93,7 +94,7 @@ self.addEventListener('fetch', e => {
   }
   if (url.pathname.includes('/data/') && url.pathname.endsWith('.json')) {
     // Static data snapshots (sector/industry/tdcc/index-bars): cache-first
-    // under versioned URLs (?v=53 in SHELL + data.js fetches). They only
+    // under versioned URLs (?v=55 in SHELL + data.js fetches). They only
     // change at deploy, when the CACHE name bumps — no per-load
     // revalidation traffic. (live_feed.json and otc-bars handled above.)
     e.respondWith(
