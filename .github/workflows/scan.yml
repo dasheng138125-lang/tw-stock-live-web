@@ -1,0 +1,87 @@
+name: server-scan
+
+# Server-side sync scanner (migrated from VM hook 2026-12-22 after
+# repeated VM restarts froze the feed). Runs the same scan.mjs tick;
+# slot semantics unchanged: a late run executes the current due slot,
+# earlier slots are marked missed (未執行), never backfilled.
+# All cron times UTC; Asia/Taipei = UTC+8, no DST.
+on:
+  schedule:
+    # TW Mon-Fri 09:00-13:55 every 5 min (slot grid 09:15-13:00,
+    # feed refresh through 13:40).
+    - cron: '*/5 1-5 * * 1-5'
+    # Offset backup triggers (+2 min): GitHub cron can start minutes
+    # late under load; a second chance inside the 4-minute slot
+    # window keeps slots from going missed. Runs that find the slot
+    # done and the feed fresh commit nothing.
+    - cron: '2-59/5 1-5 * * 1-5'
+    # TW 15:05/15:10 daily picks recompute.
+    - cron: '5,10 7 * * 1-5'
+    # TW 21:05/21:10 evening refresh.
+    - cron: '5,10 13 * * 1-5'
+    # Sat TW 15:05 weekly holder (大戶) merge refresh.
+    - cron: '5 7 * * 6'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Never overlap ticks; a queued run is replaced by the newest one.
+concurrency:
+  group: server-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    # Cutover gate: scheduled runs stay off until repo variable
+    # SCAN_ENABLED=true (set after the VM hook is disabled, so there
+    # is never more than one writer). Manual dispatch always runs.
+    if: github.event_name == 'workflow_dispatch' || vars.SCAN_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Daily-bars / reference caches only. Ledgers are committed to
+      # the repo below, so cache eviction can never lose them; a cold
+      # cache only makes one tick slower (refetch).
+      - uses: actions/cache@v4
+        with:
+          path: |
+            server/state/idb_cache.json
+            server/state/ls_cache.json
+          key: scan-cache-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            scan-cache-
+      - name: scan tick
+        env:
+          TW_WEB_DIR: ${{ github.workspace }}
+          TW_STATE_DIR: ${{ github.workspace }}/server/state
+          TW_NO_PUBLISH: '1'
+        run: |
+          echo "runner start (UTC): $(date -u '+%F %T')  (Taipei: $(TZ=Asia/Taipei date '+%F %T'))"
+          node server/scan.mjs --tick
+      - name: commit feed + ledgers
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/live_feed.json data/paper_validation.json \
+            server/state/server_state.json \
+            server/state/paper-validation.json \
+            server/paper-reports
+          if git diff --cached --quiet; then
+            echo "no changes to commit"
+            exit 0
+          fi
+          git commit -m "scan $(TZ=Asia/Taipei date '+%Y-%m-%d %H:%M') [skip ci]"
+          for i in 1 2 3; do
+            if git push; then exit 0; fi
+            echo "push failed, rebasing (attempt $i)"
+            git pull --rebase
+            sleep 5
+          done
+          echo "push failed after retries" >&2
+          exit 1

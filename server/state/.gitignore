@@ -1,0 +1,7 @@
+# Caches live in actions/cache (see .github/workflows/scan.yml);
+# only the ledgers in this directory are committed.
+idb_cache.json
+ls_cache.json
+scan.log
+scan.lock
+*.tmp
