@@ -997,33 +997,59 @@
     return gapLane ? applyGapLane(combined, bars, sessionStartEpoch) : combined;
   }
 
-  // Marker chip layout — port of MinuteMath.layoutMarkerChips (v43):
-  // buy chips below the point, sell above; nearby chips never overlap.
-  function layoutMarkerChips(anchors, plotW, priceH, anchorGap, gap) {
+  // Marker chip layout (user 2026-12-23 「標記都擠在一起，不知道哪邊
+  // 是買哪邊是賣」): buy-family chips （買/搶買/加碼買） strictly BELOW
+  // the price point, sell-family （賣/縮賣/觀察） strictly ABOVE, so
+  // side alone reads buy vs sell. Candidate positions (vertical
+  // lanes away from the point × horizontal shifts, plus a beside-
+  // the-point fallback for points at the plot edge) are scored:
+  // chip overlap and wrong-side placement are near-forbidden,
+  // reserved label rects （均價線/五分MA5 legend, 高/低 labels) are
+  // avoided, then nearest to the anchor wins. Anchors/reserved are
+  // in plot coordinates. Mirror: MinuteMath.layoutMarkerChips.
+  function layoutMarkerChips(anchors, plotW, priceH, anchorGap, gap, reserved) {
     const placed = [];
-    const overlaps = c => placed.some(p =>
-      c.left - gap < p.left + p.width && c.left + c.width + gap > p.left &&
-      c.top - gap < p.top + p.height && c.top + c.height + gap > p.top);
+    const overlapArea = (c, p, pad) => {
+      const ox = Math.min(c.left + c.width + pad, p.left + p.width) - Math.max(c.left - pad, p.left);
+      const oy = Math.min(c.top + c.height + pad, p.top + p.height) - Math.max(c.top - pad, p.top);
+      return ox > 0 && oy > 0 ? ox * oy : 0;
+    };
     for (const a of anchors) {
       const maxLeft = Math.max(0, plotW - a.chipW);
-      const maxTop = Math.max(0, priceH - a.chipH);
-      const baseLeft = Math.min(Math.max(a.x - a.chipW / 2, 0), maxLeft);
-      const baseTop = Math.min(Math.max(a.buy ? a.y + anchorGap : a.y - anchorGap - a.chipH, 0), maxTop);
-      let chosen = null;
-      const xShifts = [0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4];
-      outer:
-      for (let stack = 0; stack <= 3; stack++) {
-        const dy = stack * (a.chipH + gap) * (a.buy ? 1 : -1);
+      const clampL = v => Math.min(Math.max(v, 0), maxLeft);
+      const cands = [];
+      const xShifts = [0, 0.65, -0.65, 1.3, -1.3, 2.0, -2.0, 2.8, -2.8];
+      for (let lane = 0; lane <= 6; lane++) {
+        const top = a.buy
+          ? a.y + anchorGap + lane * (a.chipH + gap)
+          : a.y - anchorGap - a.chipH - lane * (a.chipH + gap);
         for (const xs of xShifts) {
-          const cand = {
-            left: Math.min(Math.max(baseLeft + xs * a.chipW, 0), maxLeft),
-            top: Math.min(Math.max(baseTop + dy, 0), maxTop),
-            width: a.chipW, height: a.chipH
-          };
-          if (!overlaps(cand)) { chosen = cand; break outer; }
+          cands.push({ left: clampL(a.x - a.chipW / 2 + xs * a.chipW), top, width: a.chipW, height: a.chipH, lane, beside: false });
         }
       }
-      placed.push(chosen || { left: baseLeft, top: baseTop, width: a.chipW, height: a.chipH });
+      // Beside fallback: point at plot edge leaves no room on its
+      // own side; chip sits level with the point (leader line
+      // connects), never flipped to the opposite side.
+      for (const dir of [1, -1]) {
+        cands.push({ left: clampL(dir > 0 ? a.x + 10 : a.x - 10 - a.chipW), top: Math.min(Math.max(a.y - a.chipH / 2, 0), Math.max(0, priceH - a.chipH)), width: a.chipW, height: a.chipH, lane: 0, beside: true });
+      }
+      let best = null, bestScore = Infinity;
+      for (const c of cands) {
+        let score = c.lane * 10 + (c.beside ? 350 : 0);
+        const dx = (c.left + c.width / 2) - a.x;
+        const dy = (c.top + c.height / 2) - a.y;
+        score += Math.hypot(dx, dy) * 0.6;
+        for (const p of placed) score += overlapArea(c, p, gap) * 4;
+        for (const r of (reserved || [])) score += overlapArea(c, r, 1) * 2;
+        if (c.top < 0) score += 800 + (-c.top) * 20;
+        if (c.top + c.height > priceH) score += 800 + (c.top + c.height - priceH) * 20;
+        if (!c.beside) {
+          if (a.buy && c.top + c.height <= a.y + 2) score += 5000; // buy chip above point
+          if (!a.buy && c.top >= a.y - 2) score += 5000; // sell chip below point
+        }
+        if (score < bestScore) { bestScore = score; best = c; }
+      }
+      placed.push({ left: best.left, top: best.top, width: best.width, height: best.height });
     }
     return placed;
   }

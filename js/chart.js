@@ -613,9 +613,15 @@
       ctx.font = 'bold 10px sans-serif';
       const anchors = markers.map(m => {
         const label = opts.indexMode ? (m.buy ? '轉強' : '轉弱') : (m.gapExpand ? '加碼買' : (m.gapExit ? '縮賣' : (m.gapWatch ? '觀察' : (m.early ? '搶買' : (m.buy ? '買' : '賣')))));
-        return { m, label, x: xOf(m.epochSec), y: yOf(m.price), buy: m.buy, chipW: ctx.measureText(label).width + 10, chipH: 15 };
+        return { m, label, x: xOf(m.epochSec) - padL, y: yOf(m.price) - padT, buy: m.buy, chipW: ctx.measureText(label).width + 10, chipH: 15 };
       });
-      const chips = global.IntradaySignals.layoutMarkerChips(anchors, w - padR - padL, priceH, 7, 2)
+      // Reserved label rects (plot coords): 均價線/五分MA5 legend
+      // top-left, 高/低 labels — chips must not cover them.
+      const reserved = [];
+      if (ma5Pts.length) reserved.push({ left: 0, top: 0, width: 72, height: 36 });
+      reserved.push({ left: Math.min(xOf(hiP.epochSec), w - padR - 62) - padL, top: Math.max(yOf(hiP.high) - 3, 10) - padT - 11, width: 66, height: 14 });
+      reserved.push({ left: Math.min(xOf(loP.epochSec), w - padR - 62) - padL, top: Math.min(yOf(loP.low) + 11, padT + priceH) - padT - 11, width: 66, height: 14 });
+      const chips = global.IntradaySignals.layoutMarkerChips(anchors, w - padR - padL, priceH, 9, 3, reserved)
         .map(c => ({ left: c.left + padL, top: c.top + padT, width: c.width, height: c.height }));
       anchors.forEach((a, i) => {
         const c = chips[i];
@@ -629,11 +635,22 @@
         const isGap = !!(a.m && a.m.gapExpand) && !(a.m.rangeBound || a.m.notifyEligible === false);
         const isGapExit = !!(a.m && a.m.gapExit) && !(a.m.rangeBound || a.m.notifyEligible === false);
         const color = (a.m && (a.m.rangeBound || a.m.notifyEligible === false)) ? '#7d838d' : (isGap ? '#e8590c' : (isGapExit ? '#69db7c' : (isEarly ? (a.buy ? '#f3b3ae' : '#a9dcb2') : (a.buy ? UP : DOWN))));
-        // triangle at anchor point
+        const ax = a.x + padL, ay = a.y + padT;
+        // leader line when the chip was staggered away from its point
+        const chipCx = c.left + c.width / 2;
+        const defaultTop = a.buy ? ay + 9 : ay - 9 - c.height;
+        if (Math.abs(chipCx - ax) > 4 || Math.abs(c.top - defaultTop) > 4) {
+          ctx.strokeStyle = color; ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(ax, a.buy ? ay + 9 : ay - 9);
+          ctx.lineTo(chipCx, a.buy ? c.top : c.top + c.height);
+          ctx.stroke();
+        }
+        // triangle at anchor point (buy ▲ below point, sell ▼ above)
         ctx.fillStyle = color;
         ctx.beginPath();
-        if (a.buy) { ctx.moveTo(a.x, a.y + 3); ctx.lineTo(a.x - 4.5, a.y + 9); ctx.lineTo(a.x + 4.5, a.y + 9); }
-        else { ctx.moveTo(a.x, a.y - 3); ctx.lineTo(a.x - 4.5, a.y - 9); ctx.lineTo(a.x + 4.5, a.y - 9); }
+        if (a.buy) { ctx.moveTo(ax, ay + 3); ctx.lineTo(ax - 4.5, ay + 9); ctx.lineTo(ax + 4.5, ay + 9); }
+        else { ctx.moveTo(ax, ay - 3); ctx.lineTo(ax - 4.5, ay - 9); ctx.lineTo(ax + 4.5, ay - 9); }
         ctx.closePath(); ctx.fill();
         // chip
         ctx.beginPath(); ctx.roundRect(c.left, c.top, c.width, c.height, 4); ctx.fill();
