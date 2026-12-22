@@ -13,6 +13,7 @@
 // v29: server sync feed (2026-12-21) — web renders shared server picks/alerts/signals/penguin when live_feed.json is fresh.
 // v31: scan pool expanded 成交值 Top100 -> Top200 (user 2026-12-21 12:42) — 卡位提醒/penguin/大戶/每日精選 pools, ranking Top 200, quote batches <=40 paced, pool cache size-guarded so a Top100 cache never poses as Top200; today's picks archive untouched (wider pool from next recompute).
 // v30: intraday signal quality gate (user 2026-12-21) — 30-min whipsaw guard (vol ≥2.5× + ≥0.3% beyond VWAP), range-bound （盤整洗盤） markers dimmed and excluded from notifications, buy R:R <1:1 list-only （風報比低， no badge/toast), range alternation summary on detail. (App wiring rode the v29 commit; v30 ships the engine/chart/css so caches refresh.)
+// v51: 搶買 first-class in 盤中訊號通知 — pool-wide early BUY in list (amber 搶買 chip), push only with 攻擊量 (projVolRatio≥1.5) + tech + R:R≥2.
 // v50: index RR <2:1 pressure alert (crossing toast + ack list + title count, re-arm ≥2:1; feed market.indexRR).
 // v49: index risk-reward on home chart + index detail (badge, 低<2:1, 60d RR sparkline, stop/target levels on index K).
 // v48: early-buy 攻擊量 gate — projected volume ≥1.5× yesterday actual at trigger (user 2026-12-22 chose 1.5× to test over 2×).
@@ -30,13 +31,13 @@
 // v35: range-signal breakout upgrade (user 2026-12-21 15:17, 2317 09:45 cross was the real 卡位 entry buried by the range gate) — time-scaled range threshold (1.0%/1.2%/1.5%) + follow-through upgrade (≥1% within 60 min without a VWAP give-back → breakout-confirmed, notifies from the upgrade bar).
 // v34: rebrand to 達達即時看盤 + SEO (user 2026-12-21) — title/meta/OG/JSON-LD, robots.txt + sitemap.xml, noscript intro; URL unchanged.
 // v32: post-close K-bar bridge + close-bar cache (user 2026-12-21 14:15) — after 13:30 today's candle no longer vanishes while STOCK_DAY lags: synthesized from the quote OHLC, persisted to localStorage, replaced by the official bar on arrival; bars cache no longer freezes on savedDate===today.
-const CACHE = 'twstock-web-v50';
+const CACHE = 'twstock-web-v51';
 const SHELL = [
-  './', './index.html', './css/app.css?v=50',
-  './js/indicators.js?v=50', './js/score.js?v=50', './js/verdict.js?v=50', './js/livejudge.js?v=50', './js/intradaysignals.js?v=50', './js/tightwatch.js?v=50',
-  './js/weeklypicks.js?v=50', './js/paper.js?v=50', './js/data.js?v=50', './js/chart.js?v=50', './js/app.js?v=50',
+  './', './index.html', './css/app.css?v=51',
+  './js/indicators.js?v=51', './js/score.js?v=51', './js/verdict.js?v=51', './js/livejudge.js?v=51', './js/intradaysignals.js?v=51', './js/tightwatch.js?v=51',
+  './js/weeklypicks.js?v=51', './js/paper.js?v=51', './js/data.js?v=51', './js/chart.js?v=51', './js/app.js?v=51',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
-  './data/sector_map.json?v=50', './data/industry_map.json?v=50', './data/tdcc-snapshot.json?v=50', './data/index-bars.json?v=50', './manifest.webmanifest'
+  './data/sector_map.json?v=51', './data/industry_map.json?v=51', './data/tdcc-snapshot.json?v=51', './data/index-bars.json?v=51', './manifest.webmanifest'
 ];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -89,7 +90,7 @@ self.addEventListener('fetch', e => {
   }
   if (url.pathname.includes('/data/') && url.pathname.endsWith('.json')) {
     // Static data snapshots (sector/industry/tdcc/index-bars): cache-first
-    // under versioned URLs (?v=50 in SHELL + data.js fetches). They only
+    // under versioned URLs (?v=51 in SHELL + data.js fetches). They only
     // change at deploy, when the CACHE name bumps — no per-load
     // revalidation traffic. (live_feed.json and otc-bars handled above.)
     e.respondWith(

@@ -966,9 +966,15 @@
     if (!r) return 'normal';
     if (r.rangeBound || r.quality === 'range') return 'range';
     const rr = recordRR(r);
-    // 開盤搶先 buys notify only at the standing 2:1 gate (unknown R:R
-    // is list-only — an unmeasured early entry never toasts).
-    if (r.early && r.side === 'BUY' && (rr == null || rr < 2)) return 'lowRR';
+    // 開盤搶先 buys push ONLY with attack volume + tech + R:R ≥2:1
+    // (user 2026-12-22 17:36 「搶買一定要隨著攻擊量，才會推給我」):
+    // 預估量 ≥1.5×昨日量 (projVolRatio, recorded at trigger) is
+    // mandatory — missing/short attack volume, non-tech (tech===false,
+    // set by the feed pool pass), or unknown/<2 R:R are list-only,
+    // never toast, never count unread.
+    if (r.early && r.side === 'BUY' &&
+        (r.projVolRatio == null || r.projVolRatio < EARLY_ATTACK_RATIO ||
+         r.tech === false || rr == null || rr < 2)) return 'lowRR';
     // Early sells are display-only for now: 2026-12-22 replay exits on
     // them would have whipsawed (win 14% as a short proxy); they stay
     // on chart/list as 開盤搶先 warnings, never toast.
@@ -1021,6 +1027,8 @@
         prev.lowRR = level === 'lowRR';
         prev.countsUnread = prev.replay ? false : level === 'normal';
         if (r.early) prev.early = true;
+        if (r.projVolRatio != null) prev.projVolRatio = r.projVolRatio;
+        if (r.tech != null) prev.tech = r.tech;
         if (r.fiveConfirmedEpochSec != null) prev.fiveConfirmedEpochSec = r.fiveConfirmedEpochSec;
         if (r.fiveConfirmedPrice != null) prev.fiveConfirmedPrice = r.fiveConfirmedPrice;
         if (prev.epochSec == null && r.epochSec != null) prev.epochSec = r.epochSec;

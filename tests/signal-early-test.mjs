@@ -71,8 +71,13 @@ check('early sell fires on breakdown', sellEarly.some(m => !m.buy), sellEarly);
 
 // --- notification gates ---
 const rec = (over) => Object.assign({ id: 'x', side: 'BUY', early: true, epochSec: START + 19 * 60,
-  desc: '09:19 買點・開盤搶先', rr: 2.5 }, over);
-check('early buy rr≥2 notifies (normal)', IS.notificationLevel(rec({})) === 'normal');
+  desc: '09:19 買點・開盤搶先', rr: 2.5, projVolRatio: 2.0, tech: true }, over);
+check('early buy attack+tech+rr≥2 notifies (normal)', IS.notificationLevel(rec({})) === 'normal');
+check('搶買無攻擊量不推 (ratio<1.5 list-only)', IS.notificationLevel(rec({ projVolRatio: 1.2 })) === 'lowRR');
+check('搶買攻擊量未知不推 (ratio null list-only)', IS.notificationLevel(rec({ projVolRatio: null })) === 'lowRR');
+check('搶買非科技不推 (tech=false list-only)', IS.notificationLevel(rec({ tech: false })) === 'lowRR');
+const noAttackLive = IS.mergeSignals([], [rec({ projVolRatio: 1.1 })], START + 24 * 60);
+check('搶買無攻擊量 live merge 不推不計未讀', noAttackLive.notify.length === 0 && noAttackLive.list[0].countsUnread === false, noAttackLive);
 check('early buy rr<2 list-only', IS.notificationLevel(rec({ rr: 1.5 })) === 'lowRR');
 check('early buy rr unknown list-only', IS.notificationLevel(rec({ rr: null })) === 'lowRR');
 check('early sell display-only (list, no toast)', IS.notificationLevel(rec({ side: 'SELL', rr: null })) === 'lowRR');
@@ -108,5 +113,11 @@ check('攻擊量: early sell unaffected', sellGated.some(m => !m.buy), sellGated
 // No yesterday volume supplied → gate inert (index/legacy callers).
 check('攻擊量: inert without prevDayVolumeLots', IS.earlyMarkers(h4979, START, 297).some(m => m.buy));
 
+// --- 搶買 in 盤中訊號通知 list (v1.1.42 wiring) ---
+const appSrc = (await import('node:fs')).readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+check('feed pool-wide 搶買入清單', appSrc.includes('early-lane BUY signals') && appSrc.includes("rec.tech = !!(rec.industry"));
+check('搶買 amber chip', appSrc.includes("a.early ? (a.side === 'BUY' ? '搶買' : '搶賣')"));
+check('量未達攻擊量 tag', appSrc.includes('量未達攻擊量'));
+check('搶買 toast title', appSrc.includes("'搶買：'"));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
