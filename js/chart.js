@@ -482,8 +482,19 @@
     if (prevClose) { hi = Math.max(hi, prevClose); lo = Math.min(lo, prevClose); }
     if (!isFinite(hi) || !isFinite(lo) || hi <= lo) { const c = points[points.length - 1].close; hi = c * 1.01 + 1; lo = c * 0.99 - 1; }
     const pad = (hi - lo) * 0.08 || 1; hi += pad; lo -= pad;
+    // Volume subplot (user 2026-12-22 「幫我加成交量上去 好判斷」):
+    // 1-min bars from the same minutes source, bottom ~20% of the
+    // plot, x-aligned with price. Missing minutes stay gaps (no
+    // fake bars); no volume data -> full-height price chart.
+    const hasVol = opts.showVolume !== false && points.some(p => p.volume > 0);
+    const plotH = h - padT - padB;
+    const volH = hasVol ? Math.max(18, Math.round(plotH * 0.20)) : 0;
+    const volGap = hasVol ? 4 : 0;
+    const priceH = plotH - volH - volGap;
+    const volTop = padT + priceH + volGap;
+    const volBase = volTop + volH;
     const xOf = epoch => padL + Math.min(1, Math.max(0, (epoch - start) / (totalMin * 60))) * (w - padL - padR);
-    const yOf = v => padT + (hi - v) / (hi - lo) * (h - padT - padB);
+    const yOf = v => padT + (hi - v) / (hi - lo) * priceH;
     ctx.font = '10px sans-serif';
     for (let g = 0; g <= 3; g++) {
       const v = lo + (hi - lo) * g / 3;
@@ -518,13 +529,47 @@
     for (const p of points) { if (p.high > hiP.high) hiP = p; if (p.low < loP.low) loP = p; }
     ctx.font = 'bold 10px sans-serif';
     ctx.fillStyle = UP; ctx.fillText('高 ' + fmtP(hiP.high), Math.min(xOf(hiP.epochSec), w - padR - 62), Math.max(yOf(hiP.high) - 3, 10));
-    ctx.fillStyle = DOWN; ctx.fillText('低 ' + fmtP(loP.low), Math.min(xOf(loP.epochSec), w - padR - 62), Math.min(yOf(loP.low) + 11, h - padB));
+    ctx.fillStyle = DOWN; ctx.fillText('低 ' + fmtP(loP.low), Math.min(xOf(loP.epochSec), w - padR - 62), Math.min(yOf(loP.low) + 11, padT + priceH));
     // latest price tag
     ctx.fillStyle = prevClose && last < prevClose ? DOWN : UP;
     const tag = fmtP(last);
     const tagW = ctx.measureText(tag).width + 8;
     ctx.beginPath(); ctx.roundRect(w - padR - tagW - 2, yOf(last) - 7, tagW, 14, 4); ctx.fill();
     ctx.fillStyle = '#fff'; ctx.fillText(tag, w - padR - tagW + 2, yOf(last) + 3);
+    // volume bars: direction = bar close vs previous bar close
+    // (first bar vs prevClose, else its open); up red / down green /
+    // flat gray, broker style. Scale = max 1-min volume, labeled
+    // at the right in 張 (opts.volUnit overrides, '' hides unit).
+    let volBars = 0, volMax = 0;
+    if (hasVol) {
+      // Scale = 98th percentile of 1-min volumes: the 13:30 closing
+      // auction bar routinely dwarfs intraday bars and would flatten
+      // the morning attack/washout read. Taller bars cap at full
+      // height; the axis label shows the scale value.
+      const vols = points.map(p => p.volume).filter(v => v > 0).sort((a, b) => a - b);
+      volMax = vols[Math.min(vols.length - 1, Math.floor(vols.length * 0.98))] || 0;
+      ctx.strokeStyle = GRID; ctx.beginPath();
+      ctx.moveTo(padL, volTop - volGap / 2); ctx.lineTo(w - padR, volTop - volGap / 2); ctx.stroke();
+      const barW = Math.max(1, (w - padL - padR) / totalMin * 0.8);
+      let prevC = prevClose > 0 ? prevClose : null;
+      for (const p of points) {
+        if (p.volume > 0 && volMax > 0) {
+          const ref = prevC != null ? prevC : p.open;
+          ctx.fillStyle = p.close > ref ? 'rgba(248,81,73,0.75)' : p.close < ref ? 'rgba(63,185,80,0.75)' : 'rgba(139,148,158,0.6)';
+          const bh = Math.max(1, Math.min(1, p.volume / volMax) * volH);
+          ctx.fillRect(xOf(p.epochSec) - barW / 2, volBase - bh, barW, bh);
+          volBars++;
+        }
+        prevC = p.close;
+      }
+      const unit = opts.volUnit != null ? opts.volUnit : '張';
+      const maxTxt = (volMax >= 10000 ? (volMax / 10000).toFixed(1) + '萬' : String(Math.round(volMax))) + unit;
+      ctx.font = '10px sans-serif'; ctx.fillStyle = TEXT;
+      ctx.fillText('量', padL + 4, volTop + 10);
+      ctx.fillText(maxTxt, w - padR + 4, volTop + 10);
+    }
+    canvas.setAttribute('data-vol-bars', String(volBars));
+    canvas.setAttribute('data-vol-max', String(Math.round(volMax)));
     // intraday markers
     const markers = opts.showMarkers === false ? [] : (opts.markers || []);
     canvas._markerChips = [];
@@ -534,7 +579,7 @@
         const label = opts.indexMode ? (m.buy ? '轉強' : '轉弱') : (m.early ? (m.buy ? '搶買' : '搶賣') : (m.buy ? '買' : '賣'));
         return { m, label, x: xOf(m.epochSec), y: yOf(m.price), buy: m.buy, chipW: ctx.measureText(label).width + 10, chipH: 15 };
       });
-      const chips = global.IntradaySignals.layoutMarkerChips(anchors, w - padR - padL, h - padT - padB, 7, 2)
+      const chips = global.IntradaySignals.layoutMarkerChips(anchors, w - padR - padL, priceH, 7, 2)
         .map(c => ({ left: c.left + padL, top: c.top + padT, width: c.width, height: c.height }));
       anchors.forEach((a, i) => {
         const c = chips[i];

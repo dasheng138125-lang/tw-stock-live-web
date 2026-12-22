@@ -13,6 +13,7 @@
 // v29: server sync feed (2026-12-21) — web renders shared server picks/alerts/signals/penguin when live_feed.json is fresh.
 // v31: scan pool expanded 成交值 Top100 -> Top200 (user 2026-12-21 12:42) — 卡位提醒/penguin/大戶/每日精選 pools, ranking Top 200, quote batches <=40 paced, pool cache size-guarded so a Top100 cache never poses as Top200; today's picks archive untouched (wider pool from next recompute).
 // v30: intraday signal quality gate (user 2026-12-21) — 30-min whipsaw guard (vol ≥2.5× + ≥0.3% beyond VWAP), range-bound （盤整洗盤） markers dimmed and excluded from notifications, buy R:R <1:1 list-only （風報比低， no badge/toast), range alternation summary on detail. (App wiring rode the v29 commit; v30 ships the engine/chart/css so caches refresh.)
+// v47: intraday volume subplot (1-min bars, p98 scale) + 預估量 projected full-day volume in detail header (pace curve shared with verdict 量比; pre-09:30 range + 早期預估波動大).
 // v45: open-session minute chart fix — fetchMinutes/MinuteStore accept today's first 1-4 forming bars (was >=5 gate -> yesterday's chart at open), detail minutes refresh every 45s in-session, stale-date label shows 今日分時資料更新中.
 // v44: server penguin buys TECH ONLY (user 2026-12-22 07:18 「企鵝一樣改成都是買科技股」) — decide opts.techOnly8 gates buys to 電子八大類 via industry_map (非科技股・高分例外 lane removed server-side, missing-industry excluded); 明日策略預覽 mirrors the rule and pre-rule saved previews are invalidated/recomputed; local/APK penguins unchanged.
 // v43: server penguin starts 09:15 (user 2026-12-22 07:09) — server decision scans 09:15–13:00 (46 slots, aligned with 卡位）, grid/labels updated, local/APK penguins unchanged; strategy paper validation card （策略紙上驗證） on the penguin page: A vs C forward paper ledgers from data/paper_validation.json, 10 trading days from 2026-12-22.
@@ -26,13 +27,13 @@
 // v35: range-signal breakout upgrade (user 2026-12-21 15:17, 2317 09:45 cross was the real 卡位 entry buried by the range gate) — time-scaled range threshold (1.0%/1.2%/1.5%) + follow-through upgrade (≥1% within 60 min without a VWAP give-back → breakout-confirmed, notifies from the upgrade bar).
 // v34: rebrand to 達達即時看盤 + SEO (user 2026-12-21) — title/meta/OG/JSON-LD, robots.txt + sitemap.xml, noscript intro; URL unchanged.
 // v32: post-close K-bar bridge + close-bar cache (user 2026-12-21 14:15) — after 13:30 today's candle no longer vanishes while STOCK_DAY lags: synthesized from the quote OHLC, persisted to localStorage, replaced by the official bar on arrival; bars cache no longer freezes on savedDate===today.
-const CACHE = 'twstock-web-v46';
+const CACHE = 'twstock-web-v47';
 const SHELL = [
-  './', './index.html', './css/app.css?v=45',
-  './js/indicators.js?v=45', './js/score.js?v=45', './js/verdict.js?v=45', './js/livejudge.js?v=45', './js/intradaysignals.js?v=45', './js/tightwatch.js?v=45',
-  './js/weeklypicks.js?v=45', './js/paper.js?v=45', './js/data.js?v=45', './js/chart.js?v=45', './js/app.js?v=45',
+  './', './index.html', './css/app.css?v=47',
+  './js/indicators.js?v=47', './js/score.js?v=47', './js/verdict.js?v=47', './js/livejudge.js?v=47', './js/intradaysignals.js?v=47', './js/tightwatch.js?v=47',
+  './js/weeklypicks.js?v=47', './js/paper.js?v=47', './js/data.js?v=47', './js/chart.js?v=47', './js/app.js?v=47',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
-  './data/sector_map.json?v=45', './data/industry_map.json?v=45', './data/tdcc-snapshot.json?v=45', './data/index-bars.json?v=45', './manifest.webmanifest'
+  './data/sector_map.json?v=47', './data/industry_map.json?v=47', './data/tdcc-snapshot.json?v=47', './data/index-bars.json?v=47', './manifest.webmanifest'
 ];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -85,7 +86,7 @@ self.addEventListener('fetch', e => {
   }
   if (url.pathname.includes('/data/') && url.pathname.endsWith('.json')) {
     // Static data snapshots (sector/industry/tdcc/index-bars): cache-first
-    // under versioned URLs (?v=45 in SHELL + data.js fetches). They only
+    // under versioned URLs (?v=47 in SHELL + data.js fetches). They only
     // change at deploy, when the CACHE name bumps — no per-load
     // revalidation traffic. (live_feed.json and otc-bars handled above.)
     e.respondWith(
