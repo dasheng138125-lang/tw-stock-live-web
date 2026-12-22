@@ -523,7 +523,7 @@ async function buildSignalsByCode(st, candidatesByCode) {
     let prevDayVolumeLots = null;
     try {
       const cc = computedCache.get(String(code).toUpperCase()) || await ensureComputed(code, meta.ex);
-      const yBar = cc && cc.liveBars ? [...cc.liveBars].reverse().find(b => b.date < today) : null;
+      const yBar = cc && cc.liveBars ? [...cc.liveBars].reverse().find(b => b.date < sess.dateIso) : null;
       if (yBar && yBar.volumeShares > 0) prevDayVolumeLots = yBar.volumeShares / 1000;
     } catch (e) { /* gate inert without yesterday volume */ }
     const rawSignals = E.IntradaySignals.replay(sess.points, sess.start, { prevClose: q.prevClose, earlyLane: true, gapLane: true, prevDayVolumeLots });

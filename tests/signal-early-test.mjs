@@ -127,5 +127,20 @@ check('no amber early chip left', !cssSrc.includes('.sig-chip.early {') && !char
 check('chart markers light red/green', chartSrc.includes("a.buy ? '#f3b3ae' : '#a9dcb2'"));
 check('量未達攻擊量 tag', appSrc.includes('量未達攻擊量'));
 check('搶買 toast title', appSrc.includes("'搶買：'"));
+// --- denominator cutoff regression (2026-12-23: 搶買還是不見) ---
+// Viewing 12/22 session on 12/23 morning: denominator must be the
+// bar before the DISPLAYED date (12/21, ~5,177張）, not before today
+// (12/22 own 24,123張 → ratio <1.5, marker eaten).
+const wrongDenom = IS.earlyMarkers(h4979, START, 297, 24123);
+check('denominator=session-day volume eats 搶買 (bug repro)', !wrongDenom.some(m => m.buy), wrongDenom);
+const fullGap = IS.compute(h4979, START, { prevClose: 297, earlyLane: true, gapLane: true, prevDayVolumeLots: 5177 });
+check('4979 搶買 09:19 @304.5 with correct denominator',
+  fullGap.some(m => m.early && m.buy && hm(m.epochSec) === '09:19' && m.price === 304.5),
+  fullGap.map(m => hm(m.epochSec) + ' ' + m.type + ' @' + m.price));
+check('denominator cutoff = displayed session date (wiring)',
+  appSrc.includes('function prevDayVolumeLotsOf(code, beforeIso)') &&
+  appSrc.includes('opts.prevDayVolumeLotsOf(sess.dateIso)') &&
+  appSrc.includes('prevDayVolumeLotsOf(code, sess.dateIso)') &&
+  !appSrc.includes('find(b => b.date < D.todayIso())'));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
