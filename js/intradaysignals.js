@@ -88,6 +88,14 @@
 // (existing gate) and buy R:R ≥2:1 (mergeSignals), once/stock/day;
 // early markers first seen >10 min after their bar are replay
 // overlays — list/chart only, never toast, never count unread.
+// 攻擊量 gate (user 2026-12-22 17:00 「搶買的觸發條件要除了是會飆
+// 出來，還要今天的預估量是昨天的預估量的兩倍，這樣才是攻擊量」):
+// an early BUY additionally requires projected full-day volume
+// （預估量 = cumulative lots ÷ pace fraction at trigger time, same
+// PACE_CURVE as LiveJudge/verdict 量比） ≥ 2× yesterday's ACTUAL
+// total lots (opts.prevDayVolumeLots). Gate applies only when the
+// caller supplies yesterday's volume (detail/server/app-scan do;
+// index mode does not). Early SELL lane unchanged (display-only).
 // (k) confirmation merge: an MA cross within 30 min after a same-side
 //     price cross （站上/跌破均價線、回測均價線守住） confirms that marker
 //     instead of notifying twice — the price-cross marker gains
@@ -431,15 +439,37 @@
   // (epochSec = bar time); only bars at/before 09:25 are read, so the
   // marker set is final once 09:25 passes and identical on every
   // device holding the same minutes (replay overlay = live result).
-  function earlyMarkers(points, sessionStartEpoch, prevClose) {
+  // Volume pace curve — MUST stay in sync with LiveJudge.PACE_CURVE
+  // (js/livejudge.js): one volume standard for 預估量/量比/攻擊量.
+  const PACE_CURVE = [
+    [540, 0.02], [545, 0.10], [555, 0.16], [570, 0.22], [600, 0.35],
+    [630, 0.45], [660, 0.55], [690, 0.63], [720, 0.70], [750, 0.78],
+    [780, 0.88], [805, 0.96], [810, 1.0]
+  ];
+  function paceFractionAtMinute(minuteOfDay) {
+    if (minuteOfDay <= PACE_CURVE[0][0]) return PACE_CURVE[0][1];
+    if (minuteOfDay >= PACE_CURVE[PACE_CURVE.length - 1][0]) return 1.0;
+    for (let i = 1; i < PACE_CURVE.length; i++) {
+      const [m1, f1] = PACE_CURVE[i];
+      if (minuteOfDay <= m1) {
+        const [m0, f0] = PACE_CURVE[i - 1];
+        return f0 + (f1 - f0) * (minuteOfDay - m0) / (m1 - m0);
+      }
+    }
+    return 1.0;
+  }
+  const EARLY_ATTACK_RATIO = 1.5; // 預估量 ≥ 1.5× 昨日量 = 攻擊量 (user chose 1.5× to test, 2026-12-22 17:01, over his first 2×)
+
+  function earlyMarkers(points, sessionStartEpoch, prevClose, prevDayVolumeLots, attackRatio) {
     const bars = (points || []).filter(p => p.close > 0 &&
       p.epochSec >= sessionStartEpoch && p.epochSec <= sessionStartEpoch + EARLY_END_SEC)
       .slice().sort((a, b) => a.epochSec - b.epochSec);
     if (bars.length < 6) return [];
     let pv = 0, vv = 0;
-    const vw = [], ma = [];
+    const vw = [], ma = [], cumVol = [];
     bars.forEach((b, i) => {
       if (b.volume > 0) { pv += ((b.high + b.low + b.close) / 3) * b.volume; vv += b.volume; }
+      cumVol.push(vv);
       vw.push(vv > 0 ? pv / vv : null);
       ma.push(i >= 4 ? bars.slice(i - 4, i + 1).reduce((s, x) => s + x.close, 0) / 5 : null);
     });
@@ -472,18 +502,29 @@
           const gain = buy ? b.close / prevClose - 1 : 1 - b.close / prevClose;
           if (gain < 0 || gain > 0.04) continue; // anti-chase gain cap
         }
+        // 攻擊量 gate (buy only): projected full-day volume must be
+        // ≥2× yesterday's actual total at trigger time.
+        let projVolRatio = null;
+        if (buy && prevDayVolumeLots > 0) {
+          const minuteOfDay = 540 + (b.epochSec - sessionStartEpoch) / 60;
+          const frac = paceFractionAtMinute(minuteOfDay);
+          projVolRatio = frac > 0 ? (cumVol[i] / frac) / prevDayVolumeLots : null;
+          if (projVolRatio == null || projVolRatio < (attackRatio != null ? attackRatio : EARLY_ATTACK_RATIO)) continue;
+        }
         const type = brk ? (buy ? '開盤搶先・一分突破' : '開盤搶先・一分跌破')
                          : (buy ? '開盤搶先・一分MA守住' : '開盤搶先・一分MA失守');
         out.push({
           epochSec: b.epochSec, buy, type, early: true, price: b.close,
-          volMult, strength: 1.2 + Math.min(2, mom * 100),
+          volMult, projVolRatio, strength: 1.2 + Math.min(2, mom * 100),
           notifyEligible: true, quality: 'early',
           vwap: vw[i], ma5: ma[i],
           reason: (brk
             ? (buy ? '一分K突破開盤區間高點 ' : '一分K跌破開盤區間低點 ') + fmtPrice(rangeExtreme)
             : (buy ? '一分MA5站上均價線守住' : '一分MA5跌破均價線未收回')) +
             '，均價線 ' + fmtPrice(vw[i]) + '，3分鐘動能 ' + (mom * 100).toFixed(1) +
-            '%，量比 ' + volMult.toFixed(1) + '×（開盤搶先・1分K，09:25後以五分K確認）'
+            '%，量比 ' + volMult.toFixed(1) + '×' +
+            (projVolRatio != null ? '，預估量約昨日 ' + projVolRatio.toFixed(1) + ' 倍（攻擊量）' : '') +
+            '（開盤搶先・1分K，09:25後以五分K確認）'
         });
         break; // first per side per day
       }
@@ -531,7 +572,7 @@
     if (bars.length < 4) {
       // Before ~09:20 there are not enough closed 5-min bars; the
       // 1-min early lane is exactly the gap-filler for this window.
-      return earlyLane ? earlyMarkers(points, sessionStartEpoch, prevClose) : [];
+      return earlyLane ? earlyMarkers(points, sessionStartEpoch, prevClose, opts && opts.prevDayVolumeLots, opts && opts.attackRatio) : [];
     }
     const accepted = [];
     let pending = null;
@@ -786,7 +827,7 @@
       mergeMaConfirmations(accepted, sessionStartEpoch), bars, sessionStartEpoch));
     if (!earlyLane) return fiveMin;
     return mergeEarlyHandoff(
-      earlyMarkers(points, sessionStartEpoch, prevClose).concat(fiveMin), sessionStartEpoch);
+      earlyMarkers(points, sessionStartEpoch, prevClose, opts && opts.prevDayVolumeLots, opts && opts.attackRatio).concat(fiveMin), sessionStartEpoch);
   }
 
   // Marker chip layout — port of MinuteMath.layoutMarkerChips (v43):
@@ -835,7 +876,8 @@
     if (bars.length < 4) {
       return (opts && opts.earlyLane)
         ? earlyMarkers(points, sessionStartEpoch,
-            opts.prevClose != null ? opts.prevClose : null) : [];
+            opts.prevClose != null ? opts.prevClose : null,
+            opts.prevDayVolumeLots, opts.attackRatio) : [];
     }
     const pts = (points || []).filter(p => p.close > 0 && p.epochSec >= sessionStartEpoch)
       .slice().sort((a, b) => a.epochSec - b.epochSec);
@@ -866,7 +908,8 @@
       [...byKey.values()].sort((a, b) => a.epochSec - b.epochSec), sessionStartEpoch);
     if (opts && opts.earlyLane) {
       const early = earlyMarkers(points, sessionStartEpoch,
-        opts.prevClose != null ? opts.prevClose : null);
+        opts.prevClose != null ? opts.prevClose : null,
+        opts.prevDayVolumeLots, opts.attackRatio);
       // Prefer the prefix-computed early marker when present (it may
       // already carry the 五分確認 note); add any the prefixes missed
       // (early bars before the first 4-bar prefix closes).
@@ -1008,7 +1051,7 @@
     return hm + ' ' + side + '・' + m.type + '・價 ' + fmtPrice(m.price) + '・' + m.reason;
   }
 
-  const api = { compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, layoutMarkerChips, describe, fmtPrice, fmtMult,
+  const api = { compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, layoutMarkerChips, describe, fmtPrice, fmtMult, paceFractionAtMinute, EARLY_ATTACK_RATIO,
     WHIPSAW_SEC, WHIPSAW_VOL_MULT, WHIPSAW_VWAP_DIST, RANGE_PCT_MAX, RANGE_VWAP_DIST, BREAKOUT_BEYOND, UPGRADE_WINDOW_SEC, UPGRADE_MOVE, MA_CONFIRM_SEC, EARLY_END_SEC, EARLY_HANDOFF_SEC, EARLY_TYPES, rangeThresholdPct, VWAP_CROSS_TYPES, PRICE_CROSS_TYPES, MA_CROSS_TYPES, BREAKOUT_TYPES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.IntradaySignals = api;

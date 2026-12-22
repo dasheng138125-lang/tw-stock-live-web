@@ -90,5 +90,23 @@ check('live early buy notifies within window', live.notify.length === 1, live.no
 const again = IS.mergeSignals(merged.list, [rec({})], tonight + 600);
 check('replay state persists across merges', again.list[0].countsUnread === false && again.notify.length === 0, again.list[0]);
 
+// --- 攻擊量 gate: 預估量 ≥ 2× 昨日量 (user 2026-12-22 17:00) ---
+// 4979 cum vol to 09:19 ≈ 5,503張, pace frac(09:19)≈0.176 →
+// 預估量 ≈ 3.1萬張; yesterday actual ≈ 5,177張 (today 24,123張
+// 量增366%) → ratio ≈ 6×, survives.
+const gated = IS.earlyMarkers(h4979, START, 297, 5177);
+check('攻擊量: 4979 survives 2x gate', gated.some(m => m.buy && m.price <= 306), gated);
+check('攻擊量: projVolRatio recorded ≥1.5', gated[0] && gated[0].projVolRatio >= 1.5, gated[0]);
+check('攻擊量: reason carries 攻擊量', gated[0] && gated[0].reason.includes('攻擊量'), gated[0] && gated[0].reason);
+// Same tape, yesterday volume 30,000張 → ratio peaks <1.5 before
+// 09:25 → no early buy at all.
+const blocked = IS.earlyMarkers(h4979, START, 297, 30000);
+check('攻擊量: ratio<1.5 blocks early buy', !blocked.some(m => m.buy), blocked);
+// Sell lane unchanged by the gate.
+const sellGated = IS.earlyMarkers(drop, START, 100, 999999);
+check('攻擊量: early sell unaffected', sellGated.some(m => !m.buy), sellGated);
+// No yesterday volume supplied → gate inert (index/legacy callers).
+check('攻擊量: inert without prevDayVolumeLots', IS.earlyMarkers(h4979, START, 297).some(m => m.buy));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

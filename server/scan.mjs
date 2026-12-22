@@ -519,7 +519,14 @@ async function buildSignalsByCode(st, candidatesByCode) {
     // rule) — identical to the web call sites.
     // Feed signals include the 09:00–09:25 1-min early lane （開盤搶先）;
     // paper validation markers below replay WITHOUT it (rules frozen).
-    const rawSignals = E.IntradaySignals.replay(sess.points, sess.start, { prevClose: q.prevClose, earlyLane: true });
+    // 攻擊量 gate denominator: yesterday's actual total lots.
+    let prevDayVolumeLots = null;
+    try {
+      const cc = computedCache.get(String(code).toUpperCase()) || await ensureComputed(code, meta.ex);
+      const yBar = cc && cc.liveBars ? [...cc.liveBars].reverse().find(b => b.date < today) : null;
+      if (yBar && yBar.volumeShares > 0) prevDayVolumeLots = yBar.volumeShares / 1000;
+    } catch (e) { /* gate inert without yesterday volume */ }
+    const rawSignals = E.IntradaySignals.replay(sess.points, sess.start, { prevClose: q.prevClose, earlyLane: true, prevDayVolumeLots });
     const rawSignalsC = E.IntradaySignals.replay(sess.points, sess.start, { prevClose: q.prevClose });
     // Paper validation strategy A replays the same minutes with MA
     // crosses disabled (pre-MA engine) — minutes fetch is shared, the
