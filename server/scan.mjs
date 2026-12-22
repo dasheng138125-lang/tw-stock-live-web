@@ -838,7 +838,12 @@ async function main() {
       // Feed refresh cadence: every tick in session if stale >4 min.
       const inSession = nowMin >= 540 && nowMin <= 820;
       const stale = nowSec() - (st.lastFeedAt || 0) > 240;
-      if (didWork || (inSession && stale) || mode === '--once' || mode === '--dry') {
+      // Evening deploy overlay: after a code deploy the published feed
+      // still carries old-engine signals until 21:05; republish when
+      // the feed is >30 min old so overlays (e.g. 開盤搶先 replay)
+      // reach devices the same evening.
+      const staleEvening = nowSec() - (st.lastFeedAt || 0) > 1800;
+      if (didWork || (inSession && stale) || staleEvening || mode === '--once' || mode === '--dry') {
         if (!Object.keys(candidatesByCode).length) {
           await refreshQuotes();
           const r = await buildCandidates().catch(() => ({ candidates: {}, list: [] }));
