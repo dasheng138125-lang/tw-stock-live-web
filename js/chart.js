@@ -564,7 +564,7 @@
     let hiP = points[0], loP = points[0];
     for (const p of points) { if (p.high > hiP.high) hiP = p; if (p.low < loP.low) loP = p; }
     ctx.font = 'bold 10px sans-serif';
-    ctx.fillStyle = UP; ctx.fillText('高 ' + fmtP(hiP.high), Math.min(xOf(hiP.epochSec), w - padR - 62), Math.max(yOf(hiP.high) - 3, 10));
+    ctx.fillStyle = UP; ctx.fillText('高 ' + fmtP(hiP.high), Math.min(Math.max(xOf(hiP.epochSec), ma5Pts.length ? padL + 76 : padL), w - padR - 62), Math.max(yOf(hiP.high) - 3, 10));
     ctx.fillStyle = DOWN; ctx.fillText('低 ' + fmtP(loP.low), Math.min(xOf(loP.epochSec), w - padR - 62), Math.min(yOf(loP.low) + 11, padT + priceH));
     // latest price tag
     ctx.fillStyle = prevClose && last < prevClose ? DOWN : UP;
