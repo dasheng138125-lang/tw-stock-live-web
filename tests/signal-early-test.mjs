@@ -67,7 +67,7 @@ const drop = pts1([
   [11,99.2,600],[12,98.8,700],[13,98.5,700],[14,98.2,600],[15,98,600],[20,97.5,500],[25,97,500]
 ]);
 const sellEarly = IS.earlyMarkers(drop, START, 100);
-check('early sell fires on breakdown', sellEarly.some(m => !m.buy), sellEarly);
+check('搶賣 removed: no early sell on breakdown (long-only v1.1.44)', !sellEarly.some(m => !m.buy), sellEarly);
 
 // --- notification gates ---
 const rec = (over) => Object.assign({ id: 'x', side: 'BUY', early: true, epochSec: START + 19 * 60,
@@ -80,7 +80,7 @@ const noAttackLive = IS.mergeSignals([], [rec({ projVolRatio: 1.1 })], START + 2
 check('搶買無攻擊量 live merge 不推不計未讀', noAttackLive.notify.length === 0 && noAttackLive.list[0].countsUnread === false, noAttackLive);
 check('early buy rr<2 list-only', IS.notificationLevel(rec({ rr: 1.5 })) === 'lowRR');
 check('early buy rr unknown list-only', IS.notificationLevel(rec({ rr: null })) === 'lowRR');
-check('early sell display-only (list, no toast)', IS.notificationLevel(rec({ side: 'SELL', rr: null })) === 'lowRR');
+check('搶賣 record dropped from list (range removal)', IS.notificationLevel(rec({ side: 'SELL', rr: null })) === 'range');
 
 // replay overlay: first seen tonight → no notify, no unread, labeled 回放
 const tonight = START + 10 * 3600;
@@ -109,14 +109,15 @@ const blocked = IS.earlyMarkers(h4979, START, 297, 30000);
 check('攻擊量: ratio<1.5 blocks early buy', !blocked.some(m => m.buy), blocked);
 // Sell lane unchanged by the gate.
 const sellGated = IS.earlyMarkers(drop, START, 100, 999999);
-check('攻擊量: early sell unaffected', sellGated.some(m => !m.buy), sellGated);
+check('攻擊量: early sell removed regardless', !sellGated.some(m => !m.buy), sellGated);
 // No yesterday volume supplied → gate inert (index/legacy callers).
 check('攻擊量: inert without prevDayVolumeLots', IS.earlyMarkers(h4979, START, 297).some(m => m.buy));
 
 // --- 搶買 in 盤中訊號通知 list (v1.1.42 wiring) ---
 const appSrc = (await import('node:fs')).readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
 check('feed pool-wide 搶買入清單', appSrc.includes('early-lane BUY signals') && appSrc.includes("rec.tech = !!(rec.industry"));
-check('搶買 chip label', appSrc.includes("a.early ? (a.side === 'BUY' ? '搶買' : '搶賣')"));
+check('搶買 chip label', appSrc.includes("a.early ? '搶買'"));
+check('搶賣 filtered from feed+stored list', appSrc.includes("rec.early && rec.side === 'SELL'") && appSrc.includes("a.early && a.side === 'SELL'"));
 // color split (user 2026-12-22 17:48): 搶買 light red, 搶賣 light green
 const cssSrc = (await import('node:fs')).readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
 const chartSrc = (await import('node:fs')).readFileSync(new URL('../js/chart.js', import.meta.url), 'utf8');

@@ -458,7 +458,12 @@
     }
     return 1.0;
   }
-  const EARLY_ATTACK_RATIO = 1.5; // 預估量 ≥ 1.5× 昨日量 = 攻擊量 (user chose 1.5× to test, 2026-12-22 17:01, over his first 2×)
+  const EARLY_ATTACK_RATIO = 1.5;
+  // 搶賣 removed (user 2026-12-22 18:07 「目前先把搶賣的功能先拿掉
+  // 好了，我想專注在搶買的上面，因為我是做多派」): early lane is
+  // BUY-only; flip this flag to re-enable the sell mirror. Normal
+  // 5-min 賣點 are unaffected.
+  const EARLY_SELL_ENABLED = false; // 預估量 ≥ 1.5× 昨日量 = 攻擊量 (user chose 1.5× to test, 2026-12-22 17:01, over his first 2×)
 
   function earlyMarkers(points, sessionStartEpoch, prevClose, prevDayVolumeLots, attackRatio) {
     const bars = (points || []).filter(p => p.close > 0 &&
@@ -474,7 +479,7 @@
       ma.push(i >= 4 ? bars.slice(i - 4, i + 1).reduce((s, x) => s + x.close, 0) / 5 : null);
     });
     const out = [];
-    for (const buy of [true, false]) {
+    for (const buy of (EARLY_SELL_ENABLED ? [true, false] : [true])) {
       for (let i = 5; i < bars.length; i++) {
         const b = bars[i];
         if (vw[i] == null || ma[i] == null || ma[i - 1] == null || vw[i - 1] == null) continue;
@@ -975,10 +980,10 @@
     if (r.early && r.side === 'BUY' &&
         (r.projVolRatio == null || r.projVolRatio < EARLY_ATTACK_RATIO ||
          r.tech === false || rr == null || rr < 2)) return 'lowRR';
-    // Early sells are display-only for now: 2026-12-22 replay exits on
-    // them would have whipsawed (win 14% as a short proxy); they stay
-    // on chart/list as 開盤搶先 warnings, never toast.
-    if (r.early && r.side === 'SELL') return 'lowRR';
+    // 搶賣 removed (user 2026-12-22, long-only focus): early SELL
+    // records (legacy stored / stale feed replay) are dropped from
+    // the list entirely via the 'range' removal path.
+    if (r.early && r.side === 'SELL' && !EARLY_SELL_ENABLED) return 'range';
     if (r.side === 'BUY' && rr != null && rr < 1) return 'lowRR';
     return 'normal';
   }
@@ -1059,7 +1064,7 @@
     return hm + ' ' + side + '・' + m.type + '・價 ' + fmtPrice(m.price) + '・' + m.reason;
   }
 
-  const api = { compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, layoutMarkerChips, describe, fmtPrice, fmtMult, paceFractionAtMinute, EARLY_ATTACK_RATIO,
+  const api = { compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, layoutMarkerChips, describe, fmtPrice, fmtMult, paceFractionAtMinute, EARLY_ATTACK_RATIO, EARLY_SELL_ENABLED,
     WHIPSAW_SEC, WHIPSAW_VOL_MULT, WHIPSAW_VWAP_DIST, RANGE_PCT_MAX, RANGE_VWAP_DIST, BREAKOUT_BEYOND, UPGRADE_WINDOW_SEC, UPGRADE_MOVE, MA_CONFIRM_SEC, EARLY_END_SEC, EARLY_HANDOFF_SEC, EARLY_TYPES, rangeThresholdPct, VWAP_CROSS_TYPES, PRICE_CROSS_TYPES, MA_CROSS_TYPES, BREAKOUT_TYPES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.IntradaySignals = api;

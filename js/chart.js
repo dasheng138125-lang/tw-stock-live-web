@@ -576,7 +576,7 @@
     if (markers.length && global.IntradaySignals) {
       ctx.font = 'bold 10px sans-serif';
       const anchors = markers.map(m => {
-        const label = opts.indexMode ? (m.buy ? '轉強' : '轉弱') : (m.early ? (m.buy ? '搶買' : '搶賣') : (m.buy ? '買' : '賣'));
+        const label = opts.indexMode ? (m.buy ? '轉強' : '轉弱') : (m.early ? '搶買' : (m.buy ? '買' : '賣'));
         return { m, label, x: xOf(m.epochSec), y: yOf(m.price), buy: m.buy, chipW: ctx.measureText(label).width + 10, chipH: 15 };
       });
       const chips = global.IntradaySignals.layoutMarkerChips(anchors, w - padR - padL, priceH, 7, 2)
