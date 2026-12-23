@@ -4308,7 +4308,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       if (note) {
         note.textContent = points && points.length
           ? (dateIso === D.todayIso() ? '今日盤中走勢' : Fmt.mmdd(dateIso) + ' 盤中走勢' +
-              (inSession() ? '（今日分時資料更新中）' : '')) + '・藍線為均價線（VWAP）・橘線為五分MA5（訊號開啟時）・下方為每分鐘成交量'
+              (inSession() ? '（今日分時資料更新中）' : '')) + '・藍線為均價線（VWAP）・橘線為五分MA5（訊號開啟時）・下方為每分鐘成交量・黃▼=攻擊量'
           : '尚無分時資料';
       }
     };
@@ -4879,7 +4879,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.86（2026-12-23）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.87（2026-12-23）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];

@@ -556,6 +556,35 @@
   // opts: { markers, indexMode, showMarkers, onMarkerTap, dateLabel }
   // Markers mirror APK MinuteChartView v42/v43: red ▲ 買 below the point,
   // green ▼ 賣 above; index mode labels 轉強/轉弱; chips de-overlapped.
+  // Attack-volume 5-min buckets from 1-min points (user 2026-12-23
+  // 23:21 「點進去如果出現攻擊量，在成交量上面加黃色小箭頭」):
+  // same definition as ranking mini chart — bucket volume >= 2.5x
+  // median of prior up-to-12 buckets, opening bucket excluded from
+  // baseline and never flagged, >=4 prior buckets required.
+  function attackVolBuckets(points, start) {
+    const buckets = [];
+    for (const p of points || []) {
+      if (!(p.volume > 0) || p.epochSec < start) continue;
+      const i = Math.floor((p.epochSec - start) / 300);
+      while (buckets.length <= i) buckets.push({ vol: 0, maxEpoch: null, maxVol: 0 });
+      const b = buckets[i];
+      b.vol += p.volume;
+      if (p.volume > b.maxVol) { b.maxVol = p.volume; b.maxEpoch = p.epochSec; }
+    }
+    return buckets.map((b, i) => {
+      let attack = false;
+      if (i >= 5 && b.vol > 0) {
+        const prior = buckets.slice(Math.max(1, i - 12), i).map(x => x.vol).filter(v => v > 0);
+        if (prior.length >= 4) {
+          const sorted = prior.slice().sort((a, c) => a - c);
+          const med = sorted[Math.floor(sorted.length / 2)];
+          attack = med > 0 && b.vol >= 2.5 * med;
+        }
+      }
+      return { vol: b.vol, maxEpoch: b.maxEpoch, maxVol: b.maxVol, attack };
+    });
+  }
+
   function drawMinutes(canvas, points, prevClose, opts) {
     opts = opts || {};
     const ctx = canvas.getContext('2d');
@@ -703,6 +732,22 @@
       }
       const unit = opts.volUnit != null ? opts.volUnit : '張';
       const maxTxt = (volMax >= 10000 ? (volMax / 10000).toFixed(1) + '萬' : String(Math.round(volMax))) + unit;
+      // Yellow ▼ above attack-volume buckets (same 2.5x definition
+      // as ranking mini chart red bars), tip at the bucket's tallest
+      // 1-min bar, clamped inside the volume pane.
+      let atkArrows = 0;
+      for (const b of attackVolBuckets(points, start)) {
+        if (!b.attack || b.maxEpoch == null) continue;
+        const cx = xOf(b.maxEpoch);
+        const bh = Math.max(1, Math.min(1, b.maxVol / volMax) * volH);
+        const tipY = Math.max(volTop + 7, Math.min(volBase - 1, volBase - bh - 1));
+        ctx.fillStyle = '#ffd60a'; ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 0.7;
+        ctx.beginPath();
+        ctx.moveTo(cx - 4.5, tipY - 7); ctx.lineTo(cx + 4.5, tipY - 7); ctx.lineTo(cx, tipY);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        atkArrows++;
+      }
+      canvas.setAttribute('data-attack-arrows', String(atkArrows));
       ctx.font = '10px sans-serif'; ctx.fillStyle = TEXT;
       ctx.fillText('量', padL + 4, volTop + 10);
       ctx.fillText(maxTxt, w - padR + 4, volTop + 10);
@@ -980,5 +1025,5 @@
     return out;
   }
 
-  global.KChart = { create, drawMinutes, drawMiniDaily, drawDayCandle, aggregateBars, lineSegments, axisMinutes };
+  global.KChart = { create, drawMinutes, drawMiniDaily, drawDayCandle, aggregateBars, lineSegments, axisMinutes, attackVolBuckets };
 })(window);
