@@ -1,5 +1,7 @@
-// Desktop ranking preview box (user 2026-12-23 22:17): ≥1024px hover row
-// -> right sticky 今日走勢 + 買賣點； mobile panel hidden.
+// Desktop ranking inline mini charts (user 2026-12-23 22:25): ≥1024px
+// each ranking row right side = 今日走勢 mini + colored-dot markers
+// （紅買/淺紅搶買/橘加碼買/綠賣/淺綠縮賣/灰洗盤觀察）+ legend;
+// sticky hover panel removed; mobile no inline boxes.
 import { chromium } from 'playwright-core';
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,25 +19,39 @@ const page=await browser.newPage({viewport:{width:1600,height:1000}});
 await page.route('**/*',r=>{const u=r.request().url(); u.startsWith(ORIGIN)?r.continue():r.abort();});
 await page.goto(ORIGIN+'/');
 await page.waitForTimeout(2500);
-// inject fake ranking rows (feed is local file, real)
 await page.evaluate(()=>{ const l=document.getElementById('ranking-list');
-  l.innerHTML=['3036','5388'].map(c=>'<div class="stock-row" data-code="'+c+'" data-ex="tse"><div class="s-main"><div class="s-name">測試'+c+'</div></div></div>').join(''); });
-await page.hover('#ranking-list .stock-row[data-code="5388"]');
-await page.waitForTimeout(1200);
-const info=await page.evaluate(()=>{ const p=document.getElementById('rank-preview'); if(!p) return null;
-  const r=p.getBoundingClientRect(), l=document.getElementById('ranking-list').getBoundingClientRect();
-  return {display:getComputedStyle(p).display, head:p.querySelector('.rp-head').textContent,
-    sigs:p.querySelector('.rp-sigs').textContent, rightOfList:r.left>=l.right-5, w:r.width}; });
+  l.innerHTML=['3036','5388'].map(c=>'<div class="stock-row" data-code="'+c+'" data-ex="tse"><div class="s-main"><div class="s-name">測試'+c+'</div></div><div class="s-price"><div class="p">100</div></div><div class="s-score">50</div></div>').join(''); });
+await page.waitForTimeout(2000);
+const info=await page.evaluate(()=>{ const boxes=[...document.querySelectorAll('#ranking-list .rp-inline')];
+  const lg=document.querySelector('.rp-legend');
+  const row=document.querySelector('#ranking-list .stock-row[data-code="5388"]');
+  const box=row&&row.querySelector('.rp-inline');
+  const cv=box&&box.querySelector('canvas');
+  let colors={};
+  if(cv&&cv.width){ const d=cv.getContext('2d').getImageData(0,0,cv.width,cv.height).data;
+    const near=(r,g,b)=>{for(let i=0;i<d.length;i+=4){if(Math.abs(d[i]-r)<14&&Math.abs(d[i+1]-g)<14&&Math.abs(d[i+2]-b)<14)return true;}return false;};
+    colors={lightRed:near(243,179,174),orange:near(240,136,62),gray:near(139,148,158)}; }
+  return {boxes:boxes.length, panel:!!document.getElementById('rank-preview'),
+    legend:lg?lg.textContent:'', boxW:box?box.getBoundingClientRect().width:0,
+    title:box?box.title:'', colors,
+    listDisplay:getComputedStyle(document.getElementById('ranking-list')).display}; });
 console.log(info);
-check('panel visible desktop', info && info.display==='block');
-check('panel right of list', info && info.rightOfList, JSON.stringify(info));
-check('head shows hovered 5388', info && info.head.includes('5388'));
-check('signals listed （搶買）', info && info.sigs.includes('搶買'), info && info.sigs);
-await page.screenshot({path:'/tmp/rank-preview.png'});
+check('inline box per row', info.boxes===2, JSON.stringify(info));
+check('sticky panel removed', !info.panel);
+check('legend all shades', ['買點','搶買','加碼買','賣點','縮賣','洗盤/觀察'].every(s=>info.legend.includes(s)), info.legend);
+check('box wide enough', info.boxW>=200, String(info.boxW));
+check('single column list', info.listDisplay==='block', info.listDisplay);
+check('5388 dots: 搶買淺紅', info.colors.lightRed, JSON.stringify(info.colors));
+check('5388 dots: 加碼買橘', info.colors.orange, JSON.stringify(info.colors));
+check('5388 dots: 洗盤灰', info.colors.gray, JSON.stringify(info.colors));
+check('tooltip lists kinds', info.title.includes('搶買')&&info.title.includes('加碼買'), info.title);
+await page.screenshot({path:'/tmp/rank-inline.png'});
 const mob=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
 await mob.route('**/*',r=>{const u=r.request().url(); u.startsWith(ORIGIN)?r.continue():r.abort();});
 await mob.goto(ORIGIN+'/'); await mob.waitForTimeout(1500);
-const md=await mob.evaluate(()=>{const p=document.getElementById('rank-preview');return p?getComputedStyle(p).display:'absent';});
-check('panel hidden mobile', md==='none'||md==='absent', md);
+const md=await mob.evaluate(()=>({boxes:document.querySelectorAll('#ranking-list .rp-inline').length,
+  legend:(()=>{const l=document.querySelector('.rp-legend');return l?getComputedStyle(l).display:'absent';})()}));
+check('mobile no inline boxes', md.boxes===0, JSON.stringify(md));
+check('mobile legend hidden', md.legend==='none'||md.legend==='absent', md.legend);
 await browser.close(); server.close();
 console.log(pass+' pass / '+fail+' fail'); process.exit(fail?1:0);
