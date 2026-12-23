@@ -701,6 +701,31 @@
     return cached && cached.bars && cached.bars.length ? cached.bars : null;
   }
 
+
+  /** Yesterday's total lots only (量增% denominator): cached bars first,
+   *  else ONE month request (TSE STOCK_DAY) / OTC snapshot — never the
+   *  13-month fetchBars, which cost up to 13 requests per ranking row
+   *  and could clobber the long bars cache (2026-12-23 23:07). */
+  async function fetchPrevDayVolumeLots(code, ex, beforeIso) {
+    const pick = bars => {
+      const y = bars ? [...bars].reverse().find(b => b.date < beforeIso && b.volumeShares > 0) : null;
+      return y ? y.volumeShares / 1000 : null;
+    };
+    const cached = pick(await cachedBars(code));
+    if (cached) return cached;
+    try {
+      if (ex === 'otc') {
+        const snap = pick(await otcSnapshotBars(code));
+        if (snap) return snap;
+        const fm = parseFinmindBars(await finmind('TaiwanStockPrice', code, addDaysIso(beforeIso, -15), beforeIso));
+        return pick(fm);
+      }
+      const cur = monthStartIso(beforeIso);
+      return pick(await fetchMonthBars(code, ex, cur)) ||
+        pick(await fetchMonthBars(code, ex, addMonthsIso(cur, -1)));
+    } catch (e) { return null; }
+  }
+
   // ---------- index history ----------
   function parseTwseIndexHist(json) {
     const root = typeof json === 'string' ? JSON.parse(json) : json;
@@ -1960,7 +1985,7 @@
     fetchNameIndex, fetchTurnoverPool, nameIndexAcceptable, nameIndexCoverage,
     parseFinmindBars, fetchT86Day, t86NegHit, loadOtcSnapIndex,
     loadSectors, sectorUniverse, loadIndustryMap,
-    fetchBars, cachedBars, fetchIndexBars, cachedIndexBars, snapshotIndexBars, mergeBars, expectedLastBarDate, expectedInstiDate,
+    fetchBars, cachedBars, fetchPrevDayVolumeLots, fetchIndexBars, cachedIndexBars, snapshotIndexBars, mergeBars, expectedLastBarDate, expectedInstiDate,
     fetchMinutes, fetchTwMinutes, fetchTaiexMinutes, fetchOtcMinutes, fetchTxfMinutes, fetchTxfQuote, txfTileQuotes, fetchOtcIndexBars,
     fetchInstiSeries, cachedInstiSeries, prefetchInstiForPool, fetchLatestInstiDay, fetchLatestTrust, fetchLatestBfi82u,
     fetchMarginSnapshot, fetchMarginStockFinmind, fetchLatestSbl, fetchBreadth,

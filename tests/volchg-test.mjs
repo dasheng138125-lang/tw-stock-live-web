@@ -14,5 +14,11 @@ ok(scan.includes('prevDayVolumeLots: prevDayVolumeLots ?'), 'server publishes pr
 // Tonight's real values: 信邦 5808 vs 2877 lots, 亞翔 1582 vs 1090.
 ok(Math.round((5808 - 2877) / 2877 * 100) === 102, '信邦 +102%');
 ok(Math.round((1582 - 1090) / 1090 * 100) === 45, '亞翔 +45%');
+const data = readFileSync(new URL('../js/data.js', import.meta.url), 'utf8');
+ok(!app.includes('volChgFillSeen'), 'no seen-forever set (mode-switch retry)');
+ok(app.includes('volChgInFlight') && app.includes('prevvol_v1'), 'in-flight guard + LS prev-vol cache');
+ok(app.includes('fetchPrevDayVolumeLots'), 'lightweight denominator fetch');
+ok(!/fillVolChgCells[\s\S]{0,2000}fetchBars/.test(app), 'fill never calls 13-month fetchBars');
+ok(data.includes('async function fetchPrevDayVolumeLots'), 'data.js exports light fetch');
 console.log(`volchg ${pass}/${pass + fail} pass`);
 process.exit(fail ? 1 : 0);
