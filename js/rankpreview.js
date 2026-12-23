@@ -95,6 +95,7 @@
     // markers: buy below price, sell above, name-only chips
     for (const s of (e.signals || [])) {
       if (s.price == null || !s.epochSec) continue;
+      if (s.epochSec < dayStart || s.epochSec > dayStart + 270 * 60 + 300) continue; // stale/other-day signal: never squeeze at edge
       const x = X(s.epochSec), y = Y(s.price), lab = sigLabel(s);
       const buy = !!s.buy;
       ctx.fillStyle = lab === '搶買' ? '#f3b3ae' : lab === '加碼買' ? '#f0883e' : buy ? '#d73a31' : (lab === '觀察' ? '#8b949e' : '#2ea043');
@@ -108,24 +109,94 @@
       ctx.moveTo(x, y); ctx.lineTo(cx + w / 2, buy ? cy : cy + h); ctx.stroke();
     }
   }
-  async function show(code, name) {
-    if (!mq.matches || !ensurePanel()) return;
-    curCode = code;
-    const f = await loadFeed();
-    if (curCode !== code) return;
-    const e = f && f.signalsByCode && f.signalsByCode[String(code).toUpperCase()];
-    if (!e) { headEl.textContent = name + '（' + code + '）'; listEl.textContent = '今日走勢資料未到（伺服器掃描）'; return; }
+  const CACHE_KEY = 'rp_cache_v1';
+  function cacheGet(code) {
+    try { const all = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}'); return all[code] || null; } catch (e) { return null; }
+  }
+  function cacheSet(code, e) {
+    try {
+      const all = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}');
+      all[code] = { at: Date.now(), price: e.price, prevClose: e.prevClose, bars5: e.bars5, signals: e.signals };
+      const keys = Object.keys(all);
+      if (keys.length > 30) keys.sort((a, b) => all[a].at - all[b].at).slice(0, keys.length - 30).forEach(k => delete all[k]);
+      localStorage.setItem(CACHE_KEY, JSON.stringify(all));
+    } catch (err) { /* quota: ignore */ }
+  }
+  function render(code, name, e, sub) {
     const price = parseFloat(e.price), prev = parseFloat(e.prevClose);
     const pct = prev ? (price / prev - 1) * 100 : null;
     headEl.innerHTML = name + '（' + code + '） <span style="color:' + (pct >= 0 ? 'var(--up)' : 'var(--down)') + '">' +
       price + (pct != null ? ' ' + (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%' : '') + '</span>';
-    panel.querySelector('.rp-sub').textContent = '今日走勢・買賣點（虛擬）・掃描 ' + (f.generatedAtHm || '');
+    panel.querySelector('.rp-sub').textContent = sub;
     draw(e);
     const sigs = (e.signals || []).slice(-8).reverse();
     listEl.innerHTML = sigs.length
-      ? sigs.map(s => '<div><span class="' + (s.buy ? 'buy' : 'sell') + '"><b>' + sigLabel(s) + '</b></span> ' +
-          (s.time || '') + '・' + s.price + '</div>').join('')
+      ? sigs.map(sg => '<div><span class="' + (sg.buy ? 'buy' : 'sell') + '"><b>' + sigLabel(sg) + '</b></span> ' +
+          (sg.time || '') + '・' + sg.price + '</div>').join('')
       : '<div>今日尚無買賣點</div>';
+  }
+  // Fallback (user 2026-12-23 22:22): ranking rows outside the feed
+  // Top200 pool （東典 6588 in 漲幅榜） have no feed bars5 — fetch
+  // intraday minutes directly like the detail page (Cnyes res=1,
+  // latest session incl. post-close full day), aggregate 5-min
+  // VWAP/MA5 + compute signals locally. Result cached so evening
+  // preview still shows today's chart.
+  async function fallbackEntry(code, ex) {
+    const D = window.TwData, TT = window.TaipeiTime;
+    if (!D || !TT) return null;
+    let prevClose = null, price = null;
+    try {
+      const q = await D.fetchQuotes([{ code, ex: ex || 'tse' }]);
+      const quote = q && q.quotes && (q.quotes[String(code).toLowerCase()] || q.quotes[code]);
+      if (quote) { prevClose = quote.prevClose; price = quote.price; }
+    } catch (e) { /* minutes still usable */ }
+    const m = await D.fetchTwMinutes(code, ex || 'tse', prevClose);
+    const pts = (m && m.points || []).filter(p => p.close > 0);
+    if (!pts.length) return null;
+    const last = pts[pts.length - 1];
+    const iso = TT.taipeiDateIso(last.epochSec);
+    const sess = pts.filter(p => TT.taipeiDateIso(p.epochSec) === iso);
+    const start = TT.sessionStartEpoch(sess[0].epochSec);
+    const bars5 = window.IntradaySignals ? window.IntradaySignals.aggregate(sess, start) : [];
+    let signals = [];
+    if (window.IntradaySignals && sess.length >= 10) {
+      signals = window.IntradaySignals.compute(sess, start, { prevClose, earlyLane: true, gapLane: true });
+      signals = signals.map(sg => Object.assign({}, sg, { time: TT.hms(sg.epochSec).slice(0, 5) }));
+    }
+    return { price: price != null ? price : last.close, prevClose: prevClose != null ? prevClose : sess[0].close,
+      bars5, signals, dateIso: iso };
+  }
+  async function show(code, name, ex) {
+    if (!mq.matches || !ensurePanel()) return;
+    curCode = code;
+    headEl.textContent = name + '（' + code + '）';
+    panel.querySelector('.rp-sub').textContent = '今日走勢載入中…';
+    const ctx = canvas.getContext('2d'); ctx.clearRect(0, 0, canvas.width, canvas.height);
+    listEl.innerHTML = '';
+    const f = await loadFeed();
+    if (curCode !== code) return;
+    const e = f && f.signalsByCode && f.signalsByCode[String(code).toUpperCase()];
+    if (e && e.bars5 && e.bars5.length) {
+      cacheSet(code, e);
+      render(code, name, e, '今日走勢・買賣點（虛擬）・掃描 ' + (f.generatedAtHm || ''));
+      return;
+    }
+    try {
+      const fb = await fallbackEntry(code, ex);
+      if (curCode !== code) return;
+      if (fb && fb.bars5.length) {
+        cacheSet(code, fb);
+        render(code, name, fb, '今日走勢・買賣點（虛擬）・直抓 ' + (fb.dateIso || ''));
+        return;
+      }
+    } catch (err) { /* fall to cache */ }
+    if (curCode !== code) return;
+    const cached = cacheGet(code);
+    if (cached && cached.bars5 && cached.bars5.length) {
+      render(code, name, cached, '今日走勢・買賣點（虛擬）・快取');
+      return;
+    }
+    listEl.textContent = '今日走勢資料未到';
   }
   let hoverTimer = null;
   document.addEventListener('mouseover', ev => {
@@ -139,14 +210,14 @@
       document.querySelectorAll('#ranking-list .rp-active').forEach(r => r.classList.remove('rp-active'));
       row.classList.add('rp-active');
       const nameEl = row.querySelector('.s-name');
-      show(code, nameEl ? nameEl.textContent.replace(/^低/, '').trim() : code);
+      show(code, nameEl ? nameEl.textContent.replace(/^低/, '').trim() : code, row.getAttribute('data-ex'));
     }, 80);
   });
   // default: first row once list renders
   const mo = new MutationObserver(() => {
     if (!mq.matches || curCode) return;
     const row = document.querySelector('#ranking-list .stock-row');
-    if (row) { const c = row.getAttribute('data-code'); if (c) show(c, c); }
+    if (row) { const c = row.getAttribute('data-code'); if (c) show(c, c, row.getAttribute('data-ex')); }
   });
   const boot = () => { const l = document.getElementById('ranking-list'); if (l) mo.observe(l, { childList: true }); };
   document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', boot) : boot();
