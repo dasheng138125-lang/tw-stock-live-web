@@ -178,6 +178,26 @@
         if (points.length >= 5 || (iso === D.todayIso() && points.length >= 1)) return { points, dateIso: iso };
       }
       return null;
+    },
+    // Cross-midnight sessions (TXF night 15:00–05:00): calendar-day
+    // buckets split one session in two, and latest() returning only
+    // the newest bucket dropped the previous evening 15:00–23:59
+    // (user 2026-12-24 07:52: chart showed only 00:30–05:00).
+    // Merge every stored bucket; sessionWindow cuts the session.
+    latestMerged(code) {
+      const st = this.load(code);
+      if (!st || !st.days) return null;
+      const points = [];
+      for (const iso of Object.keys(st.days).sort()) {
+        for (const a of (st.days[iso] || [])) {
+          if (Array.isArray(a) && a.length >= 6 && a[4] > 0 && isFinite(a[0])) {
+            points.push({ epochSec: a[0], open: a[1], high: a[2], low: a[3], close: a[4], volume: a[5] || 0 });
+          }
+        }
+      }
+      points.sort((x, y) => x.epochSec - y.epochSec);
+      if (!points.length) return null;
+      return { points, dateIso: TT.taipeiDateIso(points[points.length - 1].epochSec) };
     }
   };
 
@@ -192,7 +212,11 @@
     const dayStart = TT.sessionStartEpoch(last.epochSec);
     let start, end, sessionMinutes = 270, night = false;
     const lastHour = +TT.hms(last.epochSec).slice(0, 2);
-    if (opts && opts.txf && (lastHour >= 15 || lastHour < 5)) {
+    const lastMin = lastHour * 60 + (+TT.hms(last.epochSec).slice(3, 5));
+    // Night session also covers the post-close morning: last point
+    // 05:00 (or just before) viewed at 07:51 is still last night's
+    // session, until the day session opens 08:45.
+    if (opts && opts.txf && (lastMin >= 15 * 60 || lastMin < 8 * 60 + 45)) {
       // 電子盤 (user 2026-12-23 15:45): night axis 15:00–05:00
       // (840 min), not the 09:00 day axis squeezing data right.
       night = true; sessionMinutes = 840;
@@ -4810,28 +4834,32 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       if (!mc) return;
       const sigs = renderMinutesWithSignals(mc, points, t ? t.prevSettlement : null, { indexMode: true, txf: true, listEl: $('sig-list') });
       const note = $('minutes-note');
+      const sess = points && points.length ? sessionWindow(points, { txf: true }) : null;
       if (note) note.textContent = points && points.length
-        ? (dateIso === D.todayIso() ? '今日盤中走勢' : Fmt.mmdd(dateIso) + ' 盤中走勢') + '・轉強/轉弱訊號 ' + sigs.length + ' 個'
+        ? (sess && sess.night
+          ? '電子盤 ' + Fmt.mmdd(TT.taipeiDateIso(sess.start)) + ' 15:00–05:00'
+          : (dateIso === D.todayIso() ? '今日盤中走勢' : Fmt.mmdd(dateIso) + ' 盤中走勢'))
+          + '・轉強/轉弱訊號 ' + sigs.length + ' 個'
         : '尚無分時資料';
     };
-    const storedTxf = MinuteStore.latest('txf');
+    const storedTxf = MinuteStore.latestMerged('txf');
     if (storedTxf) renderTxfMinutes(storedTxf.points, storedTxf.dateIso);
     else { const n0 = $('minutes-note'); if (n0) n0.textContent = '分時資料載入中…'; }
     const loadTxfMinutes = () => {
       D.fetchTxfMinutes(t ? t.prevSettlement : null).then(m => {
         if (!m || !m.points.length) {
-          if (!MinuteStore.latest('txf')) {
+          if (!MinuteStore.latestMerged('txf')) {
             const n1 = $('minutes-note'); if (n1) n1.textContent = '分時資料暫時無法取得';
             minutesRetry($('sig-list'), loadTxfMinutes);
           }
           return;
         }
         MinuteStore.save('txf', m.points);
-        const latest = MinuteStore.latest('txf');
+        const latest = MinuteStore.latestMerged('txf');
         if (latest) renderTxfMinutes(latest.points, latest.dateIso);
         else renderTxfMinutes(m.points, sessionWindow(m.points).dateIso);
       }).catch(() => {
-        if (!MinuteStore.latest('txf')) {
+        if (!MinuteStore.latestMerged('txf')) {
           const n1 = $('minutes-note'); if (n1) n1.textContent = '分時資料暫時無法取得';
           minutesRetry($('sig-list'), loadTxfMinutes);
         }
@@ -5015,7 +5043,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.100（2026-12-24）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.101（2026-12-24）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
