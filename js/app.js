@@ -1140,6 +1140,35 @@
     const mins = taipeiNowMinutes();
     return mins >= 810 || mins < 540;
   }
+  // Per-stock forecast (user 2026-12-24): same kNN analog engine on the
+  // stock's own daily bars+volume (~13mo TW / ~2y US history). Cached
+  // per code+last bar; backtest walk-forward up to 120d, honest label.
+  const _stockForecastCache = new Map();
+  function stockForecast(code, completed) {
+    if (!window.IndexForecast || !completed || completed.length < 90) return null;
+    const last = completed[completed.length - 1];
+    const key = code + '|' + last.date + '|' + last.close + '|' + completed.length;
+    if (_stockForecastCache.has(key)) return _stockForecastCache.get(key);
+    const f = window.IndexForecast.forecast(completed, completed.length - 1);
+    let val = null;
+    if (f) {
+      const btDays = Math.min(120, completed.length - 90);
+      const bt = btDays >= 30 ? window.IndexForecast.backtest(completed, btDays) : null;
+      val = { f, bt, last, histDays: completed.length };
+    }
+    _stockForecastCache.set(key, val);
+    return val;
+  }
+  function stockForecastHtml(r) {
+    if (!r) return '<div class="note">明日預測：歷史資料不足（虛擬參考）</div>';
+    const { f, bt } = r;
+    return '<div class="forecast-row"><b>明日預測（虛擬）</b> 上漲機率 <b class="' + (f.upProb >= 50 ? 'up' : 'down') + '">' +
+      f.upProb.toFixed(0) + '%</b>・平均 <b class="' + chgClass(f.avgRet) + '">' + Fmt.pct(f.avgRet) + '</b>' +
+      '・相似日 ' + f.n + ' 天・預測收盤 ' + Fmt.price(f.candle.close) + '</div>' +
+      '<div class="note">開高機率 ' + f.gapUpProb.toFixed(0) + '%・區間 ' + Fmt.price(f.candle.closeLo) + '–' + Fmt.price(f.candle.closeHi) +
+      (bt ? '・近' + bt.days + '日回測命中 ' + bt.hitRate.toFixed(0) + '%（基準 ' + Math.max(bt.baseUpRate, 100 - bt.baseUpRate).toFixed(0) + '%）' : '') +
+      '・歷史 ' + r.histDays + ' 天・非投資建議</div>';
+  }
   function renderHomeForecast() {
     const box = $('home-forecast');
     if (!box) return null;
@@ -4271,7 +4300,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       '<button data-kp="min">即時</button><button data-kp="day" class="active">日</button><button data-kp="week">週</button><button data-kp="month">月</button></div>' +
       '<div class="ma-legend"><span><span class="sw" style="background:#f2cc60"></span>MA5</span><span><span class="sw" style="background:#58a6ff"></span>MA10（十日線）</span><span><span class="sw" style="background:#bc8cff"></span>MA20（月線）</span><span><span class="sw" style="background:#8b949e"></span>MA60（季線）</span><span><span class="sw" style="background:#22d3ee"></span>布林通道（20,2σ）</span><span class="amber">┄ 止損/停利（虛擬）</span></div>' +
       '<canvas class="chart" id="k-canvas"></canvas>' +
-      '<div class="ohlc-readout" id="ohlc-readout"></div>' +
+      '<div class="ohlc-readout" id="ohlc-readout"></div><div id="detail-forecast"></div>' +
       '<div class="chart-tools" id="subplot-tools">' +
       [['volume', '成交量'], ['macd', 'MACD'], ['kd', 'KD'], ['rsi', 'RSI'], ['insti', '法人'], ['holder', '大戶比率']].map(([k, label]) =>
         '<button class="chip-btn' + (k === savedSub ? ' active' : '') + '" data-sub="' + k + '">' + label + '</button>').join('') +
@@ -4326,8 +4355,18 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
         '<br><span class="muted">MA5 ' + ma(5) + '・MA10 ' + ma(10) + '・MA20 ' + ma(20) + '・MA60 ' + ma(60) + '</span>';
     };
     S.chart = window.KChart.create(canvas, { onSelect: readoutFor });
+    const detailForecast = () => {
+      const box = $('detail-forecast');
+      if (kPeriod !== 'day' || !forecastVisible()) { if (box) box.innerHTML = ''; return null; }
+      // Basis = completed bars incl. post-close bridge bar, never forming.
+      const completed = window.LiveJudge.completedBars(c.chartBars || c.liveBars);
+      const r = stockForecast(d.code, completed);
+      if (box) box.innerHTML = stockForecastHtml(r);
+      return r;
+    };
     const applyKData = () => {
-      S.chart.setData(kBars, { instiByDate, holderByDate,
+      const fcR = detailForecast();
+      S.chart.setData(kBars, { instiByDate, holderByDate, forecastCandle: fcR ? fcR.f.candle : null,
         stopPrice: advice ? advice.stopPrice : null, targetPrice: advice ? advice.targetPrice : null,
         breakoutTargetPrice: advice ? advice.breakoutTargetPrice : null });
       S.chart.setSubplot(LS.get('detail_subplot', 'volume'));
@@ -4342,7 +4381,8 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       const fresh = window.LiveJudge.withFormingBar(cc.bars, quoteOf(d.code));
       cc.chartBars = fresh;
       kBars = aggregateBars(fresh, kPeriod);
-      S.chart.updateBars(kBars, { instiByDate, holderByDate,
+      const fcR = detailForecast();
+      S.chart.updateBars(kBars, { instiByDate, holderByDate, forecastCandle: fcR ? fcR.f.candle : null,
         stopPrice: advice ? advice.stopPrice : null, targetPrice: advice ? advice.targetPrice : null,
         breakoutTargetPrice: advice ? advice.breakoutTargetPrice : null });
       const lbl = $('k-data-date');
@@ -4846,7 +4886,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     body.innerHTML =
       '<div class="card"><div class="card-head"><h2>技術線型評比</h2><span class="muted">資料日 ' + Fmt.dateSlash(bars[bars.length - 1].date) + '</span></div>' +
       '<div class="period-tools" id="us-period-tools"><button data-up="day" class="active">日</button><button data-up="week">週</button><button data-up="month">月</button></div>' +
-      '<canvas class="chart" id="k-canvas"></canvas><div class="ohlc-readout" id="ohlc-readout"></div>' +
+      '<canvas class="chart" id="k-canvas"></canvas><div class="ohlc-readout" id="ohlc-readout"></div><div id="detail-forecast"></div>' +
       '<div class="note">美股日K來源：FinMind。紅漲綠跌（台股慣例）。</div></div>';
     const usSide = $('us-side');
     if (usSide) usSide.innerHTML =
@@ -4855,6 +4895,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       '<div class="market-oneliner">' + esc(trendTxt) + '</div>' +
       '<div class="note">美股無三大法人籌碼資料，籌碼以中性計。虛擬參考，非投資建議。</div></div>';
     let usBars = bars;
+    let usPeriod = 'day';
     S.chart = window.KChart.create($('k-canvas'), {
       onSelect: bar => {
         const idx = usBars.findIndex(b => b.date === bar.date);
@@ -4864,12 +4905,22 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
           '<br><span class="muted">MA5 ' + ma(5) + '・MA10 ' + ma(10) + '・MA20 ' + ma(20) + '・MA60 ' + ma(60) + '</span>';
       }
     });
-    const applyUs = () => S.chart.setData(usBars, { stopPrice: advice ? advice.stopPrice : null, targetPrice: advice ? advice.targetPrice : null, breakoutTargetPrice: advice ? advice.breakoutTargetPrice : null });
+    const applyUs = () => {
+      // US forecast shows while US market is closed, hides in session.
+      const box = $('detail-forecast');
+      let fcR = null;
+      if (usPeriod === 'day' && usSessionInfo().label !== '美股盤中') {
+        fcR = stockForecast(item.symbol, bars);
+        if (box) box.innerHTML = stockForecastHtml(fcR);
+      } else if (box) box.innerHTML = '';
+      S.chart.setData(usBars, { forecastCandle: fcR ? fcR.f.candle : null, stopPrice: advice ? advice.stopPrice : null, targetPrice: advice ? advice.targetPrice : null, breakoutTargetPrice: advice ? advice.breakoutTargetPrice : null });
+    };
     applyUs();
     $('us-period-tools').querySelectorAll('[data-up]').forEach(btn => {
       btn.addEventListener('click', () => {
         $('us-period-tools').querySelectorAll('[data-up]').forEach(b => b.classList.toggle('active', b === btn));
-        usBars = aggregateBars(bars, btn.getAttribute('data-up'));
+        usPeriod = btn.getAttribute('data-up');
+        usBars = aggregateBars(bars, usPeriod);
         applyUs();
       });
     });
@@ -4957,7 +5008,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.93（2026-12-24）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.94（2026-12-24）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
