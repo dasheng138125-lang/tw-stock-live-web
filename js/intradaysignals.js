@@ -84,8 +84,9 @@
 // than first 5-min buy; 4979 09:19 @304.5 vs 09:25 @322).
 // Handoff: a same-side 5-min signal within 35 min after an early
 // marker merges into it as 五分確認 (no double notify); opposite
-// 5-min signals still stand (exit logic). Notification: tech-only
-// (existing gate) and buy R:R ≥2:1 (mergeSignals), once/stock/day;
+// 5-min signals still stand (exit logic). Notification: attack
+// volume + tech-only (mergeSignals; R:R gate removed 2026-12-23 —
+// morning chances fleeting, R:R shown not gating), once/stock/day;
 // early markers first seen >10 min after their bar are replay
 // overlays — list/chart only, never toast, never count unread.
 // 攻擊量 gate (user 2026-12-22 17:00 「搶買的觸發條件要除了是會飆
@@ -1160,15 +1161,19 @@
     if (!r) return 'normal';
     if (r.rangeBound || r.quality === 'range') return 'range';
     const rr = recordRR(r);
-    // 開盤搶先 buys push ONLY with attack volume + tech + R:R ≥2:1
-    // (user 2026-12-22 17:36 「搶買一定要隨著攻擊量，才會推給我」):
-    // 預估量 ≥1.5×昨日量 (projVolRatio, recorded at trigger) is
-    // mandatory — missing/short attack volume, non-tech (tech===false,
-    // set by the feed pool pass), or unknown/<2 R:R are list-only,
-    // never toast, never count unread.
-    if (r.early && r.side === 'BUY' &&
-        (r.projVolRatio == null || r.projVolRatio < EARLY_ATTACK_RATIO ||
-         r.tech === false || rr == null || rr < 2)) return 'lowRR';
+    // 開盤搶先 buys push with attack volume + tech ONLY. R:R gate
+    // removed (user 2026-12-23 09:41 「這種搶買的風報比低也直接推給
+    // 我，因為早上機會都是一閃即逝」; 中磊 5388 09:08 rr 0.71 was
+    // list-only under the old ≥2:1 rule). R:R still shown in the
+    // reason/label and the amber 低 marker stays. Missing/short
+    // attack volume （預估量 ≥1.5×昨日量， projVolRatio at trigger)
+    // or non-tech (tech===false, set by the feed pool pass) remain
+    // list-only, never toast, never count unread. Early buys are
+    // also exempt from the generic buy rr<1 downgrade below.
+    if (r.early && r.side === 'BUY') {
+      return (r.projVolRatio == null || r.projVolRatio < EARLY_ATTACK_RATIO ||
+              r.tech === false) ? 'lowRR' : 'normal';
+    }
     // 搶賣 removed (user 2026-12-22, long-only focus): early SELL
     // records (legacy stored / stale feed replay) are dropped from
     // the list entirely via the 'range' removal path.

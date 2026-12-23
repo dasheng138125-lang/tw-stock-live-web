@@ -78,8 +78,15 @@ check('搶買攻擊量未知不推 (ratio null list-only)', IS.notificationLevel
 check('搶買非科技不推 (tech=false list-only)', IS.notificationLevel(rec({ tech: false })) === 'lowRR');
 const noAttackLive = IS.mergeSignals([], [rec({ projVolRatio: 1.1 })], START + 24 * 60);
 check('搶買無攻擊量 live merge 不推不計未讀', noAttackLive.notify.length === 0 && noAttackLive.list[0].countsUnread === false, noAttackLive);
-check('early buy rr<2 list-only', IS.notificationLevel(rec({ rr: 1.5 })) === 'lowRR');
-check('early buy rr unknown list-only', IS.notificationLevel(rec({ rr: null })) === 'lowRR');
+// R:R gate removed 2026-12-23 (user: 風報比低也直接推，早上機會一閃即逝）
+check('搶買風報比低照推 (rr1.5 normal)', IS.notificationLevel(rec({ rr: 1.5 })) === 'normal');
+check('搶買風報比未知照推 (rr null normal)', IS.notificationLevel(rec({ rr: null })) === 'normal');
+// 中磊 5388 2026-12-23 09:08: attack 2.22x, tech, rr 0.71 → must notify
+check('中磊型搶買照推 (attack2.22+tech+rr0.71 normal)',
+  IS.notificationLevel(rec({ projVolRatio: 2.22, rr: 0.71 })) === 'normal');
+const zhongleiLive = IS.mergeSignals([], [rec({ projVolRatio: 2.22, rr: 0.71 })], START + 24 * 60);
+check('中磊型搶買 live merge 推播計未讀',
+  zhongleiLive.notify.length === 1 && zhongleiLive.list[0].countsUnread === true, zhongleiLive);
 check('搶賣 record dropped from list (range removal)', IS.notificationLevel(rec({ side: 'SELL', rr: null })) === 'range');
 
 // replay overlay: first seen tonight → no notify, no unread, labeled 回放
