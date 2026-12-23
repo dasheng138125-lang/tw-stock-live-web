@@ -117,11 +117,20 @@
   // 預估量倍數 below 1.5× and eating the 搶買 marker (4979 12/22
   // 09:19 @304.5 vanished on 12/23 morning; same bug as APK v56).
   function prevDayVolumeLotsOf(code, beforeIso) {
-    const c = S.computed.get(String(code).toUpperCase());
-    if (!c || !c.liveBars) return null;
     const cutoff = beforeIso || D.todayIso();
-    const y = [...c.liveBars].reverse().find(b => b.date < cutoff);
-    return y && y.volumeShares > 0 ? y.volumeShares / 1000 : null;
+    const c = S.computed.get(String(code).toUpperCase());
+    if (c && c.liveBars) {
+      const y = [...c.liveBars].reverse().find(b => b.date < cutoff);
+      if (y && y.volumeShares > 0) return y.volumeShares / 1000;
+    }
+    // Feed fallback (server publishes prevDayVolumeLots): post-close
+    // the score-cache shortcut never loads computed, so 量增% cells
+    // stayed empty all evening (2026-12-23 23:03).
+    if (S.feed && S.feed.date === cutoff && S.feed.signalsByCode) {
+      const e = S.feed.signalsByCode[String(code).toUpperCase()];
+      if (e && e.prevDayVolumeLots > 0) return e.prevDayVolumeLots;
+    }
+    return null;
   }
 
   // ---------- minute store (APK MinuteStore parity: last 3 trading days) ----------
@@ -1270,7 +1279,7 @@
     if (!q || !(q.volumeLots > 0)) return '<div class="s-volchg"></div>';
     const qIso = q.date && q.date.length === 8
       ? q.date.slice(0, 4) + '-' + q.date.slice(4, 6) + '-' + q.date.slice(6, 8) : D.todayIso();
-    const yLots = prevDayVolumeLotsOf(code, qIso);
+    const yLots = prevDayVolumeLotsOf(code, qIso) || q._prevDayVolumeLots || null;
     if (!(yLots > 0)) return '<div class="s-volchg"></div>';
     let lots = q.volumeLots, proj = false;
     if (inSession() && window.LiveJudge && window.LiveJudge.paceFractionAtMinute) {
@@ -1279,9 +1288,52 @@
     }
     const pct = (lots - yLots) / yLots * 100;
     const up = pct >= 0;
+    // Intraday label says 預估 (projected), post-close plain 量增/量減
+    // vs yesterday total (user 2026-12-23 23:03).
+    const label = (proj ? '預估' : '') + (up ? '量增 +' : '量減 ');
     return '<div class="s-volchg ' + (up ? 'up' : 'down') + '" title="' +
       (proj ? '預估量較昨日' : '今日量較昨日') + '">' +
-      (up ? '量增 +' : '量減 ') + pct.toFixed(0) + '%</div>';
+      label + pct.toFixed(0) + '%</div>';
+  }
+  // Async fill for empty 量增 cells: yesterday volume from cached
+  // daily bars (no network normally; bars were cached by scoring),
+  // else one fetchBars. Desktop only (cell hidden on mobile).
+  const volChgFillSeen = new Set();
+  function paintVolChgCell(code) {
+    const html = volChgHtml(code, quoteOf(code));
+    document.querySelectorAll('.stock-row[data-code="' + code + '"] .s-volchg')
+      .forEach(el => { el.outerHTML = html; });
+  }
+  function fillVolChgCells() {
+    if (window.innerWidth < 1024) return;
+    const codes = [];
+    document.querySelectorAll('#ranking-list .stock-row[data-code] .s-volchg').forEach(el => {
+      if (el.textContent.trim()) return;
+      const row = el.closest('.stock-row');
+      const code = row && row.getAttribute('data-code');
+      if (code && !volChgFillSeen.has(code)) { volChgFillSeen.add(code); codes.push([code, row.getAttribute('data-ex') || 'tse']); }
+    });
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < codes.length) {
+        const [code, ex] = codes[cursor++];
+        try {
+          let bars = await D.cachedBars(code);
+          if (!bars || bars.length < 2) bars = await D.fetchBars(code, ex, {});
+          const q = quoteOf(code);
+          const qIso = q && q.date && q.date.length === 8
+            ? q.date.slice(0, 4) + '-' + q.date.slice(4, 6) + '-' + q.date.slice(6, 8) : D.todayIso();
+          const y = bars ? [...bars].reverse().find(b => b.date < qIso) : null;
+          if (y && y.volumeShares > 0 && q && q.volumeLots > 0) {
+            // Paint via a temp computed-free path: stash denominator
+            // on the quote so volChgHtml can use it.
+            q._prevDayVolumeLots = y.volumeShares / 1000;
+            paintVolChgCell(code);
+          }
+        } catch (e) { /* cell stays empty; next render retries */ volChgFillSeen.delete(code); }
+      }
+    };
+    for (let i = 0; i < 3; i++) worker();
   }
   function stockRowHtml(code, name, ex, rank, opts) {
     opts = opts || {};
@@ -1371,6 +1423,7 @@
     }
     bindStockRows(el, ordered);
     paintDayCandles(el);
+    fillVolChgCells();
     MiniDaily.refresh(el);
     updateRankingProgress();
     const titleEl = $('ranking-title');
@@ -4800,7 +4853,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.83（2026-12-23）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.84（2026-12-23）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];

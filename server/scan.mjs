@@ -563,6 +563,10 @@ async function buildSignalsByCode(st, candidatesByCode) {
       price: q.livePrice ?? q.price, prevClose: q.prevClose,
       score: c && c.score ? c.score.total : null,
       pattern: c && c.verdict ? c.verdict.pattern : '',
+      // Desktop 量增% denominator/numerator (2026-12-23): yesterday
+      // total lots + today lots so far; client projects intraday.
+      prevDayVolumeLots: prevDayVolumeLots ? Math.round(prevDayVolumeLots) : null,
+      todayVolumeLots: q.volumeLots != null ? Math.round(q.volumeLots) : null,
       ma10Price: ma10, signals, bars5 };
   }
   await Promise.all(Array.from({ length: 12 }, () => worker()));
