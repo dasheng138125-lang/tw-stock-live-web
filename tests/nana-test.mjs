@@ -1,0 +1,21 @@
+// NaNa說美股 summary card data + wiring (user 2026-12-24)
+import fs from 'fs';
+let fail = 0;
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fail++; };
+const d = JSON.parse(fs.readFileSync('data/nana.json', 'utf8'));
+ok(/^\d{4}-\d{2}-\d{2}$/.test(d.date), 'date format');
+ok(d.scope === '今日重點', 'scope label');
+ok(Array.isArray(d.points) && d.points.length >= 3 && d.points.length <= 5, 'points 3-5');
+ok(d.url.includes('youtube.com/watch'), 'video url');
+ok(!!d.videoId && d.url.includes(d.videoId), 'videoId matches url');
+ok(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(d.fetchedAt || ''), 'fetchedAt timestamp');
+ok(d.points.some(p => p.includes('**')), 'points carry **keyword** markup');
+const app = fs.readFileSync('js/app.js', 'utf8');
+ok(app.includes('loadNana') && app.includes('data/nana.json'), 'app loads json');
+ok(app.includes('獲取'), 'app shows fetch time');
+const html = fs.readFileSync('index.html', 'utf8');
+ok(html.includes('nana-card'), 'card in html');
+ok(html.indexOf('nana-card') < html.indexOf('美股自選'), 'card above 美股自選');
+const tool = fs.readFileSync('tools/fetch-nana.py', 'utf8');
+ok(tool.includes('PL1v-9N4pfS-8JmbV47M1sQL1OkDPYlEsK'), 'fetch tool playlist');
+process.exit(fail ? 1 : 0);

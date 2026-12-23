@@ -1240,6 +1240,29 @@
     el.classList.remove('hidden');
     renderHomeChart().catch(() => {});
   }
+  // NaNa說美股摘要 (user 2026-12-24): daily ~08:00 YouTube summary card
+  // above 美股自選 on 國際 page. Data: data/nana.json (cron 08:30).
+  let _nanaTried = false;
+  async function loadNana() {
+    if (_nanaTried) return;
+    _nanaTried = true;
+    let d = null;
+    try {
+      const r = await fetch('data/nana.json?t=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) return;
+      d = await r.json();
+    } catch (e) { return; }
+    const el = $('nana-card');
+    if (!el || !d) return;
+    const rich = t => esc(t || '').replace(/\*\*([^*]+)\*\*/g, '<b class="hzw-kw">$1</b>');
+    const pts = (d.points || []).map(p => '<li>' + rich(p) + '</li>').join('');
+    const fetched = d.fetchedAt ? '獲取 ' + esc(String(d.fetchedAt).slice(0, 10)) + ' ' + esc(String(d.fetchedAt).slice(11, 16)) : '';
+    el.innerHTML = '<div class="card-head"><h2>NaNa說美股・' + esc(d.scope || '今日重點') + '</h2>' +
+      '<span class="muted">' + esc(d.date || '') + (fetched ? '・' + fetched : '') + '</span></div>' +
+      '<ul class="hzw-points">' + pts + '</ul>' +
+      '<div class="note"><a href="' + esc(d.url || '#') + '" target="_blank" rel="noopener">原影片</a>・摘要僅供參考・非投資建議</div>';
+    el.classList.remove('hidden');
+  }
   async function renderHomeChart() {
     const status = $('home-chart-status');
     const minCanvas = $('home-minutes-canvas');
@@ -5032,7 +5055,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.95（2026-12-24）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.96（2026-12-24）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
@@ -5044,6 +5067,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     if (msCache && msCache.score) { S.marketScore = msCache; S.marketScoreFromCache = true; S.breadthPct = msCache.breadthPct; }
     renderMarketScore();
     loadHuazhiwan().catch(() => {});
+    loadNana().catch(() => {});
     renderHomeChart().catch(() => {});
     refreshMarketScore().catch(() => {});
     armIndexWatchdog();
