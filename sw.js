@@ -13,6 +13,7 @@
 // v29: server sync feed (2026-12-21) — web renders shared server picks/alerts/signals/penguin when live_feed.json is fresh.
 // v31: scan pool expanded 成交值 Top100 -> Top200 (user 2026-12-21 12:42) — 卡位提醒/penguin/大戶/每日精選 pools, ranking Top 200, quote batches <=40 paced, pool cache size-guarded so a Top100 cache never poses as Top200; today's picks archive untouched (wider pool from next recompute).
 // v30: intraday signal quality gate (user 2026-12-21) — 30-min whipsaw guard (vol ≥2.5× + ≥0.3% beyond VWAP), range-bound （盤整洗盤） markers dimmed and excluded from notifications, buy R:R <1:1 list-only （風報比低， no badge/toast), range alternation summary on detail. (App wiring rode the v29 commit; v30 ships the engine/chart/css so caches refresh.)
+// v87: 花枝丸 level label badge moves to left on purple line (clear of 明日預測） + card **keyword** red-bold markup (user 2026-12-23 22:41).
 // v86: desktop overview alignment — 大盤走勢 spans left stack （多空評分+花枝丸）, edges flush, canvas flex-fills (user 2026-12-23 22:39).
 // v85: desktop ranking inline chart half width + today's signal points list right of it (user 2026-12-23 22:39).
 // v74: 十字線 crosshair (vertical+horizontal, right-axis price badge, bottom date/time badge; touch drag scrubs, mouse hover; user 2026-12-23 15:51).
@@ -47,11 +48,11 @@
 // v35: range-signal breakout upgrade (user 2026-12-21 15:17, 2317 09:45 cross was the real 卡位 entry buried by the range gate) — time-scaled range threshold (1.0%/1.2%/1.5%) + follow-through upgrade (≥1% within 60 min without a VWAP give-back → breakout-confirmed, notifies from the upgrade bar).
 // v34: rebrand to 達達即時看盤 + SEO (user 2026-12-21) — title/meta/OG/JSON-LD, robots.txt + sitemap.xml, noscript intro; URL unchanged.
 // v32: post-close K-bar bridge + close-bar cache (user 2026-12-21 14:15) — after 13:30 today's candle no longer vanishes while STOCK_DAY lags: synthesized from the quote OHLC, persisted to localStorage, replaced by the official bar on arrival; bars cache no longer freezes on savedDate===today.
-const CACHE = 'twstock-web-v86';
+const CACHE = 'twstock-web-v87';
 const SHELL = [
-  './', './index.html', './css/app.css?v=86',
+  './', './index.html', './css/app.css?v=87',
   './js/indicators.js?v=55', './js/score.js?v=55', './js/verdict.js?v=55', './js/livejudge.js?v=55', './js/intradaysignals.js?v=55', './js/tightwatch.js?v=55',
-  './js/weeklypicks.js?v=55', './js/paper.js?v=55', './js/data.js?v=64', './js/forecast.js?v=1', './js/chart.js?v=64', './js/app.js?v=68', './js/rankpreview.js?v=5',
+  './js/weeklypicks.js?v=55', './js/paper.js?v=55', './js/data.js?v=64', './js/forecast.js?v=1', './js/chart.js?v=87', './js/app.js?v=69', './js/rankpreview.js?v=5',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
   './data/sector_map.json?v=55', './data/industry_map.json?v=55', './data/tdcc-snapshot.json?v=55', './data/index-bars.json?v=78', './manifest.webmanifest'
 ];

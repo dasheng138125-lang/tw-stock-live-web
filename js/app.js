@@ -1151,10 +1151,12 @@
     } catch (e) { return; }
     const el = $('huazhiwan-card');
     if (!el || !_hzw) return;
-    const pts = (_hzw.points || []).map(p => '<li>' + esc(p) + '</li>').join('');
+    // **關鍵字** markup -> red bold (user 2026-12-23 22:41); escape first.
+    const hzwRich = t => esc(t || '').replace(/\*\*([^*]+)\*\*/g, '<b class="hzw-kw">$1</b>');
+    const pts = (_hzw.points || []).map(p => '<li>' + hzwRich(p) + '</li>').join('');
     const lv = (_hzw.levels || []).map(l =>
-      '<div class="hzw-level">關鍵價 <b>' + Fmt.price(l.price) + '</b> ' + esc(l.label || '') +
-      (l.note ? '・' + esc(l.note) : '') + '</div>').join('');
+      '<div class="hzw-level"><b class="hzw-kw">關鍵價 ' + Fmt.price(l.price) + '</b> ' + hzwRich(l.label || '') +
+      (l.note ? '・' + hzwRich(l.note) : '') + '</div>').join('');
     el.innerHTML = '<div class="card-head"><h2>花枝丸解盤・' + esc(_hzw.scope || '明日重點') + '</h2>' +
       '<span class="muted">' + esc(_hzw.date || '') + '</span></div>' +
       '<ul class="hzw-points">' + pts + '</ul>' + lv +
@@ -4770,7 +4772,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.77（2026-12-23）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.78（2026-12-23）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];

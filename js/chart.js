@@ -283,13 +283,21 @@
         ctx.strokeStyle = '#c792ea'; ctx.setLineDash([2, 3]); ctx.lineWidth = 1.2;
         ctx.beginPath(); ctx.moveTo(m.padL, y); ctx.lineTo(w - m.padR, y); ctx.stroke();
         ctx.setLineDash([]);
+        // Label badge on the line at LEFT empty area (user 2026-12-23
+        // 22:41: not right axis — right side collided with 明日預測）.
         const text = '花枝丸 ' + fmtP(kl.price);
-        ctx.font = '10px sans-serif';
+        ctx.font = 'bold 10px sans-serif';
         const tw = ctx.measureText(text).width;
-        ctx.fillStyle = 'rgba(13,17,23,0.78)';
-        ctx.fillRect(w - m.padR - tw - 8, y - 12, tw + 6, 12);
-        ctx.fillStyle = '#c792ea';
-        ctx.fillText(text, w - m.padR - tw - 5, y - 3);
+        let by = y - 7;
+        for (const used of labelYs) if (Math.abs(by + 4 - used) < 13) by = used + 6;
+        by = Math.min(Math.max(by, m.padT), m.padT + m.mainH - 14);
+        ctx.fillStyle = 'rgba(88,44,131,0.92)';
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(m.padL + 6, by, tw + 10, 14, 4);
+        else ctx.rect(m.padL + 6, by, tw + 10, 14);
+        ctx.fill();
+        ctx.fillStyle = '#f3e8ff';
+        ctx.fillText(text, m.padL + 11, by + 10.5);
         canvas.setAttribute('data-hzw-level', fmtP(kl.price));
       }
 

@@ -15,4 +15,7 @@ const chart = fs.readFileSync('js/chart.js', 'utf8');
 ok(chart.includes('花枝丸') && chart.includes('keyLevels'), 'chart draws levels');
 const html = fs.readFileSync('index.html', 'utf8');
 ok(html.includes('huazhiwan-card'), 'card in html');
+ok(d.points.some(p => p.includes('**')), 'points carry **keyword** markup');
+ok(app.includes('hzw-kw'), 'app renders red keywords');
+ok(chart.includes('m.padL + 6') && !chart.includes('w - m.padR - tw - 8'), 'level label badge at left, not right');
 process.exit(fail ? 1 : 0);
