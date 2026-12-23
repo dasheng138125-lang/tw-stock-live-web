@@ -1050,8 +1050,8 @@
       : (S.booted ? '市場廣度暫無資料，先以技術分顯示。' : '市場廣度計算中，先以技術分顯示。');
     el.innerHTML = scoreCardHtml('大盤多空評分（0–100）', ms.score, ms.dataDate) +
       '<div class="market-oneliner">' + esc(marketOneLiner()) + '</div>' +
-      '<div class="note">老王式評分：' + blendNote + (S.marketScoreFromCache ? '快取資料・背景更新中。' : '') +
-      (S.indexBarsStale ? '更新失敗・顯示快取。' : '') + '點卡片看大盤詳情。虛擬參考，非投資建議。</div>';
+      '<div class="note">' + (S.marketScoreFromCache ? '快取・背景更新中・' : '') +
+      (S.indexBarsStale ? '更新失敗・顯示快取・' : '') + '虛擬參考・非投資建議</div>';
     el.onclick = e => { if (!e.target.closest('details') && !e.target.closest('#ms-retry')) openIndexDetail('t00'); };
   }
   // ---------- home market chart （即時/日/週/月 + breadth) ----------
@@ -1263,17 +1263,13 @@
     document.querySelectorAll('[data-rank-mode]').forEach(b =>
       b.classList.toggle('active', b.getAttribute('data-rank-mode') === S.rankMode));
     const modeNote = S.rankMode.startsWith('gap')
-      ? '成交值前200池依五分MA5與均價線開口（(MA5−均價線)÷均價線）由小到大排序：多方（MA5在均價線上）與空方（MA5在均價線下）分開排，開口剛打開的排前面（開口擴很大的已經跑掉、買不到）；開口 <0.2% 視為未打開不列，0.4–1.5% 標「甜蜜帶」。資料來自伺服器掃描' +
+      ? '開口由小到大・<0.2% 不列・0.4–1.5% 甜蜜帶・伺服器掃描' +
         (S.feed && S.feed.date === D.todayIso()
-          ? '（' + S.feed.generatedAtHm + (feedFresh() ? '' : '・已逾時，僅供參考') + '）'
-          : '（伺服器資料未到，開口暫無法顯示）') + '，每班掃描更新。'
-      : S.rankMode === 'score'
-      ? '成交值前200池依評分高至低排序，評分未算出/資料不足者排最後（評分算完自動重排）。'
-      : S.rankMode === 'change'
-        ? '成交值前200池依今日漲幅高至低排序。'
-        : '依即時累計成交值排序（' + sessionLabel() + '）。';
+          ? '（' + S.feed.generatedAtHm + (feedFresh() ? '' : '・已逾時') + '）'
+          : '（資料未到）')
+      : '';
     $('ranking-note').textContent = (S.rankingNote ? S.rankingNote + '・' : '') + modeNote +
-      '大K棒為當日K（黃虛線為昨收）、小圖為近三個月日K（黃線為十日線，盤中含今日形成K棒）。名稱前「低」＝目前價位建議風險報酬比低於 2:1（評分算完後顯示，虛擬參考）。評分 0–100 為老王式線型/量能/籌碼/動能，虛擬參考。';
+      (modeNote ? '・' : '') + '虛擬參考・非投資建議';
   }
   // 卡位提醒僅科技股：成交值池內無官方產業別的檔數（不提醒、不猜測）。
   function alertIndustryMissingCount() {
@@ -1282,7 +1278,7 @@
   }
   function alertIndustryMissingNote() {
     const n = alertIndustryMissingCount();
-    return n > 0 ? '產業資料不足 ' + n + ' 檔未列入（成交值池內無官方產業別者不提醒）。' : '';
+    return n > 0 ? '・產業資料不足 ' + n + ' 檔未列入' : '';
   }
   // Notification lists show the newest 10; the rest sit behind 更多 so the
   // page stays short (user 2026-12-21). Hidden unacked items still count in
@@ -1352,7 +1348,7 @@
     const box = $('signal-alerts-box');
     if (!box) return;
     const st = signalAlertsState();
-    if (!st.list.length) { box.innerHTML = '<div class="loading">今日尚無盤中訊號（僅科技股：依當日分線重算自選＋精選＋持股中的電子八大類；開盤搶買全池列入，頁面開啟時更新）。</div>'; return; }
+    if (!st.list.length) { box.innerHTML = '<div class="loading">今日尚無盤中訊號。</div>'; return; }
     const ctx = st.list.map(a => ({ code: a.code, name: a.name, ex: metaOf(a.code).ex }));
     const sigRows = st.list.slice().reverse(); // newest first
     const sigShown = notifListExpanded.sig ? sigRows : sigRows.slice(0, NOTIF_SHOW_N);
@@ -1373,11 +1369,13 @@
       ((a.gapExpand || a.gapExit) && a.tech === false ? '<span class="lowrr-tag">非科技股・只列清單</span>' : '') +
       (a.gapExit && a.tech !== false && a.exitScope !== true ? '<span class="lowrr-tag">只列清單</span>' : '') +
       (lowRR && !a.gapFlat && !a.gapExit && !((a.gapExpand || a.gapExit) && a.tech === false) && !(a.early && a.side === 'BUY' && (!(a.projVolRatio >= 1.5) || a.tech === false)) ? '<span class="lowrr-tag">風報比低</span>' + (acked ? '<span class="ack-done">已確認</span>' : '') : (lowRR ? (acked ? '<span class="ack-done">已確認</span>' : '') : ackBtnHtml(nid, acked))) + '</div>' +
-      '<div class="t-reason">' + esc(a.desc) +
+      '<div class="t-reason">' + esc(a.type || '') + (a.price != null ? '・價 ' + Fmt.price(a.price) : '') +
+      (a.early && a.projVolRatio != null ? '・預估量 ' + a.projVolRatio.toFixed(1) + '×' : '') +
+      ((a.gapExpand || a.gapExit || a.gapWatch || a.gapFlat) && a.gapPct != null ? '・開口 ' + a.gapPct.toFixed(2) + '%' : '') +
       (a.stop != null ? '・止損 ' + Fmt.price(a.stop) : '') + (a.target != null ? '・停利 ' + Fmt.price(a.target) : '') +
-      (a.rr != null ? '・風險報酬比 約 ' + a.rr.toFixed(1) + ':1' : '') + (a.industry ? '・' + esc(a.industry) : '') + '</div></div>';
+      (a.rr != null ? '・風報比 ' + a.rr.toFixed(1) + ':1' : '') + '</div></div>';
     }).join('') + notifMoreBtnHtml('sig', sigRows.length, sigHiddenUnread) +
-    (S.signalScopeMissing > 0 ? '<div class="note">產業資料不足 ' + S.signalScopeMissing + ' 檔未列入（監控範圍內無官方產業別者不通知）。</div>' : '');
+    (S.signalScopeMissing > 0 ? '<div class="note">產業資料不足 ' + S.signalScopeMissing + ' 檔未列入。</div>' : '');
     box.querySelectorAll('[data-sig-code]').forEach(el => {
       el.addEventListener('click', e => {
         if (e.target.closest('[data-ack-btn]')) return;
@@ -1418,9 +1416,7 @@
     if (!box) return;
     const st = tightState();
     if (!st.events.length) {
-      box.innerHTML = '<div class="loading">' + (tightCodes().length
-        ? '今日尚無緊盯事件（頁面開啟時監控：盤中訊號、型態轉強、評分穿越、跌破十日線）。'
-        : '尚未設定緊盯股票，到自選頁「緊盯」卡片點選要特別關注的股票。') + '</div>';
+      box.innerHTML = '<div class="loading">' + (tightCodes().length ? '今日尚無緊盯事件。' : '尚未設定緊盯股票。') + '</div>';
       return;
     }
     const ctx = st.events.map(a => ({ code: a.code, name: a.name, ex: metaOf(a.code).ex }));
@@ -1502,8 +1498,7 @@
       bindTightRows(evBox, st.events.map(a => ({ code: a.code, name: a.name, ex: metaOf(a.code).ex })));
     }
     const stEl = $('tight-status');
-    if (stEl) stEl.textContent = '頁面開啟時監控（盤中每 5 分鐘掃描＋報價刷新時檢查；型態/評分以最後完成收盤為準，盤中以訊號與十日線監控）；頁面關閉期間不補發。' +
-      (st.lastScan ? '上次檢查 ' + st.lastScan + '。' : '') + '虛擬參考，非投資建議。';
+    if (stEl) stEl.textContent = (st.lastScan ? '上次檢查 ' + st.lastScan + '・' : '') + '虛擬參考・非投資建議';
   }
 
   // ---------- rendering: watchlist ----------
@@ -1576,7 +1571,7 @@
     });
     paintDayCandles(el);
     MiniDaily.refresh(el);
-    $('watch-note').textContent = '評分與總覽共用同一套計算（同股同分）；名稱前「低」＝目前價位建議風險報酬比低於 2:1（評分算完後顯示，虛擬參考）；★轉強＝站回轉強/強勢啟動；大K棒為當日K（黃虛線昨收），小圖為近三個月日K（黃線十日線，盤中含今日形成K棒）。資料來源：' + (S.quoteSource || '載入中') + '・' + sessionLabel() + '。';
+    $('watch-note').textContent = '資料來源：' + (S.quoteSource || '載入中') + '・' + sessionLabel() + '・虛擬參考';
     $('btn-watch-edit').textContent = watchEditing ? '完成' : '編輯';
     renderTightCard();
   }
@@ -1719,11 +1714,7 @@
       '<span class="pick-comp">綜合 <b>' + pick.composite.toFixed(1) + '</b></span></div>' +
       '<div class="pick-line">' + Fmt.price(pick.basisClose) + '・週 ' + Fmt.pct1(pick.weeklyChangePct) + '・' + esc(pick.verdictPattern) + '・評比 ' + esc(pick.rating) + '・評分 ' + pick.scoreTotal + '</div>' +
       '<div class="pick-line">線型 ' + pick.linePts.toFixed(1) + '・籌碼 ' + pick.chipsPts.toFixed(1) + '・大戶 ' + pick.holderPts.toFixed(1) + (pick.holderMissing ? '（大戶資料缺）' : '') + '・量能 ' + pick.volumePts.toFixed(1) + '</div>' +
-      '<div class="pick-reasons">' + pick.reasons.map(esc).join('<br>') + '</div>' +
-      '<div class="pick-line">' + esc(pick.entryLine) + '</div>' +
-      '<div class="pick-line amber">' + esc(pick.stopLine) + '</div>' +
-      '<div class="pick-line amber">' + esc(pick.targetLine) + '</div>' +
-      '<div class="pick-line">' + esc(pick.rrLine) + '（' + rr + '）</div>' +
+      '<div class="pick-line amber">進場 ' + Fmt.price(pick.basisClose) + '・止損 ' + Fmt.price(pick.stopPrice) + '・停利 ' + Fmt.price(pick.targetPrice) + '・風報比 ' + rr + '</div>' +
       (follow ? '<div class="pick-line">' + esc(follow) + '</div>' : '') +
       '</div>';
   }
@@ -1748,7 +1739,7 @@
       '・掃描 ' + r.universeCount + ' 檔（科技股 ' + r.techCount + '）・通過門檻 ' + r.eligibleCount + ' 檔・取前 ' + r.picks.length + ' 檔' +
       (r.note ? '・' + esc(r.note) : '') + '・' + feedStatusText() + '</div>';
     if (!r.picks.length) {
-      html += '<div class="loading">這天沒有股票通過全部門檻（線型/評分/法人週買超/風險報酬比 2:1），精選從缺，不硬湊。</div>';
+      html += '<div class="loading">這天沒有股票通過門檻，精選從缺。</div>';
     } else {
       const follows = [];
       for (const pick of r.picks) {
@@ -1765,7 +1756,7 @@
       }
       html += r.picks.map((p, i) => pickCardHtml(p, i, follows[i])).join('');
     }
-    html += '<div class="note">' + esc(W.DISCIPLINE_LINE) + '<br>' + esc(W.DISCLAIMER) + '。精選每日盤後重算並依日期存檔（保留 90 天），可用上方日期切換查看歷史推薦。</div>';
+    html += '<div class="note">虛擬精選・非投資建議</div>';
     box.innerHTML = html;
     box.querySelectorAll('[data-pick]').forEach(el => {
       el.addEventListener('click', () => openDetail(el.getAttribute('data-pick'), el.getAttribute('data-ex'), r.picks.map(p => ({ code: p.code, name: p.name, ex: p.ex }))));
@@ -1791,9 +1782,7 @@
     const lines = [];
     for (const p of r.picks) {
       lines.push({ text: p.rank + '. ' + p.name + '（' + p.code + '）' + Fmt.price(p.basisClose) + '・綜合 ' + p.composite.toFixed(1), cls: 'head' });
-      lines.push({ text: p.stopLine, cls: 'amber' });
-      lines.push({ text: p.targetLine, cls: 'amber' });
-      lines.push({ text: p.rrLine, cls: 'normal' });
+      lines.push({ text: '進場 ' + Fmt.price(p.basisClose) + '・止損 ' + Fmt.price(p.stopPrice) + '・停利 ' + Fmt.price(p.targetPrice) + '・風報比 ' + (p.rrRatio != null ? window.RiskReward.format(p.rrRatio) : '--'), cls: 'amber' });
     }
     if (!lines.length) lines.push({ text: '本週符合條件 0 檔，從缺不硬湊。', cls: 'normal' });
     shareCardImage('每日精選五檔・科技股（虛擬）', W.weekLabel(r) + '・基準日 ' + Fmt.dateSlash(r.basisDate), lines,
@@ -2894,7 +2883,7 @@ return { done, missed, pending, total: grid.length, lastDone, next };
 function serverScanHtml() {
 if (!feedFresh() || !S.feed.scanStatus) {
 return '<div class="card peng-r"><div class="card-head"><h2>伺服器掃描</h2></div>' +
-'<div class="note"><b>伺服器資料未到・本機模式</b>：目前顯示的是這台裝置本機計算的結果（頁面開啟才掃描）。伺服器資料到達後會自動切換為共用掃描結果。</div></div>';
+'<div class="note"><b>伺服器資料未到・本機模式</b></div></div>';
 }
 const ss = S.feed.scanStatus;
 const aGrid = serverGridOf('alert');
@@ -2902,12 +2891,12 @@ const pGrid = serverGridOf('paper');
 const penguin = S.feed.penguin || {};
 const pending = penguin.status === 'pending';
 let html = '<div class="card peng-r"><div class="card-head"><h2>伺服器掃描（定時執行・不需開頁面）</h2></div>' +
-'<div class="note">伺服器每 5 分鐘自動掃描並發布共用資料，所有裝置看到同一份；頁面關著也會執行。資料時間：伺服器同步 ' + esc(S.feed.generatedAtHm || '') +
+'<div class="note">伺服器同步 ' + esc(S.feed.generatedAtHm || '') +
 (ss.poolSize ? '・掃描池成交值前 ' + ss.poolSize : '') + (ss.error ? '・<span class="err">上次錯誤：' + esc(ss.error) + '</span>' : '') + '</div>';
 if (aGrid) {
 const a = gridCounts(aGrid);
 html += '<div class="sig-head">卡位提醒掃描（09:15–13:00・共 ' + a.total + ' 次）</div>' +
-'<div class="note">已執行 ' + a.done + '/' + a.total + (a.missed ? '・未執行 ' + a.missed + ' 次（伺服器當時未運作，依公平規則不補掃）' : '') +
+'<div class="note">已執行 ' + a.done + '/' + a.total + (a.missed ? '・未執行 ' + a.missed + ' 次' : '') +
 '・上次執行 ' + (a.lastDone || '—') + '・下次 ' + (a.next || '次一交易日 09:15') + '</div>' +
 serverGridCellsHtml(aGrid, '');
 }
@@ -2917,16 +2906,16 @@ if (pending) {
 const preGrid = (pGrid || window.AlertScan.SLOTS_MIN.map(s => ({ slot: window.AlertScan.slotLabel(s) })))
 .map(g => ({ slot: g.slot, status: 'pending' }));
 html += '<div class="sig-head">伺服器企鵝掃描（09:15–13:00・共 ' + preGrid.length + ' 次）</div>' +
-'<div class="note"><b>伺服器企鵝 ' + esc(penguin.startDate || '') + ' 09:15 啟動</b>：今日伺服器企鵝尚未開始交易，掃描格為「待啟動」，不算未執行。卡位提醒與盤中訊號的伺服器掃描今日已在執行（見上方）；企鵝交易明日 09:15 起由伺服器定時執行。</div>' +
+'<div class="note"><b>伺服器企鵝 ' + esc(penguin.startDate || '') + ' 09:15 啟動</b>（待啟動）</div>' +
 serverGridCellsHtml(preGrid, '待啟動');
 } else if (pGrid) {
 const p = gridCounts(pGrid);
 html += '<div class="sig-head">伺服器企鵝掃描（09:15–13:00・共 ' + p.total + ' 次）</div>' +
-'<div class="note">已執行 ' + p.done + '/' + p.total + (p.missed ? '・未執行 ' + p.missed + ' 次（伺服器當時未運作，依公平規則不補單）' : '') +
+'<div class="note">已執行 ' + p.done + '/' + p.total + (p.missed ? '・未執行 ' + p.missed + ' 次' : '') +
 '・上次執行 ' + (p.lastDone || '—') + '・下次 ' + (p.next || '次一交易日 09:15') + '</div>' +
 serverGridCellsHtml(pGrid, '');
 }
-html += '<div class="note">✓＝伺服器已執行；未執行＝該班次伺服器未運作或執行失敗，依公平規則不補掃、不補單。</div></div>';
+html += '</div>';
 return html;
 }
 async function renderPenguin() {
@@ -2953,12 +2942,7 @@ let html = '<div class="card"><div class="penguin-hero"><img src="assets/icon-19
 '<div class="' + chgClass(cumPct) + '">累計 ' + Fmt.pct1(cumPct) + '・現金 ' + Fmt.money(paper.cash) + '</div>' +
  '<div class="muted">起始資金 NT$1,500,000・今日已交易 ' + tradesToday + '/10・持股 ' + paper.holdings.length + '/5</div>' +
 '<div class="muted">' + (serverActive ? '伺服器企鵝（同步版）・' : serverPending ? '本機企鵝・伺服器企鵝 ' + S.feed.penguin.startDate + ' 09:15 啟動・' : '') + feedStatusText() + '</div></div></div>' +
-'<div class="note">' + (serverActive
-? '伺服器企鵝（同步版）：由伺服器定時掃描交易（09:15–13:00 每 5 分鐘共 46 次，與卡位提醒同步；卡位提醒僅科技股），不需開頁面，所有裝置看到同一本帳。伺服器未運作而錯過的班次標記「未執行」，絕不事後補單。'
-: serverPending
-? '目前顯示本機企鵝帳本（伺服器同步期間本機掃描暫停，由伺服器統一掃描）：伺服器的卡位/訊號掃描今日已在定時執行（見下方「伺服器掃描」），企鵝交易 ' + esc(S.feed.penguin.startDate) + ' 09:15 起由伺服器企鵝接手、所有裝置共用同一本帳。'
-: '本機企鵝：頁面開啟時才掃描（企鵝買賣掃描 09:30–13:00 每 5 分鐘共 43 次；卡位提醒掃描 09:15 起共 46 次、僅科技股（電子八大類），早盤三次只提醒不買賣）。頁面關閉期間錯過的掃描一律標記「未執行」，絕不事後補單——只用頁面開啟時實際看到的即時價交易。') +
-'規則：卡位買進（評分 54–67、距月線 −3%～+4%、動能轉強、風險報酬比 ≥2:1、站上均價線才進場）、優質股搶先卡位（法人認養）、跌破十日線出場、−6% 硬停損、漲停不追、單檔上限 1,000 元。</div></div>';
+'</div>';
 // holdings
 html += '<div class="card peng-l"><div class="card-head"><h2>目前持股</h2></div>';
 if (!paper.holdings.length) html += '<div class="loading">目前空手，企鵝在等卡位機會。</div>';
@@ -2968,7 +2952,7 @@ const pnlPct = E.holdingPnlPct(h, price);
 const pnl = (price - h.avgCost) * h.shares;
 html += '<div class="trade-row" data-hold="' + esc(h.code) + '"><div class="t-head"><b>' + esc(h.name) + '（' + esc(h.code) + '）</b>' +
 '<span>' + (h.shares / 1000) + ' 張</span><span class="' + chgClass(pnlPct) + '">' + Fmt.pct1(pnlPct) + '（' + Fmt.money(pnl) + '）</span></div>' +
-'<div class="t-reason">成本 ' + Fmt.price(h.avgCost) + '・現價 ' + Fmt.price(price) + '・進場日 ' + Fmt.dateSlash(h.entryDate) + '・進場評分 ' + h.entryScore + '<span id="hold-score-' + esc(h.code) + '"></span><br>' + esc(h.entryReason) + '</div>' +
+'<div class="t-reason">成本 ' + Fmt.price(h.avgCost) + '・現價 ' + Fmt.price(price) + '・進場日 ' + Fmt.dateSlash(h.entryDate) + '・進場評分 ' + h.entryScore + '<span id="hold-score-' + esc(h.code) + '"></span></div>' +
 '<div class="t-reason amber" id="hold-ref-' + esc(h.code) + '">止損/停利參考計算中…</div></div>';
 }
 html += '</div>';
@@ -2977,23 +2961,22 @@ html += '<div class="card peng-l"><div class="card-head"><h2>每日精選五檔�
 // alerts: 卡位提醒 + 盤中訊號通知 (in-page equivalents of APK notifications)
 html += '<div class="card peng-r"><div class="card-head"><h2>卡位提醒・僅科技股（電子八大類）（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button>' +
 '<button class="mini-btn" id="btn-notify">開啟通知</button><button class="mini-btn" id="alert-toggle">提醒：' + (LS.get('alert_notify', true) !== false ? '開' : '關') + '</button></div><div id="alerts-box"></div>' +
-'<div class="note">僅科技股（電子八大類：半導體/電腦及週邊/光電/通信網路/電子零組件/電子通路/資訊服務/其他電子，依證交所/櫃買官方產業別）。' + alertIndustryMissingNote() + '盤中掃描 09:15–13:00 每 5 分鐘（共 46 次），符合卡位條件（站回轉強/強勢啟動＋風險報酬比 ≥2:1＋站上均價線）的股票會出現在這裡；伺服器企鵝買賣掃描 09:15 起與卡位同步執行（本機企鵝舊紀錄仍為 09:30 起）；每檔每日一次。虛擬提醒・非投資建議，買不買自己判斷。' + (feedFresh() ? '由伺服器定時掃描（不需開頁面），執行狀態見下方「伺服器掃描」。' : '伺服器資料未到・本機模式：僅在頁面開啟時掃描。') + '</div>' +
+'<div class="note">虛擬提醒・非投資建議' + alertIndustryMissingNote() + '</div>' +
 '<div class="note">' + esc(alertStatusText()) + '</div></div>';
 html += '<div class="card peng-r"><div class="card-head"><h2>盤中訊號通知・僅科技股（電子八大類）（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button>' +
 '<button class="mini-btn" id="signal-toggle">通知：' + (signalNotifyOn() ? '開' : '關') + '</button></div><div id="signal-alerts-box"></div>' +
-'<div class="note">僅科技股（電子八大類：半導體/電腦及週邊/光電/通信網路/電子零組件/電子通路/資訊服務/其他電子，依證交所/櫃買官方產業別，無產業資料者不通知）。自選＋精選＋企鵝持股中科技股的盤中買/賣訊號（5 分 K 確認）：買訊全部通知、賣訊僅自選與持股；開盤搶買（09:00–09:25 一分K）全池列入本清單，淡紅「搶買」標籤（與深紅買點區分；搶賣已移除，專注做多），理由標攻擊量倍數——預估量達昨日量 1.5 倍（攻擊量）＋科技股即推播計未讀（風報比低也推，早上機會一閃即逝；風報比仍標示在理由與「低」標記），未達攻擊量只列清單標「量未達攻擊量」，事後回放標「回放」不推播。品質門檻：反向訊號 30 分鐘內需量比 ≥2.5× 且收盤離均價線 ≥0.3% 才確認；當日區間小（門檻依時間分級：10:00 前 1.0%、11:00 前 1.2%、之後 1.5%）且貼著均價線的穿越訊號屬盤整洗盤，只在個股圖上灰色標記、不進通知；但穿越後 60 分鐘內若收盤順勢走出 ≥1% 且未跌回均價線另一側，該訊號升級為「後續突破確認」的卡位點，標記轉正常並通知（鴻海 12/21 09:45 買點即此型）；買訊風險報酬比 &lt;1:1 只列清單標「風報比低」，不計未讀、不跳通知。另有五分MA5×均價線交叉訊號（五分MA站上/跌破均價線）：5 分 K 的 MA5 穿越均價線才確認（最早 09:30），同受上述盤整/反轉/風報比門檻（距離改以 MA5 與均價線的差距計算）；價格已先穿越時，MA 穿越只作「五分MA確認」併入原訊號、不重複通知，盤整中的價格穿越被 MA 確認時即升級通知（鴻海 12/21 09:45 買點 09:55 即被五分MA確認）；個股分時圖訊號開啟時橘線為五分MA5。緊盯股票的轉強/轉弱走「緊盯通知」，不受科技股篩選影響（盤整洗盤訊號同樣不進緊盯通知）；個股詳情的盤中標記照常顯示。訊號依當日分線重算，換裝置也一致；企鵝成交與卡位提醒仍以掃描當下為準（錯過的掃描不補單）。10 分鐘前的舊訊號只列清單、不跳通知。開口擴大（五分MA5與均價線的開口）：第一次買點後開口擴大到 ≥1% 且持續擴大、創當日開口新高時，新增「開口擴大・第二次買點」（橘色加碼買標籤，科技股＋風險報酬比 ≥2:1 才推播，事後回放標「回放」不推）；反之重複買點若開口未擴大（&lt;0.4% 或未創開口新高）屬洗盤，只列清單標「開口未擴大・洗盤」、圖上灰色標記，不推播不計未讀，第一次買點不受影響。開口縮小兩段式：開口縮到峰值 70% 以下先「開口收窄觀察」只列清單不推播（避免被洗出去），縮到峰值一半以下（且 &lt;0.8%、價格跌破五分MA5）才「開口縮小・賣出提醒」推播（淺綠標籤，自選/持股/精選/緊盯才推，全池只列清單）；開口買賣訊號推播僅限科技股，非科技股只列清單標示。</div></div>';
+'<div class="note">虛擬提醒・非投資建議</div></div>';
 // 緊盯通知： user-picked close-watch stocks' 轉強/轉弱 events (own type)
 html += '<div class="card peng-r"><div class="card-head"><h2>緊盯通知（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button></div><div id="tight-alerts-box"></div>' +
-'<div class="note">自選頁「緊盯」清單的轉強/轉弱通知：盤中買/賣訊號（5 分 K 確認，反轉需加強確認）、型態轉強（站回轉強/強勢啟動）、評分站上 60/跌破 40、跌破十日線（連續兩根 5 分 K 確認）；每（股，事件）每日一次，不受科技股篩選影響（緊盯是你親自挑的股票，非科技股也通知）。盤中訊號與跌破十日線依當日分線重算、換裝置一致，舊事件只列清單不跳通知；評分/型態穿越以本機觀察到的變化為準。虛擬參考，非投資建議。</div></div>';
+'<div class="note">虛擬提醒・非投資建議</div></div>';
 // scans: server execution status first (shared, scheduled), then the
 // local penguin's page-open grid, clearly labeled as local-only.
 html += serverScanHtml();
 const localGridCard = '<div class="card-head"><h2>本機企鵝掃描（09:30–13:00・頁面開啟才執行）</h2></div>' + scanGridHtml() +
-'<div class="note">這是這台裝置本機企鵝的掃描紀錄：✓＝本機已執行；未執行＝當時頁面未開啟或掃描失敗，依公平規則不補單。伺服器掃描的執行狀態看上方「伺服器掃描」。' +
-(feedFresh() ? '目前伺服器同步中，本機掃描暫停（避免各裝置結果不一致），空格不算未執行。' : '') + '</div>';
+(feedFresh() ? '<div class="note">伺服器同步中，本機掃描暫停。</div>' : '')
 if (serverActive) {
 html += '<div class="card peng-r"><details class="local-penguin-old"><summary>本機企鵝（舊）掃描紀錄</summary>' + localGridCard +
-'<div class="note">伺服器企鵝啟動後以伺服器帳本為準；本機企鵝不再交易，紀錄保留供對照。</div></details></div>';
+'</details></div>';
 } else {
 html += '<div class="card peng-r">' + localGridCard + '</div>';
 }
@@ -3007,7 +2990,7 @@ for (const t of trades) {
 html += '<div class="trade-row"><div class="t-head"><span class="' + (t.side === 'BUY'? 'side-buy': 'side-sell') + '">' + (t.side === 'BUY'? '買進': '賣出') + '</span>' +
 '<b>' + esc(t.name) + '（' + esc(t.code) + '）</b><span>' + (t.shares / 1000) + ' 張 @ ' + Fmt.price(t.price) + '</span>' +
 (t.pnl!= null? '<span class="' + chgClass(t.pnl) + '">' + Fmt.money(t.pnl) + '</span>': '') + '</div>' +
-'<div class="t-reason">' + Fmt.dateSlash(t.date) + ' ' + esc(t.time) + '・手續費 ' + Fmt.int(t.fee) + (t.tax? '・證交稅 ' + Fmt.int(t.tax): '') + '<br>' + esc(t.reason) + '</div></div>';
+'<div class="t-reason">' + Fmt.dateSlash(t.date) + ' ' + esc(t.time) + '・手續費 ' + Fmt.int(t.fee) + (t.tax? '・證交稅 ' + Fmt.int(t.tax): '') + '</div></div>';
 }
 html += '</div>';
 // weekly reports
@@ -3019,14 +3002,14 @@ html += '<div class="trade-row"><div class="t-head"><b>' + Fmt.dateSlash(r.frida
 '<span class="' + chgClass(r.cumPnlPct) + '">累計 ' + Fmt.pct1(r.cumPnlPct) + '</span></div>' +
 '<div class="t-reason">總資產 ' + Fmt.money(r.totalAssets) + '・交易 ' + r.tradeCount + ' 筆' +
 (r.winRatePct!= null? '・勝率 ' + r.winRatePct.toFixed(0) + '%': '') +
-'<br>最佳：' + esc(r.bestLabel) + '・最差：' + esc(r.worstLabel) + '<br>' + esc(r.commentary) + '</div></div>';
+'<br>最佳：' + esc(r.bestLabel) + '・最差：' + esc(r.worstLabel) + '</div></div>';
 }
 html += '</div>';
 }
 if (!serverActive) {
 html += '<div class="card peng-r"><div class="card-head"><h2>帳戶管理</h2></div>' +
 '<button class="mini-btn" id="btn-paper-reset">重置虛擬帳戶（回到 NT$1,500,000）</button>' +
-'<div class="note">重置會清除本機的虛擬持股與交易紀錄，無法復原。虛擬模擬・非投資建議。</div></div>';
+'<div class="note">虛擬模擬・非投資建議</div></div>';
 }
 root.innerHTML = html;
 const holdCtx = paper.holdings.map(h => ({ code: h.code, name: h.name, ex: metaOf(h.code).ex }));
@@ -3044,9 +3027,9 @@ const ma10 = c.ind && c.ind.ma10 ? c.ind.ma10[c.ind.ma10.length - 1] : null;
 const advice = c.verdict && c.verdict.priceAdvice ? c.verdict.priceAdvice : null;
 if (scoreEl) scoreEl.textContent = '・現評分 ' + c.score.total;
 if (refEl) {
-refEl.innerHTML = '止損參考：' + (ma10 != null ? '跌破十日線 ' + Fmt.price(ma10) + '（' + Fmt.pct1((ma10 / price - 1) * 100) + '）' : '--') +
+refEl.innerHTML = '止損 ' + (ma10 != null ? Fmt.price(ma10) + '（十日線）' : '--') +
 '・硬停損 ' + Fmt.price(h.avgCost * 0.94) +
-'・停利參考：' + (advice && advice.targetPrice != null ? Fmt.price(advice.targetPrice) + '（' + esc(advice.targetKind || '前高/壓力') + '），沿十日線續抱' : '沿十日線續抱，漲不動再走');
+'・停利 ' + (advice && advice.targetPrice != null ? Fmt.price(advice.targetPrice) + '（' + esc(advice.targetKind || '前高') + '）' : '--');
 }
 }).catch(() => { const r = $('hold-ref-' + h.code); if (r) r.textContent = '止損/停利參考：暫時無法計算'; });
 }
@@ -3232,7 +3215,7 @@ const last5 = series.slice(-5);
 html += '<div class="note">外資近 5 日買賣金額</div>' + miniBars(last5.map(x => x.foreign), last5.map(x => Fmt.mmdd(x.date)));
 html += '<div class="note">投信近 5 日買賣金額</div>' + miniBars(last5.map(x => x.trust), last5.map(x => Fmt.mmdd(x.date)));
 }
-html += '<div class="note">來源：證交所 BFI82U（盤後約 15:00 公布）・盤後固定資料。</div>';
+html += '<div class="note">來源：證交所 BFI82U</div>';
 } else html += '<div class="err">法人金額資料暫時抓不到，稍後再試。</div>';
 html += '</div>';
 // ---- 融資融券 ----
@@ -3263,7 +3246,7 @@ html += '<h3 class="sub-h">自選股融資</h3>' + watchMargin.map(r =>
 '<div class="rank-row" data-code="' + esc(r.code) + '"><span class="r-name">' + esc(r.name) + '</span><span class="r-sub">' + esc(r.code) + '・餘額 ' + Fmt.lots(r.marginToday) + (r.usagePct != null ? '・使用率 ' + r.usagePct.toFixed(1) + '%' : '') + '</span><span class="r-val ' + chgClass(r.marginToday - r.marginPrev) + '">' + Fmt.signedInt(r.marginToday - r.marginPrev) + ' 張</span></div>').join('');
 }
 }
-html += '<div class="note">證交所 MI_MARGN（約 20:30–21:00 公布，上市；上櫃融資來源未開放跨站讀取）。證交所未公布個股融資金額，無個股融資維持率。</div></div>';
+html += '<div class="note">來源：證交所 MI_MARGN（上市）</div></div>';
 // ---- 投信排行 (TWT44U with buy/sell detail + streaks filled async) ----
 if (trust && trust.rows.length) {
 const sorted = trust.rows.slice().sort((a, b) => b.netLots - a.netLots);
@@ -3272,7 +3255,7 @@ const sells = sorted.filter(r => r.netLots < 0).sort((a, b) => a.netLots - b.net
 const colT = (list, label, cls) => '<div><h3 class="' + cls + '">' + label + '</h3>' + list.map(r =>
 '<div class="rank-row" data-code="' + esc(r.code) + '"><span class="r-name">' + esc(r.name) + '</span><span class="r-sub">' + esc(r.code) + '・買 ' + Fmt.int(r.buyLots) + '／賣 ' + Fmt.int(r.sellLots) + ' <span data-streak="' + esc(r.code) + '"></span></span><span class="r-val ' + cls + '">' + Fmt.signedInt(r.netLots) + ' 張</span></div>').join('') + '</div>';
 html += '<div class="card"><div class="card-head"><h2>投信買賣超排行（上市）</h2>' + shareBtn('trust') + '</div><div class="two-col">' + colT(buys, '買超 Top 10', 'up') + colT(sells, '賣超 Top 10', 'down') + '</div>' +
-'<div class="note">資料日 ' + Fmt.dateSlash(trust.date) + '・證交所 TWT44U（約 14:50 公布）・連買/連賣以近 20 日法人序列計算。</div></div>';
+'<div class="note">資料日 ' + Fmt.dateSlash(trust.date) + '・證交所 TWT44U</div></div>';
 }
 // ---- 外資排行 (T86 with trust/dealer sub-lines + streaks) ----
 if (insti) {
@@ -3289,7 +3272,7 @@ html += '<div class="card"><div class="err">法人買賣超排行暫時抓不到
 }
 // ---- 自選股盤後籌碼 ----
 html += '<div class="card"><div class="card-head"><h2>自選股盤後籌碼</h2>' + shareBtn('chips') + '</div><div id="watch-chips"><div class="loading">自選籌碼載入中…</div></div>' +
-'<div class="note">法人買賣超（張）與連買/連賣；點開看近 5 日與主力券商。券商分點明細來源未開放跨站讀取，網頁版以鉅亨主力券商（券商層級）呈現。</div></div>';
+'<div class="note">法人買賣超（張）</div></div>';
 root.innerHTML = html;
 root.querySelectorAll('[data-code]').forEach(el => {
 el.addEventListener('click', () => {
@@ -3649,8 +3632,7 @@ async function renderCalendar(force) {
         '<details class="cal-why"><summary>為什麼重要</summary><div class="note">' + esc(why) + '</div></details></div></div>';
     }
   }
-  html += '<div class="note">' + (ffOk ? '來源：ForexFactory（僅美國 High/Medium 事件）＋內建 CPI/PPI/FOMC/非農官方排程；實際值優先 BLS 官方 API。' : '來源：內建 CPI/PPI/FOMC 官方排程與非農慣例日期；實際值由 BLS 官方 API 補上。') +
-    (checkedAt ? '上次檢查 ' + TT.hms(checkedAt) + '。' : '') + '公布前 30 分鐘與公布後請留意波動。</div>';
+  html += '<div class="note">來源：' + (ffOk ? 'ForexFactory＋官方排程' : '官方排程') + '</div>';
   el.innerHTML = html;
   el.querySelectorAll('[data-cal-week]').forEach(btn => {
     btn.addEventListener('click', () => { calendarWeek = btn.getAttribute('data-cal-week'); renderCalendar(); });
@@ -3703,10 +3685,10 @@ const n = holderExpanded? 30: 10;
 const col = (list, label, cls) => '<div><h3 class="' + cls + '">' + label + '</h3>' +
 list.slice(0, n).map(r => '<div class="rank-row" data-code="' + esc(r.code) + '" data-ex="' + esc(r.ex) + '"><span class="r-name">' + esc(r.name) + '</span><span class="r-sub">' + esc(r.code) + '・大戶比率 ' + r.pctNow.toFixed(2) + '%（上週 ' + r.pctPrev.toFixed(2) + '%）・' + Fmt.signedInt(r.dLots) + ' 張</span><span class="r-val ' + cls + '">' + (r.dPp >= 0? '+': '') + r.dPp.toFixed(2) + 'pp</span></div>').join('') + '</div>';
 el.innerHTML = '<div class="two-col">' + col(up, '大戶持股增加', 'up') + col(down, '大戶持股減少', 'down') + '</div>' +
-'<div class="note">大戶＝持股 400 張以上（集保分級 12–15 級合計）。比較 ' + Fmt.dateSlash(D.rocToIso(S.holder.prevWeek)) + ' → ' + Fmt.dateSlash(D.rocToIso(S.holder.latestWeek)) +
+'<div class="note">大戶 400 張以上・' + Fmt.dateSlash(D.rocToIso(S.holder.prevWeek)) + ' → ' + Fmt.dateSlash(D.rocToIso(S.holder.latestWeek)) +
 '・成交值前200＋自選・共比對 ' + compared + ' 檔' +
 (excludedInScope? '・已排除股本異動 ' + excludedInScope + ' 檔（總股數週變動逾 20%）': '') +
-'・來源：' + esc(S.holder.source) + '。每週六更新（集保週資料）。</div>' +
+'・來源：' + esc(S.holder.source) + '</div>' +
 '<div style="display:flex;gap:8px;margin-top:8px"><button class="mini-btn" id="holder-more">' + (holderExpanded? '收合': '更多（Top 30）') + '</button>' +
 '<button class="mini-btn" id="holder-share">分享排行</button></div>';
 el.querySelectorAll('[data-code]').forEach(row => {
@@ -4022,7 +4004,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       [['volume', '成交量'], ['macd', 'MACD'], ['kd', 'KD'], ['rsi', 'RSI'], ['insti', '法人'], ['holder', '大戶比率']].map(([k, label]) =>
         '<button class="chip-btn' + (k === savedSub ? ' active' : '') + '" data-sub="' + k + '">' + label + '</button>').join('') +
       '<button class="chip-btn" id="chart-reset">重置縮放</button></div>' +
-      '<div class="note">預設顯示約 60 根日K（3 個月）；雙指縮放、拖曳平移、點選看 OHLC、雙擊重置。紅漲綠跌（台股慣例）。止損/停利虛線僅在價格範圍內顯示。盤中今日K棒即時形成（金框標示，均線含今日即時價）；收盤後官方日K未發布前，今日K棒以收盤價暫代（金色虛框・盤後快取），官方資料到達後自動替換；評分與評比仍以最後完成收盤為準。</div></div>';
+      '<div class="note">紅漲綠跌・虛擬參考</div></div>';
     // verdict + score
     sideHtml += '<div class="card"><div class="card-head"><h2>老王線型評比</h2><span class="muted">十日線一條線判讀</span></div>' + verdictHtml(c.verdict) + '</div>';
     sideHtml += '<div class="card">' + scoreCardHtml('多空評分（0–100）', c.score, c.dataDate) +
@@ -4703,7 +4685,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.62（2026-12-23）・今日卡位提醒卡移到企鵝頁（總覽不再顯示，通知/橫幅/未讀計數不變）・移除大盤風報比（使用者：參考性不大）：總覽風報比區塊/60日走勢小圖、指數詳情風報比卡、低於2:1警示全移除，個股風報比與低標記不變・台指期電子盤分時圖改夜盤軸：15:00–05:00（840分鐘，標籤15/17/19/21/23/01/03/05），不再用09:00日盤軸把夜盤資料擠在右邊；日盤不變・排行名稱不再被壓縮截斷：名稱欄保留最小寬度（藥華藥/合勤控/元大台灣50反1完整顯示），近3月小圖與價格/開口欄改可收縮、桌機雙欄排行同步調整，手機開口列名稱欄加寬・移除策略紙上驗證卡（使用者驗證完畢、不要卡在頁面上；伺服器帳本保留）・開口排行拆兩列：排行切換改為成交值｜分數｜漲幅｜開口多｜開口空，多方/空方開口各一榜、點選比較快（舊「開口」選擇自動對應開口多）・手機排行列修正：開口模式多一欄後手機寬度名稱被壓消失，窄寬度縮小小圖/開口/價格欄、名稱欄保留最小寬度，名稱/代號/開口%/價格/評分不再重疊・開口排行：排行切換新增「開口」——多方/空方開口（五分MA5與均價線開口%）分開排、由小到大（開口剛打開的排前面，擴很大的已經跑掉買不到），開口<0.2%未打開不列、0.4–1.5%標甜蜜帶，資料來自伺服器掃描每班更新・分時圖時間軸改回全日軸（最原版270分鐘，使用者比較習慣；漸進軸試行後撤回，一分K資料線不變）・搶買推播取消風報比門檻：攻擊量＋科技股即推（風報比低也直接推，早上機會一閃即逝；中磊12/23風報比0.71的搶買原本被擋下），風報比仍顯示在理由與低標記，卡位/買點/加碼買維持2:1・標記排版優化：買點類標籤（買/搶買/加碼買）一律在價格下方、賣點類（賣/縮賣/觀察）一律在上方，擠在一起時自動分層錯開加引線、不再重疊蓋住圖例・修正搶買隔天消失：攻擊量分母改以顯示盤面日期為準（原以今天為準，隔天早上看昨日走勢時分母變成昨日全日量、預估量倍數被壓到1.5倍以下，華星光12/22 09:19搶買被吃掉），詳情頁頭量增/預估量同步修正・開口擴大第二次買點＋洗盤抑制：五分MA5與均價線開口擴大到≥1%且持續擴大創當日新高時，第一次買點後新增橘色「加碼買」提醒（科技股＋風報比≥2:1才推播，回放標回放不推）；重複買點開口未擴大者標「開口未擴大・洗盤」只列清單不推播（華星光12/22開口擴到3.2%有加碼買、華通開口僅0.98%走平重複買點被抑制）；開口縮小賣出提醒：開口曾擴大後縮到峰值一半以下提醒賣出（神達12/22開口峰值1.23%、12:10縮至0.52%提醒，早於12:15賣點），自選/持股/精選才推播；開口訊號推播僅限科技股，非科技只列清單・分時線紅綠分段：分時價格線高於昨收畫紅色、低於昨收畫綠色，穿越昨收虛線處自動切換，同一天紅綠相間（聯發科 12/22 上午紅、下午綠），個股/指數/美股分時圖同步・移除搶賣：開盤搶先只留搶買（做多專注），圖上標記/詳情清單/盤中訊號通知/回放覆蓋皆不再顯示搶賣，一般五分賣點不變・搶買淡紅標籤與深紅買點一眼區分・搶買進盤中訊號通知：開盤搶買全池列入企鵝頁盤中訊號通知清單（淡紅「搶買」標籤（與深紅買點區分；搶賣已移除，專注做多）、理由標攻擊量倍數、我知道了/更多/分頁計數同一套）；推播鐵則：預估量達昨日量1.5倍（攻擊量）＋科技股＋風險報酬比≥2:1才推，未達攻擊量只列清單標「量未達攻擊量」不推不計未讀，回放標「回放」・大盤風報比警示：大盤風報比跌破2:1時跳警示（壓力可能快到了，含指數點位/壓力/支撐，進通知清單可按我知道了，分頁標題計數；回到2:1以上重新待命，今天一開頁就低於2:1只顯示狀態不跳通知）・大盤風報比：總覽大盤走勢下方與指數詳情新增大盤風報比（與個股同一套算法：上方前高/季線壓力空間÷跌到十日線風險，低於2:1標「低」並提示壓力近），附近60日風報比走勢小圖（往下壓縮＝越接近壓力，虛線為2:1門檻），指數日K同步畫停利/止損線・搶買攻擊量門檻：開盤搶先買點新增攻擊量條件——觸發當下預估量須達昨日實際量1.5倍才成立（預估量=累計量÷量能節奏推估全日，與量比同一套曲線；搶賣不變），訊號理由會標預估量約昨日幾倍・分時圖成交量＋預估量：個股/指數/美股分時圖下方新增每分鐘成交量柱（紅漲綠跌、刻度為98百分位避免收盤競價爆量壓扁盤中量能）；詳情頁頭盤中顯示預估量（累計量÷典型量能節奏推估全日，與評分量比同一套節奏曲線，附約昨日倍數與量比，09:30前顯示區間並標早期預估波動大，收盤後顯示實際總量）・開盤搶先（1分K補空窗）：09:00–09:25 用一分K抓早期轉強/轉弱（一分突破開盤區間、一分MA5站上均價線守住，含防追高門檻：距均價線≤1.5%、漲幅≤4%、3分鐘動能≥0.5%），09:25後維持五分K，後續五分訊號只作「五分確認」不重複通知；搶先買點通知限科技股且風險報酬比≥2:1，圖上以淡紅「搶買」/淡綠「搶賣」標記，事後回放標記不跳通知不計未讀（虛擬參考・非投資建議）・開盤分時圖修正：開盤初期今日分線不足 5 根時不再誤顯示昨日走勢，詳情分時圖盤中每 45 秒自動更新，今日資料未到時標示更新中・伺服器企鵝只買科技股：買進限電子八大類（依官方產業別），取消非科技股・高分例外、無產業資料不買，明日策略預覽同步只列科技股預計買進（舊預覽自動重算）；本機企鵝與 App 企鵝不變・伺服器企鵝改 09:15 開始操作：決策掃描 09:15–13:00 每 5 分鐘共 46 班與卡位提醒同步（原 09:30 起 43 班），交易窗 09:15–13:35、只用掃描當下看到的價格、錯過班次標未執行不補單、漲停不追；本機企鵝與 App 企鵝不變・策略紙上驗證：企鵝頁新增「策略紙上驗證」卡，A 原策略（價格×均價線）與 C 合併策略（價格穿越＋五分MA確認）以相同進出場規則（訊號K棒收盤進場、反向訊號/停損-3%/停利+6%/13:25出場、含手續費與當沖稅、買訊風報比<1不進場）在伺服器即時紙上對跑 10 個交易日，顯示交易數/勝率/平均報酬/日等權複利/最大回撤與今日交易明細，錯過班次不補單；紙上驗證・虛擬・非投資建議・五分MA5×均價線訊號：新增「五分MA站上/跌破均價線」盤中訊號——5 分 K 的 MA5 穿越均價線才確認（最早 09:30），價格已先穿越時 MA 穿越只作「五分MA確認」不重複通知，盤整中的價格穿越被 MA 確認即升級通知（鴻海 12/21 09:45 買點於 09:55 被五分MA確認，較原後續突破確認 10:05 更早）；同受盤整洗盤/反轉加強/風報比門檻，中華電盤整日通知數不增加；個股分時圖訊號開啟時橘線為五分MA5・低風報比標記首載即顯示：修正「低」字要點進個股才出現的問題——舊評分快取（無風報比欄位）不再沿用、自動重算補齊，伺服器同步資料新增全池風報比，開頁即標示，不必等本機評分算完・自選低風報比標記：自選股磚名稱前加「低」字代表目前價位建議風險報酬比低於 2:1（與排行同一規則：點按/停留可看比率，評分算完後顯示，資料不足不標）・排行低風報比標記：成交值/分數/漲幅排行中，名稱前加「低」字代表目前價位建議風險報酬比低於 2:1（點按/停留可看比率，評分算完後顯示，資料不足不標）・排行切換：成交值排行旁新增「成交值｜分數｜漲幅」切換（分數＝前200池依評分高至低，評分未出/資料不足排最後；漲幅＝依今日漲幅排序；選過的模式會記住當預設）・緊急修正：首次開啟時若股票清單抓取被中斷，排行池可能整天只剩上櫃股（已修正：清單快取改以成交值覆蓋率驗收、異常快取自動重抓、上市候選為零時自動重試）；美股評分修復（FinMind 美股欄位大小寫不符導致評分永遠載入中，現已正常顯示並快取）；法人資料未發布日改為 30 分鐘內只探測一次，不再重複抓取；上櫃快照索引與結算報價去重，開頁更省流量・效能瘦身：伺服器同步改依 5 分鐘發布節奏輪詢（盤中 2 分鐘、盤外 5 分鐘、背景分頁不抓）、評分只在完成K棒變化時重算（盤中僅更新形成K棒）、詳情切換只抓該檔報價、非顯示頁面不重繪、開頁先讀伺服器精選省去本機重算、美股報價合併抓取、分線快取延長、融券/主力/EPS 加快取；移除抓不到的期貨卡（期交所來源未開放跨站讀取）・盤整訊號突破升級：盤整區間的均價線穿越訊號若 60 分鐘內順勢走出 ≥1% 且未跌回均價線另一側，升級為「後續突破確認」卡位點並通知（區間門檻改依時間分級 1.0%/1.2%/1.5%，早盤不再誤埋真突破；鴻海 09:45 買點於 10:05 升級確認）・改名「達達即時看盤」：網站品牌、標題與分享卡同步更名，補上搜尋引擎說明（meta/robots/sitemap）讓 Google 找得到，網址不變・企鵝掃描狀態分清楚：企鵝頁新增「伺服器掃描（定時執行・不需開頁面）」區塊，顯示伺服器卡位（46 班）與企鵝（43 班）每班已執行/未執行與上次/下次時間；本機掃描格改名「本機企鵝掃描（頁面開啟才執行）」，伺服器企鵝啟動後本機紀錄收進「本機企鵝（舊）」；伺服器企鵝啟動前的班次標「待啟動」不算未執行；伺服器資料逾時顯示「伺服器資料未到・本機模式」・盤後K棒快取：收盤後官方日K未發布前，今日K棒以收盤價暫代並存入快取（金色虛框標示），抓不到資料時用快取顯示，官方資料到達後自動替換，隔天早上重開也還在・伺服器同步掃描：伺服器每 5 分鐘掃描發布共用資料，所有裝置看到同一份精選/卡位/訊號/企鵝（伺服器企鵝 12/22 09:30 啟動），伺服器資料逾時自動退回本機計算並標示・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數/卡位提醒僅科技股（電子八大類，依證交所/櫃買官方產業別，無產業資料者不提醒並註記檔數）/通知清單只顯示最新 10 則，其餘收在「更多」裡，未讀藏在更多裡時按鈕會註記未讀數/緊盯：自選頁查詢下方挑特別關注的股票，轉強/轉弱（盤中訊號、型態轉強、評分站上60/跌破40、跌破十日線）即時通知，企鵝頁有緊盯通知清單/訊號跨裝置一致：盤中訊號與緊盯訊號事件依當日全部分線重算合併，晚開頁面也重建同一份清單，10 分鐘前的舊訊號只列清單不跳通知；精選範圍釘在基準日快照；企鵝成交與卡位提醒仍以掃描當下為準、錯過不補單/盤中訊號通知僅科技股（電子八大類，依官方產業別，無產業資料者不通知並註記檔數；緊盯通知不受篩選影響，個股詳情盤中標記照常顯示/當沖精選五檔已移除（2026-12-21 使用者：參考性不大）/盤中訊號品質門檻：反向訊號 30 分鐘內需量比 ≥2.5× 且收盤離均價線 ≥0.3% 才確認；當日區間門檻依時間分級（10:00 前 1.0%、11:00 前 1.2%、之後 1.5%）且貼著均價線的穿越訊號屬盤整洗盤，只在個股圖灰色標記、不進盤中/緊盯通知，真突破區間（收盤超出當日高低點 ≥0.3%）才通知；盤整穿越後 60 分鐘內順勢 ≥1% 且未跌回均價線另一側者升級為後續突破確認卡位點並通知；買訊風險報酬比 <1:1 只列清單標「風報比低」，不計未讀不跳通知；盤整日交替訊號 ≥4 次時詳情清單頂部顯示盤整洗盤摘要/掃描池擴大為成交值前200（卡位提醒、企鵝候選、大戶比對、每日精選與成交值排行皆為前200；今日精選存檔不變，下一輪重算起用前200池）。';
+    $('about-version').textContent = '網頁版 v1.1.63（2026-12-23）・精簡詳細描述：卡位/訊號/緊盯註腳、企鵝規則段、精選計畫文（改進場/止損/停利/風報比一行）、持股與交易理由、訊號條目敘述全拿掉，只留數字與標籤（使用者：自己知道策略與規則）・今日卡位提醒卡移到企鵝頁（總覽不再顯示，通知/橫幅/未讀計數不變）・移除大盤風報比（使用者：參考性不大）：總覽風報比區塊/60日走勢小圖、指數詳情風報比卡、低於2:1警示全移除，個股風報比與低標記不變・台指期電子盤分時圖改夜盤軸：15:00–05:00（840分鐘，標籤15/17/19/21/23/01/03/05），不再用09:00日盤軸把夜盤資料擠在右邊；日盤不變・排行名稱不再被壓縮截斷：名稱欄保留最小寬度（藥華藥/合勤控/元大台灣50反1完整顯示），近3月小圖與價格/開口欄改可收縮、桌機雙欄排行同步調整，手機開口列名稱欄加寬・移除策略紙上驗證卡（使用者驗證完畢、不要卡在頁面上；伺服器帳本保留）・開口排行拆兩列：排行切換改為成交值｜分數｜漲幅｜開口多｜開口空，多方/空方開口各一榜、點選比較快（舊「開口」選擇自動對應開口多）・手機排行列修正：開口模式多一欄後手機寬度名稱被壓消失，窄寬度縮小小圖/開口/價格欄、名稱欄保留最小寬度，名稱/代號/開口%/價格/評分不再重疊・開口排行：排行切換新增「開口」——多方/空方開口（五分MA5與均價線開口%）分開排、由小到大（開口剛打開的排前面，擴很大的已經跑掉買不到），開口<0.2%未打開不列、0.4–1.5%標甜蜜帶，資料來自伺服器掃描每班更新・分時圖時間軸改回全日軸（最原版270分鐘，使用者比較習慣；漸進軸試行後撤回，一分K資料線不變）・搶買推播取消風報比門檻：攻擊量＋科技股即推（風報比低也直接推，早上機會一閃即逝；中磊12/23風報比0.71的搶買原本被擋下），風報比仍顯示在理由與低標記，卡位/買點/加碼買維持2:1・標記排版優化：買點類標籤（買/搶買/加碼買）一律在價格下方、賣點類（賣/縮賣/觀察）一律在上方，擠在一起時自動分層錯開加引線、不再重疊蓋住圖例・修正搶買隔天消失：攻擊量分母改以顯示盤面日期為準（原以今天為準，隔天早上看昨日走勢時分母變成昨日全日量、預估量倍數被壓到1.5倍以下，華星光12/22 09:19搶買被吃掉），詳情頁頭量增/預估量同步修正・開口擴大第二次買點＋洗盤抑制：五分MA5與均價線開口擴大到≥1%且持續擴大創當日新高時，第一次買點後新增橘色「加碼買」提醒（科技股＋風報比≥2:1才推播，回放標回放不推）；重複買點開口未擴大者標「開口未擴大・洗盤」只列清單不推播（華星光12/22開口擴到3.2%有加碼買、華通開口僅0.98%走平重複買點被抑制）；開口縮小賣出提醒：開口曾擴大後縮到峰值一半以下提醒賣出（神達12/22開口峰值1.23%、12:10縮至0.52%提醒，早於12:15賣點），自選/持股/精選才推播；開口訊號推播僅限科技股，非科技只列清單・分時線紅綠分段：分時價格線高於昨收畫紅色、低於昨收畫綠色，穿越昨收虛線處自動切換，同一天紅綠相間（聯發科 12/22 上午紅、下午綠），個股/指數/美股分時圖同步・移除搶賣：開盤搶先只留搶買（做多專注），圖上標記/詳情清單/盤中訊號通知/回放覆蓋皆不再顯示搶賣，一般五分賣點不變・搶買淡紅標籤與深紅買點一眼區分・搶買進盤中訊號通知：開盤搶買全池列入企鵝頁盤中訊號通知清單（淡紅「搶買」標籤（與深紅買點區分；搶賣已移除，專注做多）、理由標攻擊量倍數、我知道了/更多/分頁計數同一套）；推播鐵則：預估量達昨日量1.5倍（攻擊量）＋科技股＋風險報酬比≥2:1才推，未達攻擊量只列清單標「量未達攻擊量」不推不計未讀，回放標「回放」・大盤風報比警示：大盤風報比跌破2:1時跳警示（壓力可能快到了，含指數點位/壓力/支撐，進通知清單可按我知道了，分頁標題計數；回到2:1以上重新待命，今天一開頁就低於2:1只顯示狀態不跳通知）・大盤風報比：總覽大盤走勢下方與指數詳情新增大盤風報比（與個股同一套算法：上方前高/季線壓力空間÷跌到十日線風險，低於2:1標「低」並提示壓力近），附近60日風報比走勢小圖（往下壓縮＝越接近壓力，虛線為2:1門檻），指數日K同步畫停利/止損線・搶買攻擊量門檻：開盤搶先買點新增攻擊量條件——觸發當下預估量須達昨日實際量1.5倍才成立（預估量=累計量÷量能節奏推估全日，與量比同一套曲線；搶賣不變），訊號理由會標預估量約昨日幾倍・分時圖成交量＋預估量：個股/指數/美股分時圖下方新增每分鐘成交量柱（紅漲綠跌、刻度為98百分位避免收盤競價爆量壓扁盤中量能）；詳情頁頭盤中顯示預估量（累計量÷典型量能節奏推估全日，與評分量比同一套節奏曲線，附約昨日倍數與量比，09:30前顯示區間並標早期預估波動大，收盤後顯示實際總量）・開盤搶先（1分K補空窗）：09:00–09:25 用一分K抓早期轉強/轉弱（一分突破開盤區間、一分MA5站上均價線守住，含防追高門檻：距均價線≤1.5%、漲幅≤4%、3分鐘動能≥0.5%），09:25後維持五分K，後續五分訊號只作「五分確認」不重複通知；搶先買點通知限科技股且風險報酬比≥2:1，圖上以淡紅「搶買」/淡綠「搶賣」標記，事後回放標記不跳通知不計未讀（虛擬參考・非投資建議）・開盤分時圖修正：開盤初期今日分線不足 5 根時不再誤顯示昨日走勢，詳情分時圖盤中每 45 秒自動更新，今日資料未到時標示更新中・伺服器企鵝只買科技股：買進限電子八大類（依官方產業別），取消非科技股・高分例外、無產業資料不買，明日策略預覽同步只列科技股預計買進（舊預覽自動重算）；本機企鵝與 App 企鵝不變・伺服器企鵝改 09:15 開始操作：決策掃描 09:15–13:00 每 5 分鐘共 46 班與卡位提醒同步（原 09:30 起 43 班），交易窗 09:15–13:35、只用掃描當下看到的價格、錯過班次標未執行不補單、漲停不追；本機企鵝與 App 企鵝不變・策略紙上驗證：企鵝頁新增「策略紙上驗證」卡，A 原策略（價格×均價線）與 C 合併策略（價格穿越＋五分MA確認）以相同進出場規則（訊號K棒收盤進場、反向訊號/停損-3%/停利+6%/13:25出場、含手續費與當沖稅、買訊風報比<1不進場）在伺服器即時紙上對跑 10 個交易日，顯示交易數/勝率/平均報酬/日等權複利/最大回撤與今日交易明細，錯過班次不補單；紙上驗證・虛擬・非投資建議・五分MA5×均價線訊號：新增「五分MA站上/跌破均價線」盤中訊號——5 分 K 的 MA5 穿越均價線才確認（最早 09:30），價格已先穿越時 MA 穿越只作「五分MA確認」不重複通知，盤整中的價格穿越被 MA 確認即升級通知（鴻海 12/21 09:45 買點於 09:55 被五分MA確認，較原後續突破確認 10:05 更早）；同受盤整洗盤/反轉加強/風報比門檻，中華電盤整日通知數不增加；個股分時圖訊號開啟時橘線為五分MA5・低風報比標記首載即顯示：修正「低」字要點進個股才出現的問題——舊評分快取（無風報比欄位）不再沿用、自動重算補齊，伺服器同步資料新增全池風報比，開頁即標示，不必等本機評分算完・自選低風報比標記：自選股磚名稱前加「低」字代表目前價位建議風險報酬比低於 2:1（與排行同一規則：點按/停留可看比率，評分算完後顯示，資料不足不標）・排行低風報比標記：成交值/分數/漲幅排行中，名稱前加「低」字代表目前價位建議風險報酬比低於 2:1（點按/停留可看比率，評分算完後顯示，資料不足不標）・排行切換：成交值排行旁新增「成交值｜分數｜漲幅」切換（分數＝前200池依評分高至低，評分未出/資料不足排最後；漲幅＝依今日漲幅排序；選過的模式會記住當預設）・緊急修正：首次開啟時若股票清單抓取被中斷，排行池可能整天只剩上櫃股（已修正：清單快取改以成交值覆蓋率驗收、異常快取自動重抓、上市候選為零時自動重試）；美股評分修復（FinMind 美股欄位大小寫不符導致評分永遠載入中，現已正常顯示並快取）；法人資料未發布日改為 30 分鐘內只探測一次，不再重複抓取；上櫃快照索引與結算報價去重，開頁更省流量・效能瘦身：伺服器同步改依 5 分鐘發布節奏輪詢（盤中 2 分鐘、盤外 5 分鐘、背景分頁不抓）、評分只在完成K棒變化時重算（盤中僅更新形成K棒）、詳情切換只抓該檔報價、非顯示頁面不重繪、開頁先讀伺服器精選省去本機重算、美股報價合併抓取、分線快取延長、融券/主力/EPS 加快取；移除抓不到的期貨卡（期交所來源未開放跨站讀取）・盤整訊號突破升級：盤整區間的均價線穿越訊號若 60 分鐘內順勢走出 ≥1% 且未跌回均價線另一側，升級為「後續突破確認」卡位點並通知（區間門檻改依時間分級 1.0%/1.2%/1.5%，早盤不再誤埋真突破；鴻海 09:45 買點於 10:05 升級確認）・改名「達達即時看盤」：網站品牌、標題與分享卡同步更名，補上搜尋引擎說明（meta/robots/sitemap）讓 Google 找得到，網址不變・企鵝掃描狀態分清楚：企鵝頁新增「伺服器掃描（定時執行・不需開頁面）」區塊，顯示伺服器卡位（46 班）與企鵝（43 班）每班已執行/未執行與上次/下次時間；本機掃描格改名「本機企鵝掃描（頁面開啟才執行）」，伺服器企鵝啟動後本機紀錄收進「本機企鵝（舊）」；伺服器企鵝啟動前的班次標「待啟動」不算未執行；伺服器資料逾時顯示「伺服器資料未到・本機模式」・盤後K棒快取：收盤後官方日K未發布前，今日K棒以收盤價暫代並存入快取（金色虛框標示），抓不到資料時用快取顯示，官方資料到達後自動替換，隔天早上重開也還在・伺服器同步掃描：伺服器每 5 分鐘掃描發布共用資料，所有裝置看到同一份精選/卡位/訊號/企鵝（伺服器企鵝 12/22 09:30 啟動），伺服器資料逾時自動退回本機計算並標示・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數/卡位提醒僅科技股（電子八大類，依證交所/櫃買官方產業別，無產業資料者不提醒並註記檔數）/通知清單只顯示最新 10 則，其餘收在「更多」裡，未讀藏在更多裡時按鈕會註記未讀數/緊盯：自選頁查詢下方挑特別關注的股票，轉強/轉弱（盤中訊號、型態轉強、評分站上60/跌破40、跌破十日線）即時通知，企鵝頁有緊盯通知清單/訊號跨裝置一致：盤中訊號與緊盯訊號事件依當日全部分線重算合併，晚開頁面也重建同一份清單，10 分鐘前的舊訊號只列清單不跳通知；精選範圍釘在基準日快照；企鵝成交與卡位提醒仍以掃描當下為準、錯過不補單/盤中訊號通知僅科技股（電子八大類，依官方產業別，無產業資料者不通知並註記檔數；緊盯通知不受篩選影響，個股詳情盤中標記照常顯示/當沖精選五檔已移除（2026-12-21 使用者：參考性不大）/盤中訊號品質門檻：反向訊號 30 分鐘內需量比 ≥2.5× 且收盤離均價線 ≥0.3% 才確認；當日區間門檻依時間分級（10:00 前 1.0%、11:00 前 1.2%、之後 1.5%）且貼著均價線的穿越訊號屬盤整洗盤，只在個股圖灰色標記、不進盤中/緊盯通知，真突破區間（收盤超出當日高低點 ≥0.3%）才通知；盤整穿越後 60 分鐘內順勢 ≥1% 且未跌回均價線另一側者升級為後續突破確認卡位點並通知；買訊風險報酬比 <1:1 只列清單標「風報比低」，不計未讀不跳通知；盤整日交替訊號 ≥4 次時詳情清單頂部顯示盤整洗盤摘要/掃描池擴大為成交值前200（卡位提醒、企鵝候選、大戶比對、每日精選與成交值排行皆為前200；今日精選存檔不變，下一輪重算起用前200池）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
