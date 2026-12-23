@@ -53,6 +53,7 @@
     let holderByDate = {};      // date -> pct (only known points)
     let stopPrice = null, targetPrice = null, breakoutTargetPrice = null;
     let forecastCandle = null; // 明日預測 dashed candle right of last bar
+    let keyLevels = []; // 花枝丸關鍵價 horizontal lines [{price,label}]
     let subplot = 'volume';
     let viewCount = 60;         // visible bars
     let viewEnd = 0;            // index (exclusive) of last visible bar
@@ -74,6 +75,7 @@
       targetPrice = extras.targetPrice ?? null;
       breakoutTargetPrice = extras.breakoutTargetPrice ?? null;
       forecastCandle = extras.forecastCandle ?? null;
+      keyLevels = extras.keyLevels || [];
       viewEnd = bars.length;
       viewCount = Math.min(60, bars.length || 60);
       selected = bars.length - 1;
@@ -96,6 +98,7 @@
         if ('targetPrice' in extras) targetPrice = extras.targetPrice ?? null;
         if ('breakoutTargetPrice' in extras) breakoutTargetPrice = extras.breakoutTargetPrice ?? null;
         if ('forecastCandle' in extras) forecastCandle = extras.forecastCandle ?? null;
+        if ('keyLevels' in extras) keyLevels = extras.keyLevels || [];
       }
       viewEnd = wasAtEnd ? bars.length : Math.min(viewEnd, bars.length);
       selected = wasLastSel ? bars.length - 1 : Math.min(selected, bars.length - 1);
@@ -270,6 +273,24 @@
         ctx.fillRect(m.padL + 2, ly - 9, tw + 6, 12);
         ctx.fillStyle = AMBER;
         ctx.fillText(text, m.padL + 5, ly);
+      }
+
+
+      // 花枝丸關鍵價 lines (purple dashed, in-range only)
+      for (const kl of keyLevels) {
+        if (!kl || kl.price == null || kl.price < lo || kl.price > hi) continue;
+        const y = yOf(kl.price);
+        ctx.strokeStyle = '#c792ea'; ctx.setLineDash([2, 3]); ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(m.padL, y); ctx.lineTo(w - m.padR, y); ctx.stroke();
+        ctx.setLineDash([]);
+        const text = '花枝丸 ' + fmtP(kl.price);
+        ctx.font = '10px sans-serif';
+        const tw = ctx.measureText(text).width;
+        ctx.fillStyle = 'rgba(13,17,23,0.78)';
+        ctx.fillRect(w - m.padR - tw - 8, y - 12, tw + 6, 12);
+        ctx.fillStyle = '#c792ea';
+        ctx.fillText(text, w - m.padR - tw - 5, y - 3);
+        canvas.setAttribute('data-hzw-level', fmtP(kl.price));
       }
 
       // period high/low markers

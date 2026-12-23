@@ -520,7 +520,7 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
   #view-home { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 14px; align-items: start; }
   #view-home .card { margin-bottom: 0; }
   #index-tiles { grid-column: 1 / -1; margin-bottom: 0; }
-  #market-score-card { grid-column: 1; }
+  #market-score-card, #huazhiwan-card { grid-column: 1; }
   #home-chart-card { grid-column: 2; }
   #home-alerts, #home-ranking-card { grid-column: 1 / -1; }
   .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
@@ -668,3 +668,9 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
 }
 .forecast-row{margin-top:8px;font-size:15px}
 #home-forecast .note{margin-top:2px}
+
+/* 花枝丸解盤摘要 (user 2026-12-23) */
+.hzw-points { margin: 6px 0 6px 18px; padding: 0; font-size: 13.5px; line-height: 1.55; }
+.hzw-points li { margin: 3px 0; }
+.hzw-level { font-size: 13.5px; margin: 2px 0; }
+.hzw-level b { color: #c792ea; }

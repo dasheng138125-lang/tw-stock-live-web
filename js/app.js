@@ -1136,6 +1136,32 @@
       '・歷史 ' + r.poolYears + ' 年相似日・非投資建議</div>';
     return r;
   }
+
+  // 花枝丸解盤摘要 (user 2026-12-23): nightly YouTube summary card +
+  // key levels on index day-K. Data: data/huazhiwan.json (cron-updated).
+  let _hzw = null, _hzwTried = false;
+  function hzwLevels() { return (_hzw && _hzw.levels) || []; }
+  async function loadHuazhiwan() {
+    if (_hzwTried) return;
+    _hzwTried = true;
+    try {
+      const r = await fetch('data/huazhiwan.json?t=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) return;
+      _hzw = await r.json();
+    } catch (e) { return; }
+    const el = $('huazhiwan-card');
+    if (!el || !_hzw) return;
+    const pts = (_hzw.points || []).map(p => '<li>' + esc(p) + '</li>').join('');
+    const lv = (_hzw.levels || []).map(l =>
+      '<div class="hzw-level">關鍵價 <b>' + Fmt.price(l.price) + '</b> ' + esc(l.label || '') +
+      (l.note ? '・' + esc(l.note) : '') + '</div>').join('');
+    el.innerHTML = '<div class="card-head"><h2>花枝丸解盤・' + esc(_hzw.scope || '明日重點') + '</h2>' +
+      '<span class="muted">' + esc(_hzw.date || '') + '</span></div>' +
+      '<ul class="hzw-points">' + pts + '</ul>' + lv +
+      '<div class="note"><a href="' + esc(_hzw.url || '#') + '" target="_blank" rel="noopener">原影片</a>・摘要僅供參考・非投資建議</div>';
+    el.classList.remove('hidden');
+    renderHomeChart().catch(() => {});
+  }
   async function renderHomeChart() {
     const status = $('home-chart-status');
     const minCanvas = $('home-minutes-canvas');
@@ -1199,10 +1225,10 @@
           }
         });
         const fcR = homePeriod === 'day' ? renderHomeForecast() : null;
-        homeChart.setData(agg, { forecastCandle: fcR ? fcR.f.candle : null });
+        homeChart.setData(agg, { forecastCandle: fcR ? fcR.f.candle : null, keyLevels: homePeriod === 'day' ? hzwLevels() : [] });
       } else {
         const fcR2 = homePeriod === 'day' ? renderHomeForecast() : null;
-        homeChart.updateBars(agg, { forecastCandle: fcR2 ? fcR2.f.candle : null });
+        homeChart.updateBars(agg, { forecastCandle: fcR2 ? fcR2.f.candle : null, keyLevels: homePeriod === 'day' ? hzwLevels() : [] });
       }
       status.textContent = '加權指數' + (homePeriod === 'day' ? '日K' : homePeriod === 'week' ? '週K' : '月K') +
         '・' + chartDataLabel(live) +
@@ -4744,7 +4770,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.74（2026-12-23）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.75（2026-12-23）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
@@ -4755,6 +4781,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     const msCache = LS.get('market_score_cache_v1', null);
     if (msCache && msCache.score) { S.marketScore = msCache; S.marketScoreFromCache = true; S.breadthPct = msCache.breadthPct; }
     renderMarketScore();
+    loadHuazhiwan().catch(() => {});
     renderHomeChart().catch(() => {});
     refreshMarketScore().catch(() => {});
     armIndexWatchdog();
