@@ -56,6 +56,20 @@
     return s.buy ? '買點' : '賣點';
   }
   const dotColor = k => (DOTS.find(d => d[0] === k) || [])[1] || '#888';
+  // Attack volume per 5-min bar: vol >= 2.5x median of prior up-to-12
+  // bars (opening auction bar excluded from baseline and never red,
+  // so the 09:05 auction print doesn't false-trigger). >=4 prior bars.
+  function attackVolFlags(bars) {
+    const vol = b => (b.vol != null ? b.vol : b.volume) || 0;
+    return bars.map((b, i) => {
+      if (i < 5 || !(vol(b) > 0)) return false;
+      const prior = bars.slice(Math.max(1, i - 12), i).map(vol).filter(v => v > 0);
+      if (prior.length < 4) return false;
+      const s = prior.slice().sort((a, c) => a - c);
+      const med = s[Math.floor(s.length / 2)];
+      return med > 0 && vol(b) >= 2.5 * med;
+    });
+  }
   // Taipei 09:00 epoch of the session containing endEpoch.
   // (endEpoch+8h)%86400 = seconds since Taipei midnight; subtract to
   // get Taipei-midnight epoch, +9h = 09:00. An extra -8h here once
@@ -204,21 +218,30 @@
         const x = X(b.endEpoch), y = Y(v); started ? ctx.lineTo(x, y) : ctx.moveTo(x, y); started = true; }
       ctx.stroke();
     };
-    // Volume: thin blue bars in bottom 20% (user 2026-12-23 22:52),
-    // per 5-min bar, p98 scale excl. opening bar (auction dwarfs rest).
+    // Volume: thin bars in bottom 20% (user 2026-12-23 22:52), per
+    // 5-min bar, p98 scale excl. opening bar (auction dwarfs rest).
+    // Attack-volume bars red (user 23:18 「攻擊量用紅色線標出來」):
+    // bar vol >= 2.5x median of prior up-to-12 bars (excl. opening
+    // auction bar, itself never red); needs >=4 prior bars.
     const vols = bars.map(b => b.vol != null ? b.vol : b.volume).filter(v => v > 0);
     if (vols.length) {
       const sorted = vols.slice(1).sort((a, b) => a - b);
       const vmax = sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.98))] : vols[0];
-      ctx.strokeStyle = 'rgba(77,163,255,.75)'; ctx.lineWidth = 1.4; ctx.beginPath();
-      for (const b of bars) {
-        const v = b.vol != null ? b.vol : b.volume;
-        if (!(v > 0)) continue;
-        const x = X(b.endEpoch - 150);
-        const h = Math.max(1, Math.min(1, v / (vmax || 1)) * (volH - 2));
-        ctx.moveTo(x, H - 1); ctx.lineTo(x, H - 1 - h);
+      const atk = attackVolFlags(bars);
+      ctx.lineWidth = 1.4;
+      for (const pass of [false, true]) {
+        ctx.strokeStyle = pass ? 'rgba(248,81,73,.95)' : 'rgba(77,163,255,.75)';
+        ctx.beginPath();
+        bars.forEach((b, i) => {
+          if (!!atk[i] !== pass) return;
+          const v = b.vol != null ? b.vol : b.volume;
+          if (!(v > 0)) return;
+          const x = X(b.endEpoch - 150);
+          const h = Math.max(1, Math.min(1, v / (vmax || 1)) * (volH - 2));
+          ctx.moveTo(x, H - 1); ctx.lineTo(x, H - 1 - h);
+        });
+        ctx.stroke();
       }
-      ctx.stroke();
     }
     line(b => b.vwap, '#4da3ff', 1.2);   // 均價線
     line(b => b.ma5, '#f0883e', 1.2);    // 五分MA5
@@ -298,7 +321,8 @@
         '<span><i style="background:' + d[1] + '"></i>' + d[0] + '</span>').join('') +
         '<span><i style="background:#4da3ff;border-radius:2px;height:3px"></i>均價線</span>' +
         '<span><i style="background:#f0883e;border-radius:2px;height:3px"></i>五分MA5</span>' +
-        '<span><i style="background:rgba(77,163,255,.75);border-radius:1px;width:3px;height:9px"></i>量</span>';
+        '<span><i style="background:rgba(77,163,255,.75);border-radius:1px;width:3px;height:9px"></i>量</span>' +
+        '<span><i style="background:rgba(248,81,73,.95);border-radius:1px;width:3px;height:9px"></i>紅量=攻擊量</span>';
       list.parentNode.insertBefore(lg, list);
     }
     list.querySelectorAll('.stock-row[data-code]').forEach(row => {
@@ -326,4 +350,5 @@
   window.__rankInlineDayStart = sessionDayStart; // test hook
   window.__rankTopSignals = topSignals; // test hook
   window.__rankLinePriceAt = linePriceAt; // test hook
+  window.__rankAttackVolFlags = attackVolFlags; // test hook
 })();
