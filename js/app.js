@@ -932,17 +932,32 @@
         .finally(() => { renderTiles._usInFlight = false; });
     }
   }
-  function scoreCardHtml(title, score, dataDate) {
+  // opts.collapsible (home 大盤卡, user 2026-12-24): breakdown rows +
+  // 評分依據 + opts.extraHtml hidden by default behind a top-right
+  // 「詳細」toggle; score number/label/bar stay visible. Other score
+  // cards (detail pages) keep the full breakdown inline.
+  function scoreCardHtml(title, score, dataDate, opts) {
     if (!score) return '<div class="loading">評分計算中…</div>';
     const comps = score.components.map(c =>
       '<div class="comp-row"><span>' + esc(c.name) + '</span><span class="pts">' + c.earned.toFixed(1) + ' / ' + c.max.toFixed(0) + '</span></div>').join('');
     const reasons = score.components.map(c =>
       '<div class="comp-reason"><b>' + esc(c.name) + '</b>：' + esc(c.reason) + '</div>').join('');
-    return '<div class="card-head"><h2>' + esc(title) + '</h2><span class="muted">資料日 ' + Fmt.dateSlash(dataDate) + '</span></div>' +
+    const detail = comps +
+      '<details class="comp-detail"><summary>評分依據（白話版）</summary>' + reasons + '</details>' +
+      ((opts && opts.extraHtml) || '');
+    const collapsible = !!(opts && opts.collapsible);
+    const open = collapsible && !!opts.open;
+    const headRight = '<span class="card-head-right"><span class="muted">資料日 ' + Fmt.dateSlash(dataDate) + '</span>' +
+      (collapsible
+        ? '<button type="button" class="mini-btn score-detail-toggle" aria-expanded="' + open + '">' + (open ? '收起' : '詳細') + '</button>'
+        : '') + '</span>';
+    return '<div class="card-head"><h2>' + esc(title) + '</h2>' + headRight + '</div>' +
       '<div class="score-row"><div class="score-big ' + (score.total >= 55 ? 'up' : score.total < 45 ? 'down' : '') + '">' + score.total + '</div>' +
       '<div><div class="score-label">' + esc(score.label) + '</div><div class="muted">' + esc(score.verdict) + '</div></div></div>' +
-      '<div class="score-bar"><div class="marker" style="left:' + score.total + '%"></div></div>' + comps +
-      '<details class="comp-detail"><summary>評分依據（白話版）</summary>' + reasons + '</details>';
+      '<div class="score-bar"><div class="marker" style="left:' + score.total + '%"></div></div>' +
+      (collapsible
+        ? '<div class="score-detail' + (open ? '' : ' hidden') + '">' + detail + '</div>'
+        : detail);
   }
   // ---------- market score (cache-first, APK 80/20 breadth blend) ----------
   function breadthPctFromQuotes() {
@@ -1061,6 +1076,7 @@
     const breadthTxt = b == null ? '' : b >= 55 ? '・多數股票上漲' : b <= 45 ? '・多數股票下跌' : '・漲跌互見';
     return pos + breadthTxt;
   }
+  let marketScoreDetailOpen = false;
   function renderMarketScore() {
     const el = $('market-score-card');
     if (!S.marketScore) {
@@ -1079,11 +1095,24 @@
     const blendNote = ms.breadthPct != null
       ? '技術分 ' + ms.baseTotal + ' ×80% ＋ 市場廣度 ' + ms.breadthPct.toFixed(0) + '% ×20%（與 App 版相同）。'
       : (S.booted ? '市場廣度暫無資料，先以技術分顯示。' : '市場廣度計算中，先以技術分顯示。');
-    el.innerHTML = scoreCardHtml('大盤多空評分（0–100）', ms.score, ms.dataDate) +
-      '<div class="market-oneliner">' + esc(marketOneLiner()) + '</div>' +
-      '<div class="note">' + (S.marketScoreFromCache ? '快取・背景更新中・' : '') +
-      (S.indexBarsStale ? '更新失敗・顯示快取・' : '') + '虛擬參考・非投資建議</div>';
-    el.onclick = e => { if (!e.target.closest('details') && !e.target.closest('#ms-retry')) openIndexDetail('t00'); };
+    el.innerHTML = scoreCardHtml('大盤多空評分（0–100）', ms.score, ms.dataDate, {
+      collapsible: true, open: marketScoreDetailOpen,
+      extraHtml: '<div class="market-oneliner">' + esc(marketOneLiner()) + '</div>' +
+        '<div class="note">' + (S.marketScoreFromCache ? '快取・背景更新中・' : '') +
+        (S.indexBarsStale ? '更新失敗・顯示快取・' : '') + '虛擬參考・非投資建議</div>'
+    });
+    el.onclick = e => {
+      const toggle = e.target.closest('.score-detail-toggle');
+      if (toggle) {
+        marketScoreDetailOpen = !marketScoreDetailOpen;
+        const box = el.querySelector('.score-detail');
+        if (box) box.classList.toggle('hidden', !marketScoreDetailOpen);
+        toggle.textContent = marketScoreDetailOpen ? '收起' : '詳細';
+        toggle.setAttribute('aria-expanded', String(marketScoreDetailOpen));
+        return;
+      }
+      if (!e.target.closest('details') && !e.target.closest('#ms-retry')) openIndexDetail('t00');
+    };
   }
   // ---------- home market chart （即時/日/週/月 + breadth) ----------
   let homePeriod = 'day';
@@ -5048,7 +5077,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.98（2026-12-24）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.99（2026-12-24）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

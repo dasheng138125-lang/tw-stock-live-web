@@ -54,6 +54,7 @@ img, canvas, video { max-width: 100%; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .card-head h2 { font-size: 16px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .card-head .mini-btn { flex-shrink: 0; }
+.card-head-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .mini-btn { background: var(--card2); color: var(--text); border: 1px solid var(--border);
   border-radius: 8px; padding: 5px 12px; font-size: 13px; cursor: pointer; }
 .mini-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
