@@ -148,6 +148,20 @@
     const f = await loadFeed();
     const e = f && f.signalsByCode && f.signalsByCode[String(code).toUpperCase()];
     if (e && e.bars5 && e.bars5.length) {
+      // Older feeds lack bar volume: merge from cache, else direct
+      // fetch (visible rows only, capped) so volume bars show tonight.
+      if (!e.bars5.some(b => (b.vol != null ? b.vol : b.volume) > 0)) {
+        const mergeVol = src => {
+          if (!src || !src.bars5) return false;
+          const byEp = new Map(src.bars5.map(b => [b.endEpoch, b.vol != null ? b.vol : b.volume]));
+          let n = 0;
+          for (const b of e.bars5) if (byEp.get(b.endEpoch) > 0) { b.vol = byEp.get(b.endEpoch); n++; }
+          return n > 0;
+        };
+        if (!mergeVol(cacheGet(code))) {
+          try { mergeVol(await capped(() => fallbackEntry(code, ex))); } catch (err) { /* no vol */ }
+        }
+      }
       cacheSet(code, e); memCache.set(code, { at: Date.now(), entry: e }); return e;
     }
     try {
@@ -168,7 +182,8 @@
     if (!cw || !ch) return;
     canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr);
     const ctx = canvas.getContext('2d'); ctx.scale(dpr, dpr);
-    const W = cw, H = ch, padL = 4, padR = 4, padT = 7, padB = 7;
+    const W = cw, H = ch, padL = 4, padR = 4, padT = 7;
+    const volH = Math.round(H * 0.2), padB = volH + 3; // bottom 20%: volume
     const bars = ((e && e.bars5) || []).filter(b => b.close != null);
     if (!bars.length) {
       ctx.fillStyle = '#888'; ctx.font = '11px sans-serif';
@@ -189,6 +204,22 @@
         const x = X(b.endEpoch), y = Y(v); started ? ctx.lineTo(x, y) : ctx.moveTo(x, y); started = true; }
       ctx.stroke();
     };
+    // Volume: thin blue bars in bottom 20% (user 2026-12-23 22:52),
+    // per 5-min bar, p98 scale excl. opening bar (auction dwarfs rest).
+    const vols = bars.map(b => b.vol != null ? b.vol : b.volume).filter(v => v > 0);
+    if (vols.length) {
+      const sorted = vols.slice(1).sort((a, b) => a - b);
+      const vmax = sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.98))] : vols[0];
+      ctx.strokeStyle = 'rgba(77,163,255,.75)'; ctx.lineWidth = 1.4; ctx.beginPath();
+      for (const b of bars) {
+        const v = b.vol != null ? b.vol : b.volume;
+        if (!(v > 0)) continue;
+        const x = X(b.endEpoch - 150);
+        const h = Math.max(1, Math.min(1, v / (vmax || 1)) * (volH - 2));
+        ctx.moveTo(x, H - 1); ctx.lineTo(x, H - 1 - h);
+      }
+      ctx.stroke();
+    }
     line(b => b.vwap, '#4da3ff', 1.2);   // 均價線
     line(b => b.ma5, '#f0883e', 1.2);    // 五分MA5
     ctx.lineWidth = 1.8;
@@ -205,7 +236,7 @@
       const kind = sigKind(s);
       const x = X(s.epochSec);
       const lp = linePriceAt(bars, s.epochSec);
-      const y = Math.min(Math.max(Y(lp != null ? lp : s.price), 5), H - 5);
+      const y = Math.min(Math.max(Y(lp != null ? lp : s.price), 5), H - padB + 2);
       ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2);
       ctx.fillStyle = dotColor(kind); ctx.fill();
       ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 1; ctx.stroke();
@@ -266,7 +297,8 @@
       lg.innerHTML = '<span>今日走勢</span>' + DOTS.map(d =>
         '<span><i style="background:' + d[1] + '"></i>' + d[0] + '</span>').join('') +
         '<span><i style="background:#4da3ff;border-radius:2px;height:3px"></i>均價線</span>' +
-        '<span><i style="background:#f0883e;border-radius:2px;height:3px"></i>五分MA5</span>';
+        '<span><i style="background:#f0883e;border-radius:2px;height:3px"></i>五分MA5</span>' +
+        '<span><i style="background:rgba(77,163,255,.75);border-radius:1px;width:3px;height:9px"></i>量</span>';
       list.parentNode.insertBefore(lg, list);
     }
     list.querySelectorAll('.stock-row[data-code]').forEach(row => {

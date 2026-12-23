@@ -555,7 +555,8 @@ async function buildSignalsByCode(st, candidatesByCode) {
     const r2 = v => v == null ? null : Math.round(v * 100) / 100;
     const fullBars5 = E.IntradaySignals.aggregate(sess.points, sess.start);
     const bars5 = fullBars5
-      .map(b => ({ close: r2(b.close), vwap: r2(b.vwap), ma5: r2(b.ma5), endEpoch: b.endEpoch }));
+      .map(b => ({ close: r2(b.close), vwap: r2(b.vwap), ma5: r2(b.ma5), endEpoch: b.endEpoch,
+        vol: Math.round(b.volume || 0) })); // vol: desktop mini-chart volume bars
     paperCache.set(code, { name: meta.name || code, rr: refs.rr, bars5: fullBars5,
       markersA: rawSignalsA, markersC: rawSignalsC });
     out[code] = { code, name: meta.name || code, ex: meta.ex, industry: industryMap[code] || null,
