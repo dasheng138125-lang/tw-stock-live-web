@@ -1241,7 +1241,7 @@
     renderHomeChart().catch(() => {});
   }
   // NaNa說美股摘要 (user 2026-12-24): daily ~08:00 YouTube summary card
-  // above 美股自選 on 國際 page. Data: data/nana.json (cron 08:30).
+  // pinned at top of 國際 page (above 國際指數）. Data: data/nana.json (cron 08:30).
   let _nanaTried = false;
   async function loadNana() {
     if (_nanaTried) return;
@@ -5055,7 +5055,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.96（2026-12-24）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.97（2026-12-24）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

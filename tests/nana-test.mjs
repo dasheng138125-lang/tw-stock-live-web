@@ -15,7 +15,8 @@ ok(app.includes('loadNana') && app.includes('data/nana.json'), 'app loads json')
 ok(app.includes('獲取'), 'app shows fetch time');
 const html = fs.readFileSync('index.html', 'utf8');
 ok(html.includes('nana-card'), 'card in html');
-ok(html.indexOf('nana-card') < html.indexOf('美股自選'), 'card above 美股自選');
+ok(html.indexOf('nana-card') < html.indexOf('國際指數'), 'card pinned above 國際指數');
+ok(html.indexOf('view-intl') < html.indexOf('nana-card') && html.indexOf('nana-card') < html.indexOf('intl-tiles'), 'card first in 國際 page');
 const tool = fs.readFileSync('tools/fetch-nana.py', 'utf8');
 ok(tool.includes('PL1v-9N4pfS-8JmbV47M1sQL1OkDPYlEsK'), 'fetch tool playlist');
 process.exit(fail ? 1 : 0);
