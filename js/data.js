@@ -1649,8 +1649,36 @@
     return Date.UTC(y, mo - 1, d, h + (isDst ? 4 : 5), mi) / 1000;
   }
   function embeddedEvents() {
-    const ev = (y, mo, d, h, mi, nameZh, ffTitle, stars) => ({ epochSec: etEpoch(y, mo, d, h, mi), nameZh, country: '美', stars: stars || 3, forecast: '', previous: '', actual: '', ffTitle });
+    const ev = (y, mo, d, h, mi, nameZh, ffTitle, stars, forecast, previous) => ({ epochSec: etEpoch(y, mo, d, h, mi), nameZh, country: '美', stars: stars || 3, forecast: forecast || '', previous: previous || '', actual: '', ffTitle });
     const events = [
+      // 2026-12-23 batch (BEA/Census/DOL official schedules, 08:30 ET = 21:30 Taipei)
+      ev(2026, 12, 23, 8, 30, '美國核心 PCE（11月）', 'Core PCE Price Index m/m', 3, '年增 3.3–3.4%・月增 +0.2%', '年增 3.3%・月增 +0.3%'),
+      ev(2026, 12, 23, 8, 30, '美國 PCE 物價指數（11月）', 'PCE Price Index m/m', 3, '年增 3.7%', '年增 3.8%'),
+      ev(2026, 12, 23, 8, 30, '美國 Q3 GDP 終值', 'Final GDP q/q', 3, '+4.3%', '+4.3%（二次估計）'),
+      ev(2026, 12, 23, 8, 30, '美國耐久財訂單（11月）', 'Durable Goods Orders m/m', 2, '-0.5%', '+0.2%'),
+      ev(2026, 12, 23, 8, 30, '美國個人所得／支出（11月）', 'Personal Spending m/m', 2, '支出 +0.3%', '支出 +0.3%・所得 +0.7%'),
+      ev(2026, 12, 23, 8, 30, '美國初領失業救濟金', 'Unemployment Claims', 2, '', '181K'),
+      ev(2026, 12, 23, 10, 0, '美國新屋銷售（11月）', 'New Home Sales', 2, '652–655K', '701K'),
+      ev(2026, 12, 31, 8, 30, '美國初領失業救濟金', 'Unemployment Claims', 2),
+      // PCE (BEA Personal Income and Outlays schedule 2027, 08:30 ET) + GDP same-day releases
+      ev(2027, 1, 27, 8, 30, '美國耐久財訂單（12月）', 'Durable Goods Orders m/m', 2),
+      ev(2027, 1, 27, 10, 0, '美國新屋銷售（12月）', 'New Home Sales', 2),
+      ev(2027, 1, 28, 8, 30, '美國核心 PCE（12月）', 'Core PCE Price Index m/m'),
+      ev(2027, 1, 28, 8, 30, '美國 Q4 GDP 初值', 'Advance GDP q/q'),
+      ev(2027, 2, 25, 8, 30, '美國核心 PCE（1月）', 'Core PCE Price Index m/m'),
+      ev(2027, 2, 25, 8, 30, '美國 Q4 GDP 二次估計', 'Prelim GDP q/q', 2),
+      ev(2027, 3, 31, 8, 30, '美國核心 PCE（2月）', 'Core PCE Price Index m/m'),
+      ev(2027, 3, 31, 8, 30, '美國 Q4 GDP 終值', 'Final GDP q/q', 2),
+      ev(2027, 4, 29, 8, 30, '美國核心 PCE（3月）', 'Core PCE Price Index m/m'),
+      ev(2027, 4, 29, 8, 30, '美國 Q1 GDP 初值', 'Advance GDP q/q'),
+      ev(2027, 5, 27, 8, 30, '美國核心 PCE（4月）', 'Core PCE Price Index m/m'),
+      ev(2027, 6, 25, 8, 30, '美國核心 PCE（5月）', 'Core PCE Price Index m/m'),
+      ev(2027, 7, 29, 8, 30, '美國核心 PCE（6月）', 'Core PCE Price Index m/m'),
+      ev(2027, 8, 25, 8, 30, '美國核心 PCE（7月）', 'Core PCE Price Index m/m'),
+      ev(2027, 9, 30, 8, 30, '美國核心 PCE（8月）', 'Core PCE Price Index m/m'),
+      ev(2027, 10, 28, 8, 30, '美國核心 PCE（9月）', 'Core PCE Price Index m/m'),
+      ev(2027, 11, 24, 8, 30, '美國核心 PCE（10月）', 'Core PCE Price Index m/m'),
+      ev(2027, 12, 22, 8, 30, '美國核心 PCE（11月）', 'Core PCE Price Index m/m'),
       // CPI (BLS schedule, 08:30 ET) + PPI next day + FOMC 2027 (14:00 ET)
       ev(2027, 1, 13, 8, 30, '美國 CPI（12月）', 'CPI m/m'),
       ev(2027, 1, 14, 8, 30, '美國 PPI（12月）', 'PPI m/m', 2),
@@ -1742,7 +1770,7 @@
     return events;
   }
   async function fetchCalendar(force) {
-    const cached = LS.get('calendar_cache_v1', null);
+    const cached = LS.get('calendar_cache_v2', null);
     if (!force && cached && cached.savedDate === todayIso() && cached.events) {
       // Past releases without actuals must not wait for tomorrow's cache:
       const staleActual = cached.events.some(e => e.epochSec < nowSec() - 120 && !e.actual && e.ffTitle);
@@ -1752,7 +1780,7 @@
     const events = embeddedEvents().filter(e => e.epochSec >= cutoff).sort((a, b) => a.epochSec - b.epochSec);
     await applyBlsActuals(events);
     const checkedAt = nowSec();
-    LS.set('calendar_cache_v1', { savedDate: todayIso(), events, ffOk: false, checkedAt });
+    LS.set('calendar_cache_v2', { savedDate: todayIso(), events, ffOk: false, checkedAt });
     return { events, ffOk: false, checkedAt };
   }
 
