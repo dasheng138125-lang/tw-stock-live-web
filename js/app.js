@@ -1256,6 +1256,26 @@
         '<div class="note">市場廣度' + volNote + '・資料日 ' + Fmt.dateSlash(b.date) + '・證交所</div>';
     } catch (e) { box.innerHTML = ''; }
   }
+  // 量增/量減 % vs yesterday (user 2026-12-23 22:54, space left of
+  // today candle): intraday uses projected full-day volume (same
+  // pace curve as detail 預估量), post-close actual total.
+  function volChgHtml(code, q) {
+    if (!q || !(q.volumeLots > 0)) return '<div class="s-volchg"></div>';
+    const qIso = q.date && q.date.length === 8
+      ? q.date.slice(0, 4) + '-' + q.date.slice(4, 6) + '-' + q.date.slice(6, 8) : D.todayIso();
+    const yLots = prevDayVolumeLotsOf(code, qIso);
+    if (!(yLots > 0)) return '<div class="s-volchg"></div>';
+    let lots = q.volumeLots, proj = false;
+    if (inSession() && window.LiveJudge && window.LiveJudge.paceFractionAtMinute) {
+      const frac = window.LiveJudge.paceFractionAtMinute(taipeiNowMinutes());
+      if (frac > 0 && frac < 1) { lots = q.volumeLots / frac; proj = true; }
+    }
+    const pct = (lots - yLots) / yLots * 100;
+    const up = pct >= 0;
+    return '<div class="s-volchg ' + (up ? 'up' : 'down') + '" title="' +
+      (proj ? '預估量較昨日' : '今日量較昨日') + '">' +
+      (up ? '量增 +' : '量減 ') + pct.toFixed(0) + '%</div>';
+  }
   function stockRowHtml(code, name, ex, rank, opts) {
     opts = opts || {};
     const q = quoteOf(code);
@@ -1271,6 +1291,7 @@
       // Low-R:R 「低」 tag: ranking rows only (rank != null); detail
       // peer rows reuse stockRowHtml without a rank and stay clean.
       '<div class="s-main"><div class="s-name">' + (rank != null ? '<span class="s-lowrr-slot">' + lowRRTagHtml(code) + '</span>' : '') + esc(name) + '</div><div class="s-code">' + esc(code) + (ex === 'otc' ? '・上櫃' : '') + '</div>' + trial + prevLabel + '</div>' +
+      (rank != null ? volChgHtml(code, q) : '') +
       '<div class="s-day">' + dayCandleHtml(code) + '</div>' +
       '<div class="s-mini">' + miniCanvasHtml(code, ex) + '</div>' +
       (opts.gapPct != null ? gapCellHtml(opts.gapPct) : '') +
@@ -4772,7 +4793,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.81（2026-12-23）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.82（2026-12-23）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
