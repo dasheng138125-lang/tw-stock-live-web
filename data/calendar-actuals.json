@@ -1,0 +1,40 @@
+{
+ "updatedAt": 1798040289,
+ "actuals": {
+  "1798032600|Core PCE Price Index m/m": {
+   "actual": "年增 3.4%・月增 +0.2%",
+   "source": "BEA",
+   "at": 1798040289
+  },
+  "1798032600|PCE Price Index m/m": {
+   "actual": "年增 3.8%・月增 +0.1%",
+   "source": "BEA",
+   "at": 1798040289
+  },
+  "1798032600|Final GDP q/q": {
+   "actual": "+4.3%",
+   "source": "BEA",
+   "at": 1798040289
+  },
+  "1798032600|Durable Goods Orders m/m": {
+   "actual": "-1.6%",
+   "source": "Census",
+   "at": 1798040289
+  },
+  "1798032600|Personal Spending m/m": {
+   "actual": "支出 +0.4%・所得 +0.3%",
+   "source": "BEA",
+   "at": 1798040289
+  },
+  "1798032600|Unemployment Claims": {
+   "actual": "181K",
+   "source": "DOL",
+   "at": 1798040289
+  },
+  "1798038000|New Home Sales": {
+   "actual": "562K",
+   "source": "Census",
+   "at": 1798040289
+  }
+ }
+}

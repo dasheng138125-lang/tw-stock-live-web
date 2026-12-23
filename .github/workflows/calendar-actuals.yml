@@ -1,0 +1,44 @@
+name: calendar-actuals
+
+# US calendar actuals, first-time: fill data/calendar-actuals.json from
+# FRED (BEA/BLS/Census/DOL/Fed series) ~30 min after each release.
+# 2026-12-23 PCE actuals sat at 實際值待補 for 2h waiting for a manual
+# edit — this job removes that. Cron UTC; US releases: 08:30 ET =
+# 12:30/13:30 UTC, 10:00 ET = 14:00/15:00 UTC, FOMC 14:00 ET =
+# 18:00/19:00 UTC (DST shifts by 1h), so poll every 30 min 12-20 UTC
+# Mon-Fri. Script is idempotent and only commits when an actual lands.
+on:
+  schedule:
+    - cron: '5,35 12-20 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: calendar-actuals
+  cancel-in-progress: false
+
+jobs:
+  actuals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Fill actuals from FRED
+        run: node tools/update-calendar-actuals.mjs
+      - name: Commit if changed
+        run: |
+          if git diff --quiet -- data/calendar-actuals.json; then
+            echo "no new actuals"
+            exit 0
+          fi
+          git config user.name "calendar-actuals"
+          git config user.email "actions@github.com"
+          git add data/calendar-actuals.json
+          git commit -m "calendar actuals auto-fill $(date -u +%F)"
+          git pull --rebase origin main || true
+          git push
