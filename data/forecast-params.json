@@ -1,0 +1,13 @@
+{
+ "k": 40,
+ "weights": [
+  1.6,
+  0.8,
+  0.8,
+  0.5,
+  0.7,
+  0.7
+ ],
+ "updatedAt": null,
+ "note": "initial defaults"
+}

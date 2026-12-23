@@ -1,0 +1,109 @@
+{
+ "version": 1,
+ "entries": [
+  {
+   "id": "2026-12-23|2330",
+   "date": "2026-12-23",
+   "targetDate": "2026-12-24",
+   "symbol": "2330",
+   "name": "台積電",
+   "close": 2065,
+   "upProb": 48,
+   "avgRet": -0.21,
+   "predClose": 2065,
+   "rangeLo": 2042,
+   "rangeHi": 2084,
+   "params": {
+    "k": 40,
+    "weights": [
+     1.6,
+     0.8,
+     0.8,
+     0.5,
+     0.7,
+     0.7
+    ]
+   },
+   "actualClose": null,
+   "actualRet": null,
+   "hit": null,
+   "verifiedAt": null
+  },
+  {
+   "id": "2026-12-23|3023",
+   "date": "2026-12-23",
+   "targetDate": "2026-12-24",
+   "symbol": "3023",
+   "name": "信邦",
+   "close": 315,
+   "upProb": 30,
+   "avgRet": -0.86,
+   "predClose": 312.05,
+   "rangeLo": 309.14,
+   "rangeHi": 316.17,
+   "params": {
+    "k": 40,
+    "weights": [
+     1.6,
+     0.8,
+     0.8,
+     0.5,
+     0.7,
+     0.7
+    ]
+   },
+   "actualClose": null,
+   "actualRet": null,
+   "hit": null,
+   "verifiedAt": null
+  },
+  {
+   "id": "2026-12-23|TAIEX",
+   "date": "2026-12-23",
+   "targetDate": "2026-12-24",
+   "symbol": "TAIEX",
+   "name": "加權指數",
+   "close": 37271.13,
+   "upProb": 57,
+   "avgRet": 0.05,
+   "predClose": 37320,
+   "rangeLo": 37137,
+   "rangeHi": 37485,
+   "params": {
+    "k": 40,
+    "weights": [
+     1.6,
+     0.8,
+     0.8,
+     0.5,
+     0.7,
+     0.7
+    ]
+   },
+   "actualClose": null,
+   "actualRet": null,
+   "hit": null,
+   "verifiedAt": null
+  }
+ ],
+ "adjustments": [],
+ "stats": {
+  "updatedAt": "2026-12-24",
+  "index": {
+   "last20": null,
+   "last60": null,
+   "all": null
+  },
+  "stocks": {
+   "last20": null,
+   "last60": null,
+   "all": null
+  },
+  "all": {
+   "last20": null,
+   "last60": null,
+   "all": null
+  },
+  "pending": 3
+ }
+}

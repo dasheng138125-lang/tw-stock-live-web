@@ -31,6 +31,18 @@
     ];
   }
   const WEIGHTS = [1.6, 0.8, 0.8, 0.5, 0.7, 0.7];
+  const DEFAULT_PARAMS = { k: 40, weights: WEIGHTS.slice() };
+  // Self-adjustment (user 2026-12-24): params may be tuned by the
+  // forecast-ledger loop (tools/forecast-ledger.mjs tune) and shipped
+  // via data/forecast-params.json; defaults stay the shipped values.
+  function normParams(opts) {
+    const o = (opts && typeof opts === 'object') ? opts : {};
+    const k = Number(o.k) > 0 ? Math.round(Number(o.k)) : DEFAULT_PARAMS.k;
+    const w = (Array.isArray(o.weights) && o.weights.length === 6 &&
+      o.weights.every(x => Number.isFinite(Number(x)) && Number(x) >= 0))
+      ? o.weights.map(Number) : DEFAULT_PARAMS.weights;
+    return { k, weights: w };
+  }
   function quantile(sorted, q) {
     if (!sorted.length) return null;
     const pos = (sorted.length - 1) * q, lo = Math.floor(pos), hi = Math.ceil(pos);
@@ -38,8 +50,9 @@
   }
   // Analog forecast for day after bars[endIdx]. Only days < endIdx with a
   // known next day are candidates (no lookahead).
-  function forecast(bars, endIdx, k) {
-    k = k || 40;
+  function forecast(bars, endIdx, opts) {
+    const params = normParams(typeof opts === 'number' ? { k: opts } : opts);
+    const k = params.k;
     const target = features(bars, endIdx);
     if (!target) return null;
     const rows = [];
@@ -56,7 +69,7 @@
     }
     for (const r of rows) {
       let dist = 0;
-      for (let d = 0; d < dims; d++) { const z = (r.f[d] - target[d]) / sd[d]; dist += WEIGHTS[d] * z * z; }
+      for (let d = 0; d < dims; d++) { const z = (r.f[d] - target[d]) / sd[d]; dist += params.weights[d] * z * z; }
       r.dist = Math.sqrt(dist);
     }
     rows.sort((a, b) => a.dist - b.dist);
@@ -96,7 +109,7 @@
     };
   }
   // Walk-forward backtest over the last `days` completed days.
-  function backtest(bars, days) {
+  function backtest(bars, days, opts) {
     days = days || 250;
     let hit = 0, total = 0, baseUp = 0, brier = 0, brierBase = 0;
     const start = Math.max(80, bars.length - 1 - days);
@@ -105,7 +118,7 @@
     for (let i = 21; i < start; i++) { bn++; if (bars[i + 1].close > bars[i].close) bu++; }
     const baseRate = bn ? bu / bn : 0.5;
     for (let i = start; i < bars.length - 1; i++) {
-      const f = forecast(bars, i);
+      const f = forecast(bars, i, opts);
       if (!f) continue;
       const actualUp = bars[i + 1].close > bars[i].close;
       total++; if (actualUp) baseUp++;
@@ -121,7 +134,7 @@
       brier: brier / total, brierBase: brierBase / total
     };
   }
-  const api = { features, forecast, backtest };
+  const api = { features, forecast, backtest, DEFAULT_PARAMS, normParams };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.IndexForecast = api;
 })(typeof window !== 'undefined' ? window : globalThis);

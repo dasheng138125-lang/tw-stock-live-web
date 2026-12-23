@@ -1112,16 +1112,39 @@
   }
 
   // 明日預測 (user 2026-12-23): analog probability + predicted candle.
+  // Self-verification loop (2026-12-24): params may be tuned by the
+  // ledger loop (data/forecast-params.json); ledger stats show the
+  // real direction hit rate once entries verify.
+  let _forecastParams = null, _forecastLedgerStats = null, _forecastMetaTried = false;
+  async function loadForecastMeta() {
+    if (_forecastMetaTried) return;
+    _forecastMetaTried = true;
+    try {
+      const r = await fetch('data/forecast-params.json?t=' + Date.now(), { cache: 'no-store' });
+      if (r.ok) _forecastParams = await r.json();
+    } catch (e) { /* defaults */ }
+    try {
+      const r = await fetch('data/forecast-ledger.json?t=' + Date.now(), { cache: 'no-store' });
+      if (r.ok) { const j = await r.json(); _forecastLedgerStats = j && j.stats; }
+    } catch (e) { /* no ledger yet */ }
+    _forecastCache = null; _stockForecastCache.clear();
+    renderHomeForecast();
+  }
+  function ledgerHitNote(kind) {
+    const st = _forecastLedgerStats && _forecastLedgerStats[kind];
+    const w = st && (st.last20 || st.all);
+    return w && w.n >= 3 ? '・實盤方向命中 ' + w.hitRate.toFixed(0) + '%（近' + w.n + '筆）' : '';
+  }
   let _forecastCache = null;
   function homeForecast() {
     const bars = window.LiveJudge.completedBars(S.indexBars || []);
     if (!bars.length || !window.IndexForecast) return null;
     const last = bars[bars.length - 1];
-    const key = last.date + '|' + last.close + '|' + bars.length;
+    const key = last.date + '|' + last.close + '|' + bars.length + '|' + JSON.stringify(_forecastParams);
     if (_forecastCache && _forecastCache.key === key) return _forecastCache.val;
-    const f = window.IndexForecast.forecast(bars, bars.length - 1);
+    const f = window.IndexForecast.forecast(bars, bars.length - 1, _forecastParams || undefined);
     if (!f) return null;
-    const bt = window.IndexForecast.backtest(bars, 250);
+    const bt = window.IndexForecast.backtest(bars, 250, _forecastParams || undefined);
     // Night futures gap shifts predicted open only (context, not prob).
     let nightGap = null;
     if (txfSession() === '電子盤（夜盤）' && S.txf && S.txf.price != null) {
@@ -1147,13 +1170,13 @@
   function stockForecast(code, completed) {
     if (!window.IndexForecast || !completed || completed.length < 90) return null;
     const last = completed[completed.length - 1];
-    const key = code + '|' + last.date + '|' + last.close + '|' + completed.length;
+    const key = code + '|' + last.date + '|' + last.close + '|' + completed.length + '|' + JSON.stringify(_forecastParams);
     if (_stockForecastCache.has(key)) return _stockForecastCache.get(key);
-    const f = window.IndexForecast.forecast(completed, completed.length - 1);
+    const f = window.IndexForecast.forecast(completed, completed.length - 1, _forecastParams || undefined);
     let val = null;
     if (f) {
       const btDays = Math.min(120, completed.length - 90);
-      const bt = btDays >= 30 ? window.IndexForecast.backtest(completed, btDays) : null;
+      const bt = btDays >= 30 ? window.IndexForecast.backtest(completed, btDays, _forecastParams || undefined) : null;
       val = { f, bt, last, histDays: completed.length };
     }
     _stockForecastCache.set(key, val);
@@ -1167,9 +1190,10 @@
       '・相似日 ' + f.n + ' 天・預測收盤 ' + Fmt.price(f.candle.close) + '</div>' +
       '<div class="note">開高機率 ' + f.gapUpProb.toFixed(0) + '%・區間 ' + Fmt.price(f.candle.closeLo) + '–' + Fmt.price(f.candle.closeHi) +
       (bt ? '・近' + bt.days + '日回測命中 ' + bt.hitRate.toFixed(0) + '%（基準 ' + Math.max(bt.baseUpRate, 100 - bt.baseUpRate).toFixed(0) + '%）' : '') +
-      '・歷史 ' + r.histDays + ' 天・非投資建議</div>';
+      '・歷史 ' + r.histDays + ' 天' + ledgerHitNote('stocks') + '・非投資建議</div>';
   }
   function renderHomeForecast() {
+    loadForecastMeta();
     const box = $('home-forecast');
     if (!box) return null;
     if (!forecastVisible()) { box.innerHTML = ''; return null; }
@@ -1185,7 +1209,7 @@
       '（區間 ' + Fmt.price(f.candle.closeLo) + '–' + Fmt.price(f.candle.closeHi) + '）' +
       (nightGap != null ? '・電子盤 ' + (nightGap >= 0 ? '+' : '') + Math.round(nightGap) : '') +
       (bt ? '・近' + bt.days + '日回測命中 ' + bt.hitRate.toFixed(0) + '%（基準 ' + Math.max(bt.baseUpRate, 100 - bt.baseUpRate).toFixed(0) + '%）' : '') +
-      '・歷史 ' + r.poolYears + ' 年相似日・非投資建議</div>';
+      '・歷史 ' + r.poolYears + ' 年相似日' + ledgerHitNote('index') + '・非投資建議</div>';
     return r;
   }
 
@@ -5008,7 +5032,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.94（2026-12-24）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.95（2026-12-24）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
