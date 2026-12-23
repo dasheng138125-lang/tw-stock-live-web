@@ -398,6 +398,35 @@
       .map(x => x.r);
   }
 
+  // 開口排行 (user 2026-12-23): gap% = (五分MA5−VWAP)/VWAP from the
+  // last completed 5-min bar. Ranked ASCENDING by |gap| — a huge gap
+  // already ran and can't be bought; the point is finding gaps just
+  // opening. |gap| < 0.2% is not-yet-opening noise, excluded.
+  const GAP_RANK_MIN_PCT = 0.2;
+  const GAP_SWEET_MIN_PCT = 0.4;
+  const GAP_SWEET_MAX_PCT = 1.5;
+  function gapPctOfBars(bars5, nowSec) {
+    if (!Array.isArray(bars5)) return null;
+    for (let i = bars5.length - 1; i >= 0; i--) {
+      const b = bars5[i];
+      if (!b || b.ma5 == null || !(b.vwap > 0)) continue;
+      if (nowSec != null && b.endEpoch != null && b.endEpoch > nowSec) continue;
+      return (b.ma5 / b.vwap - 1) * 100;
+    }
+    return null;
+  }
+  function gapRankings(rows, gapOf) {
+    const long = [], short = [];
+    (rows || []).forEach((r, i) => {
+      const g = gapOf ? gapOf(r.code) : null;
+      if (g == null || !isFinite(g) || Math.abs(g) < GAP_RANK_MIN_PCT) return;
+      (g > 0 ? long : short).push({ r, i, gap: g });
+    });
+    const asc = (a, b) => (Math.abs(a.gap) - Math.abs(b.gap)) || (a.i - b.i);
+    long.sort(asc); short.sort(asc);
+    return { long, short };
+  }
+
   function buildTurnoverPool(listed, otc, size) {
     const seen = new Set();
     return [...(listed || []), ...(otc || [])]
@@ -1880,7 +1909,8 @@
     LS, num, longNum, rocToIso, todayIso, nowSec, addDaysIso, ymdOf, dowMon1,
     fetchText, fetchJson, finmindUsable: () => finmindUsable,
     fetchQuotes, fetchCnyesQuotes, quoteChangePct, intradayAvgPrice, turnoverKey,
-    POOL_SIZE, buildTurnoverPool, sortRanking,
+    POOL_SIZE, buildTurnoverPool, sortRanking, gapPctOfBars, gapRankings,
+    GAP_RANK_MIN_PCT, GAP_SWEET_MIN_PCT, GAP_SWEET_MAX_PCT,
     fetchNameIndex, fetchTurnoverPool, nameIndexAcceptable, nameIndexCoverage,
     parseFinmindBars, fetchT86Day, t86NegHit, loadOtcSnapIndex,
     loadSectors, sectorUniverse, loadIndustryMap,

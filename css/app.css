@@ -613,3 +613,15 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
   background: var(--card2); border: 1px solid var(--border); color: var(--text); }
 .rr-badge.low { color: #E8C766; border-color: rgba(232,199,102,0.55); }
 canvas.rr-spark { width: 100%; height: 44px; display: block; }
+
+/* 開口排行 (web v1.1.55): gap% big cell + long/short section heads */
+.gap-section-head { padding: 10px 4px 4px; font-size: 14px; font-weight: 800; }
+.gap-section-head.up { color: var(--up); }
+.gap-section-head.down { color: var(--down); }
+.s-gap { text-align: right; min-width: 74px; }
+.s-gap .g { font-size: 16px; font-weight: 800; }
+.s-gap .g.up { color: var(--up); }
+.s-gap .g.down { color: var(--down); }
+.s-gap .gl { font-size: 11px; color: var(--muted); }
+.s-gap.sweet .g { text-shadow: 0 0 8px rgba(232,199,102,.55); }
+.s-gap.sweet .gl { color: var(--amber); font-weight: 700; }
