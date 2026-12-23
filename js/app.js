@@ -826,15 +826,30 @@
     if (mins >= 15 * 60 || mins < 5 * 60) return '電子盤（夜盤）';
     return '休市';
   }
+  // Cache last live TXF quote per session so the off-session tile
+  // keeps its own session price (day tile never shows night price).
+  function setTxf(q) {
+    S.txf = q;
+    if (!q || q.price == null) return;
+    const sess = txfSession();
+    if (sess === '休市') return;
+    const cache = D.LS.get('txf_sessions_v1', {}) || {};
+    const key = sess === '日盤' ? 'day' : 'night';
+    cache[key] = { date: D.todayIso(), price: q.price, change: q.change, changePct: q.changePct };
+    D.LS.set('txf_sessions_v1', cache);
+  }
   function renderTiles() {
     const t00 = quoteOf('t00'), o00 = quoteOf('o00');
     const nowT = TT.hms(D.nowSec());
     const sess = txfSession();
-    const basis = (S.txf && S.txf.price != null && t00 && t00.price != null) ? S.txf.price - t00.price : null;
-    const txfTile = (name, sub) => S.txf && S.txf.price != null
+    const tq = D.txfTileQuotes(S.txf, sess, D.LS.get('txf_sessions_v1', {}), D.todayIso());
+    const basis = (tq.day && t00 && t00.price != null) ? tq.day.price - t00.price : null;
+    const txfTile = (name, q, sub) => q && q.price != null
       ? '<div class="tile" data-open="txf"><div class="t-name">' + name + '</div>' +
-        '<div class="t-price ' + chgClass(S.txf.change) + '">' + Fmt.price(S.txf.price) + '</div>' +
-        '<div class="t-chg ' + chgClass(S.txf.change) + '">' + (S.txf.change >= 0 ? '▲' : '▼') + ' ' + Fmt.price(Math.abs(S.txf.change || 0)) + '（' + Fmt.pct(S.txf.changePct) + '）</div>' +
+        '<div class="t-price ' + chgClass(q.change) + '">' + Fmt.price(q.price) + '</div>' +
+        (q.change != null
+          ? '<div class="t-chg ' + chgClass(q.change) + '">' + (q.change >= 0 ? '▲' : '▼') + ' ' + Fmt.price(Math.abs(q.change)) + '（' + Fmt.pct(q.changePct) + '）</div>'
+          : '<div class="t-chg muted">日盤收盤</div>') +
         '<div class="t-sub">' + esc(sub) + '</div></div>'
       : '<div class="tile" data-open="txf"><div class="t-name">' + name + '</div><div class="t-price">--</div><div class="t-chg muted">' + tilePlaceholder() + '</div></div>';
     const usTile = (sym, name) => {
@@ -859,8 +874,8 @@
     $('index-tiles').innerHTML =
       tileHtml('t00', '台灣加權指數', t00, (t00 && t00.date ? '資料日 ' + Fmt.mmdd(D.rocToIso(t00.date)) + '・' : '') + sessionLabel() + ' ' + nowT) +
       tileHtml('o00', '櫃買指數', o00, sessionLabel() + ' ' + nowT) +
-      txfTile('台指期近月', (basis != null ? (sess === '日盤' ? '基差（期貨−現貨）' : '基差（期貨−收盤）') + ' ' + (basis >= 0 ? '+' : '') + basis.toFixed(1) + '・' : '') + sess + ' ' + nowT) +
-      txfTile('電子盤台指期', sess === '電子盤（夜盤）' ? '夜盤交易中・' + nowT : '夜盤 15:00–05:00・目前' + sess) +
+      txfTile('台指期近月', tq.day, (basis != null ? '基差（期貨−現貨） ' + (basis >= 0 ? '+' : '') + basis.toFixed(1) + '・' : '') + (tq.day && tq.day.live ? '日盤 ' + nowT : '日盤收盤')) +
+      txfTile('電子盤台指期', tq.night, tq.night && tq.night.live ? '夜盤交易中・' + nowT : '夜盤 15:00–05:00' + (tq.night ? '・夜盤收盤' : '・目前' + sess)) +
       usTile('QQQ', '美國那斯達克100') +
       jpkrTile();
     document.querySelectorAll('#index-tiles .tile').forEach(el => {
@@ -4685,7 +4700,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.65（2026-12-23）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.66（2026-12-23）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
@@ -4732,7 +4747,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     showProgress('建立成交值排行候選池…', 0.15);
     S.pool = await D.fetchTurnoverPool((done, total) => showProgress('掃描上櫃成交值 ' + done + '/' + total + '…', 0.15 + 0.25 * done / total));
     showProgress('抓取即時報價…', 0.45);
-    await Promise.all([D.fetchTxfQuote().then(q => { S.txf = q; }), refreshQuotes()]);
+    await Promise.all([D.fetchTxfQuote().then(setTxf), refreshQuotes()]);
     renderTiles();
     renderRanking();
     renderWatch();
@@ -4781,7 +4796,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     const btn = $('btn-refresh');
     btn.disabled = true;
     try {
-      await Promise.all([D.fetchTxfQuote().then(q => { S.txf = q; }), refreshQuotes()]);
+      await Promise.all([D.fetchTxfQuote().then(setTxf), refreshQuotes()]);
       for (const code of [...S.computed.keys()]) recomputeWithLive(code);
       MiniDaily.repaintVisible();
       const bNow = breadthPctFromQuotes();
@@ -4816,7 +4831,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       try {
         // TXF quote and pool quotes are independent: fetch in parallel
         // instead of serializing the cycle on two round-trips.
-        await Promise.all([D.fetchTxfQuote().then(q => { S.txf = q; }), refreshQuotes()]);
+        await Promise.all([D.fetchTxfQuote().then(setTxf), refreshQuotes()]);
         for (const code of [...S.computed.keys()]) recomputeWithLive(code);
         const bNow = breadthPctFromQuotes();
         if (bNow != null) { S.breadthPct = bNow; computeMarketScore(); }

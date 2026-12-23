@@ -926,6 +926,24 @@
         epochSec: num(r['200007']) ? Math.trunc(num(r['200007'])) : null, source: '鉅亨期貨' };
     } catch (e) { return null; }
   }
+  // Homepage TXF tiles split by session (user 2026-12-23 16:00:
+  // 「台指期近月顯示早上8:45到下午1:45的價格，電子盤分開」).
+  // Cnyes quote/minutes only carry the CURRENT session, so the other
+  // session's tile uses the last quote cached while that session was
+  // live; day tile after 13:45 falls back to prevSettlement (the day
+  // session settlement) — never the night price.
+  function txfTileQuotes(txf, sess, cache, today) {
+    cache = cache || {};
+    const live = txf && txf.price != null ? txf : null;
+    let day = null, night = null;
+    if (sess === '日盤' && live) day = { price: live.price, change: live.change, changePct: live.changePct, live: true };
+    else if (cache.day && cache.day.date === today) day = { price: cache.day.price, change: cache.day.change, changePct: cache.day.changePct, live: false };
+    else if (live && live.prevSettlement != null && sess !== '日盤') day = { price: live.prevSettlement, change: null, changePct: null, live: false };
+    else if (cache.day) day = { price: cache.day.price, change: cache.day.change, changePct: cache.day.changePct, live: false, date: cache.day.date };
+    if (sess === '電子盤（夜盤）' && live) night = { price: live.price, change: live.change, changePct: live.changePct, live: true };
+    else if (cache.night) night = { price: cache.night.price, change: cache.night.change, changePct: cache.night.changePct, live: false, date: cache.night.date };
+    return { day, night };
+  }
 
   // ---------- chips (T86 listed; FinMind for OTC) ----------
   function parseT86All(json) {
@@ -1915,7 +1933,7 @@
     parseFinmindBars, fetchT86Day, t86NegHit, loadOtcSnapIndex,
     loadSectors, sectorUniverse, loadIndustryMap,
     fetchBars, cachedBars, fetchIndexBars, cachedIndexBars, snapshotIndexBars, mergeBars, expectedLastBarDate, expectedInstiDate,
-    fetchMinutes, fetchTwMinutes, fetchTaiexMinutes, fetchOtcMinutes, fetchTxfMinutes, fetchTxfQuote, fetchOtcIndexBars,
+    fetchMinutes, fetchTwMinutes, fetchTaiexMinutes, fetchOtcMinutes, fetchTxfMinutes, fetchTxfQuote, txfTileQuotes, fetchOtcIndexBars,
     fetchInstiSeries, cachedInstiSeries, prefetchInstiForPool, fetchLatestInstiDay, fetchLatestTrust, fetchLatestBfi82u,
     fetchMarginSnapshot, fetchMarginStockFinmind, fetchLatestSbl, fetchBreadth,
     fetchHolderChanges, computeBigHolderRankings, loadTdccSnapshot,
