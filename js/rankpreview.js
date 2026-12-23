@@ -101,7 +101,7 @@
     feedPromise = (async () => {
       try {
         const r = await fetch('data/live_feed.json?t=' + Date.now(), { cache: 'no-store' });
-        if (r.ok) { feed = await r.json(); feedAt = Date.now(); }
+        if (r.ok) { const raw = await r.json(); feed = window.TwData && window.TwData.normalizeFeed ? window.TwData.normalizeFeed(raw) : raw; feedAt = Date.now(); }
       } catch (e) { /* keep old */ }
       feedPromise = null;
       return feed;

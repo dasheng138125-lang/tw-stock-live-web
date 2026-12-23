@@ -53,7 +53,7 @@ ok(app.includes('Date.now() - lastFullQuoteAt < 30000'), 'detail quote skips whe
 
 // --- tick renders visible view only ---
 ok(app.includes('const viewDirty = { home: false, watch: false }'), 'viewDirty flags exist');
-ok(app.includes("if (activeView === 'home') { renderTiles(); renderRanking();"), 'tick renders home only when visible');
+ok(app.includes("if (activeView === 'home') { renderTiles(); renderRanking({ inPlace: true });"), 'tick renders home only when visible (in-place)');
 ok(app.includes("if (name === 'home' && viewDirty.home)"), 'showView flushes dirty home');
 ok(app.includes("if (name === 'watch' && viewDirty.watch)"), 'showView flushes dirty watch');
 const openDetailBody = app.slice(app.indexOf('async function openDetail'), app.indexOf('function currentView'));
@@ -105,7 +105,7 @@ ok(app.includes('網頁版 v1.1.33'), 'about version v1.1.29');
 // --- server feed slimming ---
 if (scan) {
   ok(!scan.includes('signals, rawSignals, bars5'), 'server drops rawSignals duplication');
-  ok(scan.includes("map(b => ({ close: r2(b.close), vwap: r2(b.vwap), endEpoch: b.endEpoch }))"), 'server bars5 slim fields');
+  ok(scan.includes('[r2(b.close), r2(b.vwap), r2(b.ma5), b.endEpoch'), 'server bars5 slim array fields');
   ok(app.includes('signals: f.signals || f.rawSignals || []'), 'web tight-watch reads signals superset');
 } else {
   console.log('SKIP server scan checks (scan.mjs not found)');

@@ -535,14 +535,19 @@ async function buildSignalsByCode(st, candidatesByCode) {
     const c = computedCache.get(code);
     const ma10 = c && c.ind ? (Array.isArray(c.ind.ma10) ? c.ind.ma10[c.ind.ma10.length - 1] : c.ind.ma10) : null;
     const refs = sigRefs(code, candidatesByCode ? candidatesByCode[code] : null);
+    // Feed slimming (2026-12-23): desc dropped (client recomputes it
+    // verbatim via IntradaySignals.describe in TwData.normalizeFeed);
+    // long-tail floats rounded (ratios/pcts 3dp, prices 2dp) — display
+    // precision unchanged, ~40% smaller feed with bars5 arrays below.
+    const r3 = v => v == null || typeof v !== 'number' ? v : Math.round(v * 1000) / 1000;
     const signals = rawSignals.map(s => {
       const side = s.buy ? 'BUY' : 'SELL';
       // Spread the raw engine signal first so any engine fields (e.g.
       // whipsaw/盤整 quality flags) propagate to devices unchanged.
       const rec = Object.assign({}, s, { code, name: meta.name || code, side, type: s.type, epochSec: s.epochSec,
         time: TT.hms(s.epochSec).slice(0, 5), price: s.price, industry: industryMap[code] || null,
-        desc: E.IntradaySignals.describe(s, false, TT.hms(s.epochSec).slice(0, 5)),
         stop: refs.stop, target: refs.target, rr: refs.rr, seen: false });
+      for (const k of Object.keys(rec)) if (typeof rec[k] === 'number' && !Number.isInteger(rec[k])) rec[k] = r3(rec[k]);
       rec.id = 'sig|' + today + '|' + code + '|' + side + '|' + s.type + '|' + rec.time;
       return rec;
     });
@@ -554,9 +559,10 @@ async function buildSignalsByCode(st, candidatesByCode) {
     // rounded to 2dp. This roughly halves signalsByCode.
     const r2 = v => v == null ? null : Math.round(v * 100) / 100;
     const fullBars5 = E.IntradaySignals.aggregate(sess.points, sess.start);
+    // Compact array bars [close, vwap, ma5, endEpoch, vol]; client
+    // TwData.normalizeFeed restores objects (old feeds pass through).
     const bars5 = fullBars5
-      .map(b => ({ close: r2(b.close), vwap: r2(b.vwap), ma5: r2(b.ma5), endEpoch: b.endEpoch,
-        vol: Math.round(b.volume || 0) })); // vol: desktop mini-chart volume bars
+      .map(b => [r2(b.close), r2(b.vwap), r2(b.ma5), b.endEpoch, Math.round(b.volume || 0)]);
     paperCache.set(code, { name: meta.name || code, rr: refs.rr, bars5: fullBars5,
       markersA: rawSignalsA, markersC: rawSignalsC });
     out[code] = { code, name: meta.name || code, ex: meta.ex, industry: industryMap[code] || null,
@@ -567,7 +573,7 @@ async function buildSignalsByCode(st, candidatesByCode) {
       // total lots + today lots so far; client projects intraday.
       prevDayVolumeLots: prevDayVolumeLots ? Math.round(prevDayVolumeLots) : null,
       todayVolumeLots: q.volumeLots != null ? Math.round(q.volumeLots) : null,
-      ma10Price: ma10, signals, bars5 };
+      ma10Price: ma10 == null ? null : Math.round(ma10 * 100) / 100, signals, bars5 };
   }
   await Promise.all(Array.from({ length: 12 }, () => worker()));
   log('signals: covered ' + Object.keys(out).length + '/' + entries.length);

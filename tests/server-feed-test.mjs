@@ -45,7 +45,11 @@ if (fs.existsSync(feedPath)) {
     ok(Array.isArray(sample.bars5), 'bars5 present');
     if (sample.bars5.length) {
       const b = sample.bars5[0];
-      ok('close' in b && 'vwap' in b && 'endEpoch' in b && !('open' in b) && !('volume' in b), 'bars5 slim fields (close/vwap/endEpoch only)');
+      // 2026-12-23 slim: array bars [close, vwap, ma5, endEpoch, vol]
+      // (client normalizeFeed restores objects); old object bars ok too.
+      ok(Array.isArray(b) ? (b.length === 5 && b[3] > 0)
+        : ('close' in b && 'vwap' in b && 'endEpoch' in b && !('open' in b) && !('volume' in b)),
+        'bars5 slim fields (array or close/vwap/endEpoch)');
     }
   }
   ok(f.penguin && (f.penguin.status === 'pending' || f.penguin.status === 'active'), 'penguin status');

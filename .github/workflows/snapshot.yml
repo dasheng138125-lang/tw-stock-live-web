@@ -1,0 +1,61 @@
+name: snapshot-refresh
+
+# Daily OTC/index snapshot regeneration (2026-12-23 optimization).
+# TPEx has no CORS, so 上櫃日K comes from data/otc-bars/ snapshot;
+# it went 3 days stale when regeneration was manual. Run after close
+# Mon-Fri (TW 16:30 / 17:30 staggered, GitHub schedule drops slots),
+# commit only when data actually changed.
+on:
+  schedule:
+    - cron: '30 8 * * 1-5'   # TW 16:30
+    - cron: '30 9 * * 1-5'   # TW 17:30 (backup trigger)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: snapshot-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/otc-raw
+          key: otc-raw-${{ github.run_id }}
+          restore-keys: otc-raw-
+      - name: Regenerate snapshots
+        run: |
+          python3 tools/refresh-otc-snapshot.py
+          cp data/index-bars.json /tmp/index-bars-before.json
+          python3 tools/gen-index-bars.py || true
+          python3 - <<'EOF'
+          import json, sys
+          from datetime import date
+          try:
+              d = json.load(open('data/index-bars.json'))
+              dates = [date.fromisoformat(x) for x in d['dates']]
+              gaps = [(b - a).days for a, b in zip(dates, dates[1:])]
+              assert dates and max(gaps) <= 12, 'date gap too large (missing month?)'
+              print('index ok', dates[-1], len(dates))
+          except Exception as e:
+              print('index guard failed, restoring previous:', e)
+              import shutil; shutil.copy('/tmp/index-bars-before.json', 'data/index-bars.json')
+          EOF
+      - name: Commit if changed
+        run: |
+          git config user.name "snapshot-bot"
+          git config user.email "snapshot-bot@users.noreply.github.com"
+          git add data/otc-bars data/index-bars.json
+          if git diff --cached --quiet; then
+            echo "snapshots unchanged"
+          else
+            git commit -m "snapshot refresh $(TZ=Asia/Taipei date '+%Y-%m-%d') [skip ci]"
+            git pull --rebase origin main
+            git push origin main
+          fi

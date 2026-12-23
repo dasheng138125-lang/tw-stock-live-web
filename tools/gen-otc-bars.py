@@ -63,7 +63,7 @@ def num(s):
     except ValueError: return None
 
 # --- collect trading days (fetch in parallel; raw cache makes re-runs cheap) ---
-today = date(2026, 12, 20)
+today = date.today()
 from concurrent.futures import ThreadPoolExecutor
 scan = [today - timedelta(days=b) for b in range(SCAN_DAYS)]
 scan = [d for d in scan if d.weekday() < 5]

@@ -415,6 +415,32 @@
     }
     return null;
   }
+  // Feed slimming (2026-12-23 optimization): server publishes bars5 as
+  // compact arrays [close, vwap, ma5, endEpoch, vol] and drops each
+  // signal's desc (exactly IntradaySignals.describe output, recomputed
+  // here). Normalize back to the object shape every consumer already
+  // reads, so downstream code is unchanged. Old object-format feeds
+  // pass through untouched (backward compatible both ways).
+  function normalizeFeed(f) {
+    if (!f || !f.signalsByCode) return f;
+    for (const code of Object.keys(f.signalsByCode)) {
+      const e = f.signalsByCode[code];
+      if (!e) continue;
+      if (Array.isArray(e.bars5) && e.bars5.length && Array.isArray(e.bars5[0])) {
+        e.bars5 = e.bars5.map(b => ({ close: b[0], vwap: b[1], ma5: b[2], endEpoch: b[3], vol: b[4] }));
+      }
+      if (Array.isArray(e.signals)) {
+        for (const s of e.signals) {
+          if (s && s.desc == null) {
+            s.desc = (typeof IntradaySignals !== 'undefined' && IntradaySignals.describe)
+              ? IntradaySignals.describe(s, false, s.time || '')
+              : ((s.time || '') + ' ' + (s.buy ? '買點' : '賣點') + '・' + (s.type || '') + '・價 ' + s.price + '・' + (s.reason || ''));
+          }
+        }
+      }
+    }
+    return f;
+  }
   function gapRankings(rows, gapOf) {
     const long = [], short = [];
     (rows || []).forEach((r, i) => {
@@ -1794,6 +1820,26 @@
     }
     return events;
   }
+  // Published actuals (data/calendar-actuals.json): filled by the
+  // calendar-actuals GitHub Action ~30 min after each release from
+  // FRED/BEA/BLS/Census/DOL, so PCE/CPI/FOMC/NFP actuals appear
+  // first-time without a manual edit (2026-12-23 PCE sat at
+  // 實際值待補 for 2h). Keyed "epochSec|ffTitle". Cache-busted per
+  // 10 min; failures leave events untouched (待補 stays honest).
+  async function applyPublishedActuals(events) {
+    if (!events.some(e => e.epochSec < nowSec() && !e.actual)) return events;
+    try {
+      const j = await fetchJson('data/calendar-actuals.json?t=' + Math.floor(nowSec() / 600), { timeoutMs: 8000 });
+      const map = (j && j.actuals) || {};
+      for (const e of events) {
+        const hit = map[e.epochSec + '|' + e.ffTitle];
+        if (hit && hit.actual && !e.actual) {
+          e.actual = hit.actual; e.actualSource = hit.source || '官方公布'; e.actualAt = hit.at || null;
+        }
+      }
+    } catch (err) { /* offline: keep 待補 */ }
+    return events;
+  }
   async function fetchCalendar(force) {
     const cached = LS.get('calendar_cache_v2', null);
     if (!force && cached && cached.savedDate === todayIso() && cached.events) {
@@ -1803,6 +1849,7 @@
     }
     const cutoff = nowSec() - 86400 * 2;
     const events = embeddedEvents().filter(e => e.epochSec >= cutoff).sort((a, b) => a.epochSec - b.epochSec);
+    await applyPublishedActuals(events);
     await applyBlsActuals(events);
     const checkedAt = nowSec();
     LS.set('calendar_cache_v2', { savedDate: todayIso(), events, ffOk: false, checkedAt });
@@ -1980,7 +2027,7 @@
     LS, num, longNum, rocToIso, todayIso, nowSec, addDaysIso, ymdOf, dowMon1,
     fetchText, fetchJson, finmindUsable: () => finmindUsable,
     fetchQuotes, fetchCnyesQuotes, quoteChangePct, intradayAvgPrice, turnoverKey,
-    POOL_SIZE, buildTurnoverPool, sortRanking, gapPctOfBars, gapRankings,
+    POOL_SIZE, buildTurnoverPool, sortRanking, gapPctOfBars, gapRankings, normalizeFeed,
     GAP_RANK_MIN_PCT, GAP_SWEET_MIN_PCT, GAP_SWEET_MAX_PCT,
     fetchNameIndex, fetchTurnoverPool, nameIndexAcceptable, nameIndexCoverage,
     parseFinmindBars, fetchT86Day, t86NegHit, loadOtcSnapIndex,

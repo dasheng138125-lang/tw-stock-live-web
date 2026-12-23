@@ -1431,7 +1431,45 @@
       (sweet ? '（0.4–1.5% 剛打開甜蜜帶）' : '') + '"><div class="g ' + (gap > 0 ? 'up' : 'down') + '">' +
       (gap > 0 ? '+' : '') + gap.toFixed(2) + '%</div><div class="gl">開口' + (sweet ? '・甜蜜帶' : '') + '</div></div>';
   }
-  function renderRanking() {
+  // In-place ranking refresh (2026-12-23 optimization): the 30s quote
+  // tick used to rebuild all rows' innerHTML (day candle + 3M mini +
+  // desktop intraday mini + signal list per row), causing scroll jumps
+  // and dropped frames. When mode and row order are unchanged, update
+  // only the volatile cells (price/pct/gap/量增/score/低 tag) in place;
+  // any order/mode change falls through to the full render below.
+  function updateRankingCellsInPlace(el, ordered, gapByCode) {
+    const rows = el.querySelectorAll('.stock-row');
+    if (rows.length !== ordered.length || el.dataset.rankMode !== S.rankMode) return false;
+    for (let i = 0; i < ordered.length; i++) {
+      if (rows[i].getAttribute('data-code') !== ordered[i].code) return false;
+    }
+    ordered.forEach((r, i) => {
+      const row = rows[i], q = quoteOf(r.code);
+      const price = q && q.price != null ? q.price : null;
+      const pct = q ? D.quoteChangePct(q) : null;
+      const chg = q && q.prevClose ? q.price - q.prevClose : null;
+      const pEl = row.querySelector('.s-price .p'), cEl = row.querySelector('.s-price .c');
+      if (pEl) { pEl.textContent = Fmt.price(price); pEl.className = 'p ' + chgClass(chg); }
+      if (cEl) { cEl.textContent = Fmt.pct(pct); cEl.className = 'c ' + chgClass(chg); }
+      const gap = gapByCode ? gapByCode[r.code] : null;
+      const gapEl = row.querySelector('.s-gap');
+      if (gapEl && gap != null) {
+        const sweet = Math.abs(gap) >= D.GAP_SWEET_MIN_PCT && Math.abs(gap) <= D.GAP_SWEET_MAX_PCT;
+        gapEl.className = 's-gap' + (sweet ? ' sweet' : '');
+        const gEl = gapEl.querySelector('.g'), glEl = gapEl.querySelector('.gl');
+        if (gEl) { gEl.textContent = (gap > 0 ? '+' : '') + gap.toFixed(2) + '%'; gEl.className = 'g ' + (gap > 0 ? 'up' : 'down'); }
+        if (glEl) glEl.textContent = '開口' + (sweet ? '・甜蜜帶' : '');
+      }
+      const vc = row.querySelector('.s-volchg');
+      if (vc) vc.outerHTML = volChgHtml(r.code, q);
+      const sc = row.querySelector('.s-score');
+      if (sc) sc.innerHTML = scoreBadgeHtml(r.code);
+      const low = row.querySelector('.s-lowrr-slot');
+      if (low) low.innerHTML = lowRRTagHtml(r.code);
+    });
+    return true;
+  }
+  function renderRanking(opts) {
     const el = $('ranking-list');
     if (!S.ranking.length) {
       el.innerHTML = S.booted
@@ -1439,25 +1477,39 @@
         : '<div class="loading">排行載入中…</div>';
       return;
     }
-    let ordered;
+    let ordered, gapByCode = null, gapHeadHtml = null;
     if (S.rankMode === 'gapLong' || S.rankMode === 'gapShort') {
       const gr = D.gapRankings(S.ranking, feedGapPctOf);
       const isLong = S.rankMode === 'gapLong';
       const list = isLong ? gr.long : gr.short;
-      el.innerHTML = '<div class="gap-section-head ' + (isLong ? 'up' : 'down') + '">' +
-        (isLong ? '多方開口' : '空方開口') + '（' + list.length + ' 檔・開口由小到大）</div>' +
-        (list.length
-          ? list.slice(0, 50).map((x, i) => stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, { gapPct: x.gap })).join('')
-          : '<div class="loading">目前無符合（開口 ≥0.2%）的股票</div>');
       ordered = list.slice(0, 50).map(x => x.r);
+      gapByCode = {};
+      list.slice(0, 50).forEach(x => { gapByCode[x.r.code] = x.gap; });
+      gapHeadHtml = '<div class="gap-section-head ' + (isLong ? 'up' : 'down') + '">' +
+        (isLong ? '多方開口' : '空方開口') + '（' + list.length + ' 檔・開口由小到大）</div>';
+      if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, gapByCode))) {
+        el.innerHTML = gapHeadHtml +
+          (list.length
+            ? list.slice(0, 50).map((x, i) => stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, { gapPct: x.gap })).join('')
+            : '<div class="loading">目前無符合（開口 ≥0.2%）的股票</div>');
+        bindStockRows(el, ordered);
+        paintDayCandles(el);
+        MiniDaily.refresh(el);
+      } else {
+        const head = el.querySelector('.gap-section-head');
+        if (head) head.outerHTML = gapHeadHtml;
+      }
     } else {
       ordered = rankingOrdered();
-      el.innerHTML = ordered.map((r, i) => stockRowHtml(r.code, r.name, r.ex, i + 1)).join('');
+      if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, null))) {
+        el.innerHTML = ordered.map((r, i) => stockRowHtml(r.code, r.name, r.ex, i + 1)).join('');
+        bindStockRows(el, ordered);
+        paintDayCandles(el);
+        MiniDaily.refresh(el);
+      }
     }
-    bindStockRows(el, ordered);
-    paintDayCandles(el);
+    el.dataset.rankMode = S.rankMode;
     fillVolChgCells();
-    MiniDaily.refresh(el);
     updateRankingProgress();
     const titleEl = $('ranking-title');
     if (titleEl) titleEl.textContent = RANK_MODE_LABEL[S.rankMode] + (S.rankMode.startsWith('gap') ? '' : ' Top 200');
@@ -2275,7 +2327,7 @@ function fetchFeed() {
     try {
       const r = await fetch('data/live_feed.json?t=' + Math.floor(Date.now() / 60000), { cache: 'no-store' });
       if (!r.ok) return;
-      const f = await r.json();
+      const f = D.normalizeFeed(await r.json());
       if (!f || f.version !== 1 || !f.generatedAt) return;
       const prevGen = S.feed ? S.feed.generatedAt : 0;
       S.feed = f;
@@ -4886,7 +4938,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.88（2026-12-23）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.89（2026-12-23）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
@@ -5023,7 +5075,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
         const bNow = breadthPctFromQuotes();
         if (bNow != null) { S.breadthPct = bNow; computeMarketScore(); }
         // Visible view only; hidden views re-render on switch (dirty).
-        if (activeView === 'home') { renderTiles(); renderRanking(); MiniDaily.repaintVisible(); }
+        if (activeView === 'home') { renderTiles(); renderRanking({ inPlace: true }); MiniDaily.repaintVisible(); }
         else viewDirty.home = true;
         if (activeView === 'watch') { renderWatch(); MiniDaily.repaintVisible(); }
         else viewDirty.watch = true;

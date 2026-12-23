@@ -28,6 +28,12 @@ const dayStartOf = globalThis.__rankInlineDayStart;
 check('sessionDayStart exposed', typeof dayStartOf === 'function');
 
 const feed = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/live_feed.json'), 'utf8'));
+// 2026-12-23 slim feed: bars5 arrays -> objects (same as client).
+for (const e of Object.values(feed.signalsByCode || {})) {
+  if (Array.isArray(e.bars5) && e.bars5.length && Array.isArray(e.bars5[0])) {
+    e.bars5 = e.bars5.map(b => ({ close: b[0], vwap: b[1], ma5: b[2], endEpoch: b[3], vol: b[4] }));
+  }
+}
 const W = 290, padL = 4, padR = 4; // chart half width cap (22:39)
 for (const code of ['3023', '6139']) {
   const e = feed.signalsByCode[code];
