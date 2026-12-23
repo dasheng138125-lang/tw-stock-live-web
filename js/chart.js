@@ -454,6 +454,17 @@
     return segs;
   }
 
+  // X-axis span (minutes) for the intraday chart given elapsed
+  // minutes since session start: 60-min floor, +30-min steps with a
+  // 5-min buffer so the live edge never touches the right border,
+  // capped at the 270-min TW session; longer spans (TXF night, US)
+  // pass through unchanged.
+  function axisMinutes(elapsedMin) {
+    if (!(elapsedMin > 0)) return 60;
+    if (elapsedMin >= 270) return elapsedMin;
+    return Math.min(270, Math.max(60, Math.ceil((elapsedMin + 5) / 30) * 30));
+  }
+
   // ---- intraday minute chart (price + VWAP + prevClose + markers) ----
   // opts: { markers, indexMode, showMarkers, onMarkerTap, dateLabel }
   // Markers mirror APK MinuteChartView v42/v43: red ▲ 買 below the point,
@@ -487,7 +498,17 @@
       ctx.fillText('分時資料載入中或今日尚無交易', 12, 24);
       return;
     }
-    const totalMin = Math.max(270, Math.ceil((points[points.length - 1].epochSec - start) / 60));
+    // Progressive x-axis (user 2026-12-23 09:33 台積電： 「前面五分鐘K
+    // 沒出來的時候先補一分K，現在怎麼都沒出現」): the 1-min points
+    // WERE fetched (resolution=1, 34 pts by 09:33) but the fixed
+    // full-session 270-min axis compressed the first half hour into
+    // ~12% of the width, so the early 1-min line looked like sparse
+    // 5-min steps. Axis now starts at 60 min and expands in 30-min
+    // steps as the session progresses; a completed session (last
+    // point 13:30) still spans the full 270.
+    const totalMin = axisMinutes(Math.ceil((points[points.length - 1].epochSec - start) / 60));
+    canvas.setAttribute('data-minutes-points', String(points.length));
+    canvas.setAttribute('data-axis-minutes', String(totalMin));
     let hi = -Infinity, lo = Infinity;
     let pv = 0, vol = 0;
     const vwapPts = [];
@@ -842,5 +863,5 @@
     return out;
   }
 
-  global.KChart = { create, drawMinutes, drawMiniDaily, drawDayCandle, aggregateBars, lineSegments };
+  global.KChart = { create, drawMinutes, drawMiniDaily, drawDayCandle, aggregateBars, lineSegments, axisMinutes };
 })(window);
