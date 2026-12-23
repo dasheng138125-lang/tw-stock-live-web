@@ -527,7 +527,7 @@
   // completed-bar basis server-side; local computed/cache values
   // override it whenever they exist.
   function feedRRValueOf(code) {
-    if (!S.feed || S.feed.date !== D.todayIso() || !S.feed.rrByCode) return null;
+    if (!feedDisplay() || !S.feed.rrByCode) return null;
     const v = S.feed.rrByCode[String(code).toUpperCase()];
     return v != null ? v : null;
   }
@@ -1421,7 +1421,7 @@
   // completed 5-min bar, same MA5/VWAP as gap lane). Ascending |gap|:
   // just-opening gaps first — a huge gap already ran, can't buy it.
   function feedGapPctOf(code) {
-    if (!S.feed || S.feed.date !== D.todayIso() || !S.feed.signalsByCode) return null;
+    if (!feedDisplay() || !S.feed.signalsByCode) return null;
     const e = S.feed.signalsByCode[String(code).toUpperCase()];
     return e ? D.gapPctOfBars(e.bars5, D.nowSec()) : null;
   }
@@ -1517,9 +1517,11 @@
       b.classList.toggle('active', b.getAttribute('data-rank-mode') === S.rankMode));
     const modeNote = S.rankMode.startsWith('gap')
       ? '開口由小到大・<0.2% 不列・0.4–1.5% 甜蜜帶・伺服器掃描' +
-        (S.feed && S.feed.date === D.todayIso()
-          ? '（' + S.feed.generatedAtHm + (feedFresh() ? '' : '・已逾時') + '）'
-          : '（資料未到）')
+        (feedPrevSession()
+          ? '（' + feedDateLabel() + ' ' + S.feed.generatedAtHm + '）'
+          : S.feed && S.feed.date === D.todayIso()
+            ? '（' + S.feed.generatedAtHm + (feedFresh() ? '' : '・已逾時') + '）'
+            : '（資料未到）')
       : '';
     $('ranking-note').textContent = (S.rankingNote ? S.rankingNote + '・' : '') + modeNote +
       (modeNote ? '・' : '') + '虛擬參考・非投資建議';
@@ -1547,14 +1549,14 @@
   }
   function renderAlerts() {
     const banner = $('alert-banner');
-    const today = D.todayIso();
+    const today = sessionIso();
     const list = S.alertsToday.filter(a => a.dateIso === today);
     if (!list.length) {
       banner.classList.add('hidden');
       return;
     }
     const latest = list[list.length - 1];
-    banner.innerHTML = '🔔 卡位提醒：<b>' + esc(latest.name) + '（' + esc(latest.code) + '）</b> ' + esc(latest.pattern) +
+    banner.innerHTML = '🔔 卡位提醒' + (today !== D.todayIso() ? '（前一交易日 ' + (+today.split('-')[1]) + '/' + (+today.split('-')[2]) + '）' : '') + '：<b>' + esc(latest.name) + '（' + esc(latest.code) + '）</b> ' + esc(latest.pattern) +
       '・現價 ' + Fmt.price(latest.priceSeen) + '・風險報酬比 ' + (latest.riskRewardRatio != null ? window.RiskReward.format(latest.riskRewardRatio) : '--') +
       '（虛擬提醒，非投資建議）';
     banner.classList.remove('hidden');
@@ -2195,7 +2197,7 @@ if (changed) saveAlertLog(log);
 }
 function alertStatusText() {
 if (LS.get('alert_notify', true) === false) return '卡位掃描暫停（提醒已關閉）';
-if (feedFresh() && S.feed.scanStatus && S.feed.scanStatus.alert) {
+if (feedDisplay() && S.feed.scanStatus && S.feed.scanStatus.alert) {
   const a = S.feed.scanStatus.alert;
   return (a.next ? '下次卡位掃描 ' + a.next : '下次卡位掃描 次一交易日 09:15') +
     '・今日卡位已掃描 ' + a.done + '/' + a.total + '・錯過 ' + a.missed + ' 次（伺服器同步）';
@@ -2219,7 +2221,7 @@ return '今日掃描已結束（下次：次一交易日 09:30）';
 // ---------- intraday signal notifications (web in-page equivalent) ----------
 function signalAlertsState() {
 const st = LS.get('signal_alerts', null);
-if (!st || st.date !== D.todayIso()) return { date: D.todayIso(), list: [] };
+if (!st || st.date !== sessionIso()) return { date: sessionIso(), list: [] };
 // Backfill id/epochSec on records stored before replay (id = sigNotifId,
 // epochSec derived from the HH:MM bar-end time) so merge-by-id dedupes
 // them against replayed signals instead of duplicating.
@@ -2228,7 +2230,8 @@ for (const a of st.list) {
 if (!a.id) a.id = sigNotifId(a);
 if (a.epochSec == null && a.time) {
 const p = a.time.split(':');
-a.epochSec = TT.sessionStartEpoch(D.nowSec()) + ((+p[0]) * 60 + (+p[1]) - 540) * 60;
+const dp = st.date.split('-').map(Number);
+a.epochSec = Date.UTC(dp[0], dp[1] - 1, dp[2], 1, 0, 0) / 1000 + ((+p[0]) * 60 + (+p[1]) - 540) * 60;
 }
 }
 return st;
@@ -2310,13 +2313,29 @@ function feedFresh() {
   if (inSession()) return D.nowSec() - S.feed.generatedAt <= 720;
   return true; // after hours: same-date feed is the day's final state
 }
+// Previous-session display (user 2026-12-24 00:05): before 09:00 and
+// on weekends the previous trading day's feed stays on screen
+// (labeled 前一交易日）, flipping to today at 09:00. feedFresh stays
+// the LIVE gate (notifications, local-scan pause, picks canonical);
+// feedDisplay only widens what may be SHOWN.
+function sessionIso() { return D.displaySessionIso(D.nowSec()); }
+function feedPrevSession() {
+  return !!S.feed && D.feedSessionState(S.feed.date, D.nowSec()) === 'prev';
+}
+function feedDisplay() { return feedFresh() || feedPrevSession(); }
+function feedDateLabel() {
+  if (!S.feed || !S.feed.date) return '';
+  const p = S.feed.date.split('-');
+  return '前一交易日 ' + (+p[1]) + '/' + (+p[2]);
+}
 function feedStatusText() {
+  if (feedPrevSession()) return '伺服器同步・' + feedDateLabel() + ' ' + S.feed.generatedAtHm;
   if (feedFresh()) return '伺服器同步 ' + S.feed.generatedAtHm;
   if (S.feed) return '伺服器資料未到・本機模式（伺服器資料 ' + S.feed.generatedAtHm + '，已逾時）';
   return '伺服器資料未到・本機模式';
 }
 function serverHoldings() {
-  return (feedFresh() && S.feed.penguin && S.feed.penguin.status === 'active')
+  return (feedDisplay() && S.feed.penguin && S.feed.penguin.status === 'active')
     ? S.feed.penguin.holdings : (S.paper ? S.paper.holdings : []);
 }
 let feedFetchInFlight = null;
@@ -2346,7 +2365,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && S.booted && Date.now() - lastFeedFetchAt >= 30000) fetchFeed().catch(() => {});
 });
 function applyFeed() {
-  if (!feedFresh()) return;
+  if (!feedDisplay()) return;
   const W = window.WeeklyPicksEngine;
   // Picks: merge server archive (server entry wins per basis date).
   if (Array.isArray(S.feed.picksArchive)) {
@@ -2354,9 +2373,9 @@ function applyFeed() {
     LS.set('picks_archive', S.picksArchive);
   }
   // Alerts: shared list; ack state is by id in localStorage, preserved.
-  if (S.feed.alerts && S.feed.alerts.date === D.todayIso()) {
+  if (S.feed.alerts && S.feed.alerts.date === sessionIso()) {
     S.alertsToday = S.feed.alerts.list || [];
-    LS.set('alerts', { date: D.todayIso(), list: S.alertsToday });
+    LS.set('alerts', { date: sessionIso(), list: S.alertsToday });
   }
   signalsFromFeed();
   refreshLowRRSlots(); // feed rrByCode landed: paint 「低」 tags now
@@ -2374,7 +2393,7 @@ function applyFeed() {
 // Codes in scope but absent from the feed fall back to local replay
 // (scanIntradaySignals skips feed-covered codes when fresh).
 function signalsFromFeed() {
-  if (!feedFresh() || !window.IntradaySignals) return [];
+  if (!feedDisplay() || !window.IntradaySignals) return [];
   const watchSet = new Set(S.watchlist.map(c => String(c).toUpperCase()));
   const heldSet = new Set(serverHoldings().map(h => String(h.code).toUpperCase()));
   const tightSet = new Set(tightCodes().map(c => String(c).toUpperCase()));
@@ -2568,7 +2587,7 @@ async function tightSnapshot(code, withMinutes) {
   // Server sync: pool stocks evaluate from the shared feed snapshot
   // (same signals/bars5/score on every device); codes outside the
   // server pool fall back to the local path below.
-  if (feedFresh() && S.feed.signalsByCode[String(code).toUpperCase()]) {
+  if (feedDisplay() && S.feed.signalsByCode[String(code).toUpperCase()]) {
     const f = S.feed.signalsByCode[String(code).toUpperCase()];
     return { code, price: f.price, prevClose: f.prevClose, score: f.score,
       pattern: f.pattern || '', ma10Price: f.ma10Price,
@@ -2759,7 +2778,7 @@ function unackedNotifCount() {
 const st = signalAlertsState();
 let n = st.list.filter(a => sigCountsUnread(a)).length;
 const alerts = LS.get('alerts', { date: D.todayIso(), list: [] });
-if (alerts.date === D.todayIso()) n += (alerts.list || []).filter(a => !isAcked(alertNotifId(a, alerts.date))).length;
+if (alerts.date === sessionIso()) n += (alerts.list || []).filter(a => !isAcked(alertNotifId(a, alerts.date))).length;
 n += tightState().events.filter(a => !tightAcked(a)).length;
 return n;
 }
@@ -3134,7 +3153,7 @@ else { pending++; if (!next) next = g.slot; }
 return { done, missed, pending, total: grid.length, lastDone, next };
 }
 function serverScanHtml() {
-if (!feedFresh() || !S.feed.scanStatus) {
+if (!feedDisplay() || !S.feed.scanStatus) {
 return '<div class="card peng-r"><div class="card-head"><h2>伺服器掃描</h2></div>' +
 '<div class="note"><b>伺服器資料未到・本機模式</b></div></div>';
 }
@@ -3144,7 +3163,7 @@ const pGrid = serverGridOf('paper');
 const penguin = S.feed.penguin || {};
 const pending = penguin.status === 'pending';
 let html = '<div class="card peng-r"><div class="card-head"><h2>伺服器掃描（定時執行・不需開頁面）</h2></div>' +
-'<div class="note">伺服器同步 ' + esc(S.feed.generatedAtHm || '') +
+'<div class="note">' + (feedPrevSession() ? '伺服器同步・' + feedDateLabel() + ' ' : '伺服器同步 ') + esc(S.feed.generatedAtHm || '') +
 (ss.poolSize ? '・掃描池成交值前 ' + ss.poolSize : '') + (ss.error ? '・<span class="err">上次錯誤：' + esc(ss.error) + '</span>' : '') + '</div>';
 if (aGrid) {
 const a = gridCounts(aGrid);
@@ -3177,8 +3196,8 @@ loadPaper();
 const E = window.PaperEngine;
 // Server sync: while the feed is fresh and the server penguin is
 // active, render the shared server ledger; otherwise the local one.
-const serverActive = feedFresh() && S.feed.penguin && S.feed.penguin.status === 'active';
-const serverPending = feedFresh() && S.feed.penguin && S.feed.penguin.status === 'pending';
+const serverActive = feedDisplay() && S.feed.penguin && S.feed.penguin.status === 'active';
+const serverPending = feedDisplay() && S.feed.penguin && S.feed.penguin.status === 'pending';
 const paper = serverActive ? { cash: S.feed.penguin.cash, holdings: S.feed.penguin.holdings,
   trades: S.feed.penguin.trades, weeklyReports: S.feed.penguin.weeklyReports || [],
   startedDate: S.feed.penguin.startedDate } : S.paper;
@@ -4938,10 +4957,10 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.92（2026-12-23）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.93（2026-12-24）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
-    if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
+    if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
     updatePenguinBadge(); // tab badge + （N）title prefix reflect stored unread on load
     markMissedSlots();
     // Cache-first first paint: market score, pool, quotes, ranking scores

@@ -37,6 +37,34 @@
   }
   function nowSec() { return Math.floor(Date.now() / 1000); }
   function todayIso() { return TT.taipeiDateIso(nowSec()); }
+  // Display session (user 2026-12-24 00:05): after midnight the page
+  // still shows the PREVIOUS trading day until 09:00 Taipei — gap
+  // ranking went empty at 00:05 because feed.date (12/23) !== today
+  // (12/24). Session date flips to today only at 09:00 on a weekday;
+  // weekends keep Friday. Holidays: feed date may lag displaySession
+  // by more than a day, handled by feedSessionState's window.
+  function displaySessionIso(epochSec) {
+    const p = TT.taipeiParts(epochSec);
+    let iso = TT.taipeiDateIso(epochSec);
+    if (p.dow >= 6 || p.h * 60 + p.mi < 9 * 60) {
+      do { iso = addDaysIso(iso, -1); } while (dowMon1(iso) >= 6);
+    }
+    return iso;
+  }
+  // 'today' = feed is today's session; 'prev' = previous trading day's
+  // final feed, displayable before 09:00 / on weekends (labeled);
+  // 'stale' = anything else (in-session old feed, future, too old).
+  function feedSessionState(feedDate, epochSec) {
+    if (!feedDate) return 'stale';
+    const today = TT.taipeiDateIso(epochSec);
+    if (feedDate === today) return 'today';
+    if (feedDate > today) return 'stale';
+    const p = TT.taipeiParts(epochSec);
+    const beforeOpen = p.dow >= 6 || p.h * 60 + p.mi < 9 * 60;
+    if (!beforeOpen) return 'stale';
+    const diffDays = Math.round((Date.parse(today) - Date.parse(feedDate)) / 86400000);
+    return diffDays <= 7 ? 'prev' : 'stale';
+  }
   function ymdOf(iso) { return iso.replace(/-/g, ''); }
   function addDaysIso(iso, n) {
     const p = iso.split('-').map(Number);
@@ -2024,7 +2052,7 @@
   }
 
   global.TwData = {
-    LS, num, longNum, rocToIso, todayIso, nowSec, addDaysIso, ymdOf, dowMon1,
+    LS, num, longNum, rocToIso, todayIso, nowSec, addDaysIso, ymdOf, dowMon1, displaySessionIso, feedSessionState,
     fetchText, fetchJson, finmindUsable: () => finmindUsable,
     fetchQuotes, fetchCnyesQuotes, quoteChangePct, intradayAvgPrice, turnoverKey,
     POOL_SIZE, buildTurnoverPool, sortRanking, gapPctOfBars, gapRankings, normalizeFeed,
