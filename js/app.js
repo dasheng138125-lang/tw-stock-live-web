@@ -1624,18 +1624,11 @@
     return '<button class="mini-btn notif-more-btn" data-notif-more="' + kind + '">更多（還有 ' + hidden + ' 則' + (hiddenUnread > 0 ? '・未讀 ' + hiddenUnread : '') + '）</button>';
   }
   function renderAlerts() {
-    const banner = $('alert-banner');
+    // Top 卡位 banner removed (user 2026-12-24: 畫面簡潔, check penguin page);
+    // 卡位 list (penguin page), notifications and unread badge unchanged.
     const today = sessionIso();
     const list = S.alertsToday.filter(a => a.dateIso === today);
-    if (!list.length) {
-      banner.classList.add('hidden');
-      return;
-    }
-    const latest = list[list.length - 1];
-    banner.innerHTML = '🔔 卡位提醒' + (today !== D.todayIso() ? '（前一交易日 ' + (+today.split('-')[1]) + '/' + (+today.split('-')[2]) + '）' : '') + '：<b>' + esc(latest.name) + '（' + esc(latest.code) + '）</b> ' + esc(latest.pattern) +
-      '・現價 ' + Fmt.price(latest.priceSeen) + '・風險報酬比 ' + (latest.riskRewardRatio != null ? window.RiskReward.format(latest.riskRewardRatio) : '--') +
-      '（虛擬提醒，非投資建議）';
-    banner.classList.remove('hidden');
+    if (!list.length) return;
     const alertRows = list.slice().reverse(); // newest first, like 盤中訊號
     const alertListCtx = alertRows.map(a => ({ code: a.code, name: a.name, ex: a.ex }));
     const alertShown = notifListExpanded.alert ? alertRows : alertRows.slice(0, NOTIF_SHOW_N);
@@ -5055,7 +5048,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.97（2026-12-24）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.98（2026-12-24）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

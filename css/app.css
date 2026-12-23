@@ -20,7 +20,7 @@ html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text);
   -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .hidden { display: none !important; }
 img, canvas, video { max-width: 100%; }
-.note, .summary-line, .err, .loading, .alert-banner, .stale-warn { overflow-wrap: anywhere; }
+.note, .summary-line, .err, .loading, .stale-warn { overflow-wrap: anywhere; }
 .muted { color: var(--muted); font-size: 12px; }
 .note { color: var(--muted); font-size: 12px; margin-top: 8px; }
 .up { color: var(--up); } .down { color: var(--down); } .flat { color: var(--flat); }
@@ -42,8 +42,6 @@ img, canvas, video { max-width: 100%; }
   border-radius: 8px; width: 34px; height: 34px; font-size: 18px; cursor: pointer; }
 .icon-btn:active { background: var(--border); }
 
-.alert-banner { margin: 8px 12px 0; padding: 10px 12px; border-radius: 10px;
-  background: #2d2410; border: 1px solid var(--amber); color: var(--amber); font-size: 13px; }
 .progress-bar { position: relative; margin: 8px 12px 0; height: 22px; border-radius: 8px;
   background: var(--card2); border: 1px solid var(--border); overflow: hidden; }
 #progress-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0%; background: rgba(88,166,255,0.35); transition: width .3s; }
@@ -504,8 +502,8 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
   #topbar { padding-left: max(20px, calc((100vw - 1280px) / 2 + 20px)); padding-right: max(20px, calc((100vw - 1280px) / 2 + 20px)); }
   .brand { font-size: 18px; }
   .clock-label { font-size: 12.5px; }
-  .alert-banner, .progress-bar { max-width: 1240px; margin-left: auto; margin-right: auto; margin-top: 56px; }
-  body:has(.alert-banner:not(.hidden)) #main, body:has(.progress-bar:not(.hidden)) #main { padding-top: 16px; }
+  .progress-bar { max-width: 1240px; margin-left: auto; margin-right: auto; margin-top: 56px; }
+  body:has(.progress-bar:not(.hidden)) #main { padding-top: 16px; }
   #main { max-width: 1280px; padding: 61px 20px 40px; }
   .card { padding: 16px; }
   .card-head h2 { font-size: 17px; }
