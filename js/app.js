@@ -1644,7 +1644,7 @@
   // page stays short (user 2026-12-21). Hidden unacked items still count in
   // badge/title, and the 更多 label calls out hidden unread.
   const NOTIF_SHOW_N = 10;
-  const notifListExpanded = { sig: false, alert: false, tight: false, tightcard: false };
+  const notifListExpanded = { sig: false, alert: false, tight: false };
   function notifMoreBtnHtml(kind, total, hiddenUnread, showN) {
     const n = showN || NOTIF_SHOW_N;
     if (total <= n) return '';
@@ -1744,7 +1744,6 @@
   // ---------- 緊盯 (close-watch) rendering ----------
   // User-picked watchlist stocks watched for 轉強/轉弱 events. Events are
   // their own notification type （緊盯轉強/緊盯轉弱） sharing the ack flow.
-  const TIGHT_CARD_SHOW_N = 5;
   function tightRowHtml(ev) {
     const nid = tightNotifId(ev);
     const acked = tightAcked(ev);
@@ -1759,7 +1758,7 @@
       el.addEventListener('click', e => {
         if (e.target.closest('[data-ack-btn]')) return;
         ackNotif(el.getAttribute('data-notif-id'));
-        renderTightAlerts(); renderTightCard();
+        renderTightAlerts();
         openDetail(el.getAttribute('data-tight-code'), metaOf(el.getAttribute('data-tight-code')).ex, ctx);
       });
     });
@@ -1780,80 +1779,6 @@
     bindTightRows(box, ctx);
     updatePenguinBadge();
   }
-  function tightStatusOf(code) {
-    const snap = S.tightSnaps && S.tightSnaps[code];
-    if (snap) return window.TightWatch.statusLine(snap);
-    const c = S.computed.get(String(code).toUpperCase());
-    const q = quoteOf(code);
-    if (!c) return '資料載入中';
-    const ma10 = c.ind ? (Array.isArray(c.ind.ma10) ? c.ind.ma10[c.ind.ma10.length - 1] : c.ind.ma10) : null;
-    return window.TightWatch.statusLine({ price: q ? (q.livePrice ?? q.price) : null, ma10Price: ma10, pattern: c.verdict ? c.verdict.pattern : '', bars5: [] });
-  }
-  function tightLatestOf(code) {
-    const st = tightState();
-    const evs = st.events.filter(e => e.code === code);
-    if (evs.length) { const e = evs[evs.length - 1]; return (e.side === 'UP' ? '轉強' : '轉弱') + ' ' + e.time + '・' + e.type; }
-    const snap = S.tightSnaps && S.tightSnaps[code];
-    const s = snap ? window.TightWatch.latestSignal(snap.signals) : null;
-    if (s) return (s.buy ? '買訊' : '賣訊') + ' ' + hmOf(s.epochSec) + '・' + s.type;
-    return '今日尚無訊號';
-  }
-  function renderTightCard() {
-    const picker = $('tight-picker');
-    if (!picker) return;
-    const codes = tightCodes();
-    const on = new Set(codes.map(c => String(c).toUpperCase()));
-    $('tight-count').textContent = codes.length ? '已緊盯 ' + codes.length + ' 檔' : '';
-    picker.innerHTML = S.watchlist.map(code =>
-      '<button class="tight-chip' + (on.has(String(code).toUpperCase()) ? ' on' : '') + '" data-tight-toggle="' + esc(code) + '">' +
-      (on.has(String(code).toUpperCase()) ? '👁 ' : '') + esc(metaOf(code).name) + ' ' + esc(code) + '</button>').join('') ||
-      '<span class="muted">自選清單是空的，先用上方查詢加入自選。</span>';
-    picker.querySelectorAll('[data-tight-toggle]').forEach(btn => {
-      btn.addEventListener('click', () => toggleTight(btn.getAttribute('data-tight-toggle')));
-    });
-    const list = $('tight-list');
-    if (!codes.length) {
-      list.innerHTML = '<div class="loading">尚未緊盯任何股票，點上方自選股加入。</div>';
-    } else {
-      list.innerHTML = codes.map(code => {
-        const m = metaOf(code);
-        const q = quoteOf(code);
-        const price = q && q.price != null ? q.price : null;
-        const pct = q ? D.quoteChangePct(q) : null;
-        const chg = q && q.prevClose ? q.price - q.prevClose : null;
-        return '<div class="trade-row tight-row" data-tight-open="' + esc(code) + '"><div class="t-head"><b>' + esc(m.name) + '（' + esc(code) + '）</b>' +
-          scoreBadgeHtml(code) +
-          '<span class="t-price ' + chgClass(chg) + '">' + Fmt.price(price) + (pct != null ? '（' + Fmt.pct(pct) + '）' : '') + '</span>' +
-          '<button class="tight-remove" data-tight-toggle="' + esc(code) + '">移除</button></div>' +
-          '<div class="t-reason">' + esc(tightStatusOf(code)) + '・最近訊號：' + esc(tightLatestOf(code)) + '</div></div>';
-      }).join('');
-      const ctx = codes.map(c => ({ code: c, name: metaOf(c).name, ex: metaOf(c).ex }));
-      list.querySelectorAll('[data-tight-open]').forEach(el => {
-        el.addEventListener('click', e => {
-          if (e.target.closest('[data-tight-toggle]')) return;
-          openDetail(el.getAttribute('data-tight-open'), metaOf(el.getAttribute('data-tight-open')).ex, ctx);
-        });
-      });
-      list.querySelectorAll('[data-tight-toggle]').forEach(btn => {
-        btn.addEventListener('click', e => { e.stopPropagation(); toggleTight(btn.getAttribute('data-tight-toggle')); });
-      });
-    }
-    const evBox = $('tight-events');
-    const st = tightState();
-    if (!st.events.length) {
-      evBox.innerHTML = '';
-    } else {
-      const rows = st.events.slice().reverse();
-      const shown = notifListExpanded.tightcard ? rows : rows.slice(0, TIGHT_CARD_SHOW_N);
-      const hiddenUnread = rows.slice(TIGHT_CARD_SHOW_N).filter(a => !tightAcked(a)).length;
-      evBox.innerHTML = '<div class="tight-events-head">今日緊盯事件</div>' + shown.map(tightRowHtml).join('') +
-        notifMoreBtnHtml('tightcard', rows.length, hiddenUnread, TIGHT_CARD_SHOW_N);
-      bindTightRows(evBox, st.events.map(a => ({ code: a.code, name: a.name, ex: metaOf(a.code).ex })));
-    }
-    const stEl = $('tight-status');
-    if (stEl) stEl.textContent = (st.lastScan ? '上次檢查 ' + st.lastScan + '・' : '') + '虛擬參考・非投資建議';
-  }
-
   // ---------- rendering: watchlist ----------
   let watchEditing = false;
   function scoreDeltaHtml(code) {
@@ -1864,6 +1789,17 @@
     const d = c.score.total - prev.score;
     if (!d) return '<span class="score-delta flat">±0</span>';
     return '<span class="score-delta ' + chgClass(d) + '">' + (d > 0 ? '▲+' : '▼') + d + '</span>';
+  }
+  // 緊盯 eye toggle (user 2026-12-24): top-right of each watch tile;
+  // filled amber eye = 緊盯 on, outline = off. Same tight_watch state.
+  function tightEyeHtml(code, name) {
+    const on = tightCodes().some(c => String(c).toUpperCase() === String(code).toUpperCase());
+    const eye = on
+      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 5C6.5 5 2.7 8.6 1 12c1.7 3.4 5.5 7 11 7s9.3-3.6 11-7c-1.7-3.4-5.5-7-11-7zm0 11.5A4.5 4.5 0 1 1 12 7.5a4.5 4.5 0 0 1 0 9z"/><circle cx="12" cy="12" r="2.4" fill="#1a1405"/></svg>'
+      : '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+    return '<button type="button" class="wt-eye' + (on ? ' on' : '') + '" data-tight-eye="' + esc(code) +
+      '" aria-pressed="' + on + '" aria-label="緊盯' + (on ? '關閉' : '開啟') + '：' + esc(name) + '（' + esc(code) + '）"' +
+      ' title="緊盯' + (on ? '中（點按關閉）' : '（點按開啟，轉強/轉弱通知）') + '">' + eye + '</button>';
   }
   function watchTileHtml(code) {
     const m = metaOf(code);
@@ -1879,7 +1815,7 @@
     else if (q && q.date) metaBits.push(Fmt.mmdd(D.rocToIso(q.date)));
     return '<div class="watch-tile' + (turning ? ' turning' : '') + '" data-code="' + esc(code) + '" data-ex="' + esc(m.ex) + '">' +
       // Low-R:R 「低」 tag before the name, same rules as ranking rows.
-      '<div class="wt-top"><span class="wt-lowrr-slot">' + lowRRTagHtml(code) + '</span><span class="wt-name">' + esc(m.name) + '</span>' + (turning ? '<span class="turn-badge">★轉強</span>' : '') +
+      '<div class="wt-top"><span class="wt-lowrr-slot">' + lowRRTagHtml(code) + '</span><span class="wt-name">' + esc(m.name) + '</span>' + (turning ? '<span class="turn-badge">★轉強</span>' : '') + tightEyeHtml(code, m.name) +
       (watchEditing ? '<span class="wt-tools"><button data-move="-1" data-code="' + esc(code) + '" aria-label="上移">↑</button><button data-move="1" data-code="' + esc(code) + '" aria-label="下移">↓</button><button data-del="' + esc(code) + '" aria-label="移除">✕</button></span>' : '') + '</div>' +
       '<div class="wt-code">' + esc(code) + (m.ex === 'otc' ? '・上櫃' : '') + '</div>' +
       '<div class="wt-mid"><div class="wt-pb"><div class="wt-price ' + chgClass(chg) + '">' + Fmt.price(price) + '</div>' +
@@ -1894,8 +1830,14 @@
     const ctx = S.watchlist.map(c => ({ code: c, name: metaOf(c).name, ex: metaOf(c).ex }));
     el.querySelectorAll('.watch-tile').forEach(tile => {
       tile.addEventListener('click', e => {
-        if (e.target.closest('[data-del],[data-move]')) return;
+        if (e.target.closest('[data-del],[data-move],[data-tight-eye]')) return;
         openDetail(tile.getAttribute('data-code'), tile.getAttribute('data-ex'), ctx);
+      });
+    });
+    el.querySelectorAll('[data-tight-eye]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        toggleTight(btn.getAttribute('data-tight-eye'));
       });
     });
     el.querySelectorAll('[data-del]').forEach(btn => {
@@ -1926,7 +1868,6 @@
     MiniDaily.refresh(el);
     $('watch-note').textContent = '資料來源：' + (S.quoteSource || '載入中') + '・' + sessionLabel() + '・虛擬參考';
     $('btn-watch-edit').textContent = watchEditing ? '完成' : '編輯';
-    renderTightCard();
   }
   function searchHits(q, limit) {
     const ql = q.toLowerCase();
@@ -2483,7 +2424,6 @@ function applyFeed() {
   renderSignalAlerts();
   updatePenguinBadge();
   if (!$('view-penguin').classList.contains('hidden')) renderPenguin();
-  renderTightCard();
 }
 // Build this device's signal notification list from the shared feed:
 // scope = watchlist + server picks + server holdings + tight-watch,
@@ -2676,7 +2616,7 @@ function toggleTight(code) {
   if (i >= 0) { list.splice(i, 1); toast('已移除緊盯：' + metaOf(code).name + '（' + code + '）'); }
   else { list.push(code); toast('已加入緊盯：' + metaOf(code).name + '（' + code + '），轉強/轉弱會通知你'); }
   LS.set('tight_watch', list);
-  renderTightCard();
+  renderWatch();
   if (i < 0) scanTightWatch(true).catch(() => {});
 }
 async function tightSnapshot(code, withMinutes) {
@@ -2766,7 +2706,6 @@ function applyTightSnapshot(code, snap) {
     updatePenguinBadge();
     renderTightAlerts();
   }
-  renderTightCard();
   return fresh;
 }
 let tightScanning = false;
@@ -2870,7 +2809,6 @@ updatePenguinBadge();
 renderAlerts();
 renderSignalAlerts();
 renderTightAlerts();
-renderTightCard();
 }
 function unackedNotifCount() {
 const st = signalAlertsState();
@@ -2888,9 +2826,9 @@ if (!window.__ackDelegated) {
 window.__ackDelegated = true;
 document.addEventListener('click', e => {
 const b = e.target.closest('[data-ack-btn]');
-if (b) { e.stopPropagation(); ackNotif(b.getAttribute('data-ack-btn')); renderAlerts(); renderSignalAlerts(); renderTightAlerts(); renderTightCard(); return; }
+if (b) { e.stopPropagation(); ackNotif(b.getAttribute('data-ack-btn')); renderAlerts(); renderSignalAlerts(); renderTightAlerts(); return; }
 const mb = e.target.closest('[data-notif-more]');
-if (mb) { const k = mb.getAttribute('data-notif-more'); notifListExpanded[k] = !notifListExpanded[k]; if (k === 'sig') renderSignalAlerts(); else if (k === 'tight') renderTightAlerts(); else if (k === 'tightcard') renderTightCard(); else renderAlerts(); return; }
+if (mb) { const k = mb.getAttribute('data-notif-more'); notifListExpanded[k] = !notifListExpanded[k]; if (k === 'sig') renderSignalAlerts(); else if (k === 'tight') renderTightAlerts(); else renderAlerts(); return; }
 if (e.target.closest('.ack-all-btn')) ackAllNotifs();
 });
 }
@@ -5077,7 +5015,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.99（2026-12-24）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.100（2026-12-24）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

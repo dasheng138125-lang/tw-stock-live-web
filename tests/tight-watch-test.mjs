@@ -1,5 +1,6 @@
-// 緊盯 (close-watch) feature (user 2026-12-21): pick watchlist stocks in
-// the card under 查詢股票； 轉強/轉弱 events (intraday signals, verdict
+// 緊盯 (close-watch) feature (user 2026-12-21; eye toggle 2026-12-24):
+// eye at each watch tile's top-right toggles 緊盯 (old picker card
+// removed, 查詢股票 kept); 轉強/轉弱 events (intraday signals, verdict
 // upgrade, score crossing 60/40, MA10 break with 5-min confirmation)
 // notify via the shared ack flow (badge + tab （N） + 我知道了）.
 // Run: node tests/tight-watch-test.mjs
@@ -101,31 +102,42 @@ check('engine: sell signal fires DOWN/signal', eng.sell.join() === 'DOWN/signal/
 check('engine: status line 站上均價線・十日線之上', eng.status.includes('站上均價線') && eng.status.includes('十日線之上'), eng.status);
 check('engine: partial snapshot preserves baseline', eng.preservedNext.score === 59 && eng.preservedNext.pattern === '均線糾結', JSON.stringify(eng.preservedNext));
 
-// ---------- UI: picker + persistence ----------
+// ---------- UI: eye toggle + persistence ----------
 // The SW controllerchange auto-reload can land mid-click and bounce
-// back to the home view; retry the tab click until the chip shows.
+// back to the home view; retry the tab click until the eye shows.
 for (let attempt = 0; attempt < 4; attempt++) {
   await page.click('#tabbar .tab[data-view="watch"]').catch(() => {});
-  const shown = await page.waitForSelector('#tight-picker [data-tight-toggle="2330"]', { timeout: 4000 }).then(() => true).catch(() => false);
+  const shown = await page.waitForSelector('#watch-list [data-tight-eye="2330"]', { timeout: 4000 }).then(() => true).catch(() => false);
   if (shown) break;
-  if (attempt === 3) await page.waitForSelector('#tight-picker [data-tight-toggle="2330"]', { timeout: 10000 });
+  if (attempt === 3) await page.waitForSelector('#watch-list [data-tight-eye="2330"]', { timeout: 10000 });
 }
-check('tight card under query card', await page.evaluate(() => {
-  const q = document.querySelector('#view-watch .watch-side .card').getBoundingClientRect();
-  const t = document.querySelector('#tight-card').getBoundingClientRect();
-  return t.y >= q.y + q.height - 1;
+check('old tight picker card removed, query card kept', await page.evaluate(() =>
+  !document.querySelector('#tight-card') && !document.querySelector('#tight-picker') &&
+  !!document.querySelector('#search-input')));
+check('eye at tile top-right, off = outline + aria-pressed false', await page.evaluate(() => {
+  const tile = document.querySelector('#watch-list .watch-tile[data-code="2330"]');
+  const eye = tile && tile.querySelector('[data-tight-eye="2330"]');
+  if (!tile || !eye) return false;
+  const tr = tile.getBoundingClientRect(), er = eye.getBoundingClientRect();
+  return er.right > tr.right - 16 && er.top < tr.top + 16 &&
+    !eye.classList.contains('on') && eye.getAttribute('aria-pressed') === 'false' &&
+    !!eye.querySelector('svg[fill="none"]');
 }));
-await page.click('#tight-picker [data-tight-toggle="2330"]');
+await page.click('#watch-list [data-tight-eye="2330"]');
 await page.waitForFunction(() => (JSON.parse(localStorage.getItem('twweb_tight_watch') || '[]')).includes('2330'), null, { timeout: 5000 }).catch(() => {});
-check('toggle persists to localStorage', await page.evaluate(() => (JSON.parse(localStorage.getItem('twweb_tight_watch') || '[]')).includes('2330')));
-check('chip highlighted on', await page.evaluate(() => document.querySelector('#tight-picker [data-tight-toggle="2330"]').classList.contains('on')));
-check('tight row rendered', await page.evaluate(() => !!document.querySelector('#tight-list [data-tight-open="2330"]')));
-check('card status notes page-open monitoring', await page.evaluate(() => document.querySelector('#tight-status').textContent.includes('頁面開啟時監控')));
+check('eye toggle persists to localStorage (same tight_watch state)', await page.evaluate(() => (JSON.parse(localStorage.getItem('twweb_tight_watch') || '[]')).includes('2330')));
+check('eye on = filled/highlighted + aria-pressed true, no detail opened', await page.evaluate(() => {
+  const eye = document.querySelector('#watch-list [data-tight-eye="2330"]');
+  return !!eye && eye.classList.contains('on') && eye.getAttribute('aria-pressed') === 'true' &&
+    !eye.querySelector('svg[fill="none"]') &&
+    document.querySelector('#view-watch') && !document.querySelector('#view-watch').classList.contains('hidden');
+}));
 await page.reload({ waitUntil: 'domcontentloaded' });
 await page.waitForFunction(() => typeof window.__tightToggle === 'function', null, { timeout: 15000 });
 await page.click('#tabbar .tab[data-view="watch"]');
-await page.waitForSelector('#tight-picker [data-tight-toggle="2330"].on', { timeout: 10000 }).catch(() => {});
-check('selection persists across reload', await page.evaluate(() => window.__tightCodes().includes('2330')));
+await page.waitForSelector('#watch-list [data-tight-eye="2330"].on', { timeout: 10000 }).catch(() => {});
+check('selection persists across reload (eye still on)', await page.evaluate(() => window.__tightCodes().includes('2330') &&
+  document.querySelector('#watch-list [data-tight-eye="2330"]').classList.contains('on')));
 
 // ---------- events → notifications ----------
 const EPOCH = Math.floor(Date.now() / 1000);
@@ -137,11 +149,8 @@ check('buy fixture on tight stock fires 1 event', fired1.length === 1 && fired1[
 await page.waitForFunction(() => document.title === '（1）達達即時看盤', null, { timeout: 5000 }).catch(() => {});
 check('title （1）after tight event', (await page.title()) === '（1）達達即時看盤', await page.title());
 check('badge 1', await page.evaluate(() => { const b = document.querySelector('.tab-penguin .tab-badge'); return b && b.textContent; }) === '1');
-check('card mini-list shows event with ack btn', await page.evaluate(() =>
-  document.querySelectorAll('#tight-events [data-ack-btn]').length === 1 &&
-  document.querySelector('#tight-events').textContent.includes('緊盯轉強')));
-check('tight row shows 最近訊號', await page.evaluate(() =>
-  document.querySelector('#tight-list [data-tight-open="2330"]').textContent.includes('轉強')));
+check('eye still on after tight event', await page.evaluate(() =>
+  document.querySelector('#watch-list [data-tight-eye="2330"]').classList.contains('on')));
 
 const firedNon = await page.evaluate(fx => window.__tightEvaluate('2317', fx), buyFixture);
 check('same fixture on non-tight stock fires nothing', firedNon.length === 0);
@@ -186,11 +195,14 @@ check('ack-all clears tight too', (await page.title()) === '達達即時看盤' 
 
 // Toggle off: selection empties, event history remains.
 await page.click('#tabbar .tab[data-view="watch"]');
-await page.waitForSelector('#tight-list [data-tight-toggle="2330"]', { timeout: 10000 });
-await page.click('#tight-list [data-tight-toggle="2330"]');
+await page.waitForSelector('#watch-list [data-tight-eye="2330"].on', { timeout: 10000 });
+await page.click('#watch-list [data-tight-eye="2330"]');
 await page.waitForFunction(() => window.__tightCodes().length === 0, null, { timeout: 5000 }).catch(() => {});
 check('toggle off empties selection', await page.evaluate(() => window.__tightCodes().length === 0));
-check('empty state message', await page.evaluate(() => document.querySelector('#tight-list').textContent.includes('尚未緊盯')));
+check('eye back to outline off', await page.evaluate(() => {
+  const eye = document.querySelector('#watch-list [data-tight-eye="2330"]');
+  return !!eye && !eye.classList.contains('on') && eye.getAttribute('aria-pressed') === 'false';
+}));
 check('event history kept after toggle off', await page.evaluate(() => window.__tightState().events.length === 3));
 
 // ---------- desktop placement ----------
@@ -198,12 +210,13 @@ await page.setViewportSize({ width: 1440, height: 900 });
 await page.waitForTimeout(600);
 const desk = await page.evaluate(() => {
   const wl = document.querySelector('#watch-list').getBoundingClientRect();
-  const cards = document.querySelectorAll('#view-watch .watch-side .card');
-  const q = cards[0].getBoundingClientRect(), t = document.querySelector('#tight-card').getBoundingClientRect();
-  return { wlX: wl.x, qX: q.x, qY: q.y, qH: q.height, tX: t.x, tY: t.y, scrollW: document.documentElement.scrollWidth, innerW: window.innerWidth };
+  const q = document.querySelector('#view-watch .watch-side .card').getBoundingClientRect();
+  const eye = document.querySelector('#watch-list [data-tight-eye="2330"]');
+  return { wlX: wl.x, qX: q.x, eye: !!eye, tightCard: !!document.querySelector('#tight-card'),
+    scrollW: document.documentElement.scrollWidth, innerW: window.innerWidth };
 });
-check('1440 tight card right column under query', desk.tX > desk.wlX + 100 && Math.abs(desk.tX - desk.qX) < 3 && desk.tY >= desk.qY + desk.qH - 1, JSON.stringify(desk));
-check('1440 no horizontal scroll (watch+tight)', desk.scrollW <= desk.innerW + 1, JSON.stringify(desk));
+check('1440 query card right column, eye present, no tight card', desk.qX > desk.wlX + 100 && desk.eye && !desk.tightCard, JSON.stringify(desk));
+check('1440 no horizontal scroll (watch+eye)', desk.scrollW <= desk.innerW + 1, JSON.stringify(desk));
 await page.screenshot({ path: path.join(ROOT, 'tests/shot-tight-watch.png') });
 
 await browser.close();

@@ -334,7 +334,7 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
   font-size: 11px; font-weight: 800; white-space: nowrap;
 }
 .score-delta { font-size: 12px; font-weight: 700; }
-.wt-tools { margin-left: auto; display: inline-flex; gap: 3px; }
+.wt-tools { margin-left: 0; display: inline-flex; gap: 3px; }
 .wt-tools button {
   background: var(--card); color: var(--text); border: 1px solid var(--border);
   border-radius: 7px; width: 27px; height: 27px; padding: 0; font-size: 14px; cursor: pointer;
@@ -370,23 +370,19 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
   background: #555b63; color: #e3e6eb; font-size: 11px; font-weight: 800;
 }
 
-/* 緊盯 (close-watch): picker chips + compact rows under 查詢股票. */
+/* 緊盯 (close-watch): eye toggle at each watch tile's top-right
+   (user 2026-12-24; replaces the picker-chips card under 查詢股票）.
+   On = filled amber eye, off = muted outline eye. */
 .watch-side { display: contents; }
-.tight-picker { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
-.tight-chip {
-  border: 1px solid var(--border); background: var(--card2); color: var(--muted);
-  border-radius: 999px; padding: 4px 11px; font-size: 12.5px; cursor: pointer;
-  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.wt-eye {
+  margin-left: auto; flex: 0 0 auto; width: 30px; height: 26px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; border: 1px solid transparent; border-radius: 8px;
+  color: var(--muted); cursor: pointer;
 }
-.tight-chip.on { border-color: var(--amber); color: var(--amber); background: rgba(232,199,102,.13); font-weight: 700; }
-.tight-chip:active { opacity: .75; }
-.tight-row { cursor: pointer; }
-.tight-row .t-price { margin-left: auto; font-weight: 800; white-space: nowrap; }
-.tight-remove {
-  flex: none; font-size: 12px; padding: 3px 10px; border-radius: 999px;
-  border: 1px solid var(--border); background: var(--card2); color: var(--muted); cursor: pointer;
-}
-.tight-events-head { font-size: 13.5px; font-weight: 800; margin: 10px 0 2px; }
+.wt-eye svg { width: 20px; height: 20px; display: block; }
+.wt-eye.on { color: var(--amber); border-color: var(--amber); background: rgba(232,199,102,.16); }
+.wt-eye:active { opacity: .7; }
 
 .nav-pos { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
 .sticky-bar {
@@ -556,7 +552,7 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
   .detail-side .s-mini { width: 88px; }
   .detail-side .s-day { width: 22px; }
 
-  /* Watch view: list left, search + 緊盯 right (sticky column). */
+  /* Watch view: list left, search right (sticky column). */
   #view-watch { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 14px; align-items: start; }
   #view-watch .card { margin-bottom: 0; }
   .watch-side { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 112px; min-width: 0; }
