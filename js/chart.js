@@ -454,16 +454,15 @@
     return segs;
   }
 
-  // X-axis span (minutes) for the intraday chart given elapsed
-  // minutes since session start: 90-min floor (user 2026-12-23 chose
-  // 90 over 60: 60 stretched the early line too wide), +30-min steps with a
-  // 5-min buffer so the live edge never touches the right border,
-  // capped at the 270-min TW session; longer spans (TXF night, US)
-  // pass through unchanged.
+  // X-axis span (minutes) for the intraday chart: original fixed
+  // full-session axis (user 2026-12-23 09:46: 「改成全日軸好了就是
+  // 最原版的，我比較習慣」— progressive 60/90-min axis tried same
+  // morning, felt too wide/stretched, reverted). 270-min TW session;
+  // longer spans (TXF night, US) pass through unchanged. The price
+  // line itself is still 1-min resolution from 09:00.
   function axisMinutes(elapsedMin) {
-    if (!(elapsedMin > 0)) return 90;
-    if (elapsedMin >= 270) return elapsedMin;
-    return Math.min(270, Math.max(90, Math.ceil((elapsedMin + 5) / 30) * 30));
+    if (!(elapsedMin > 0)) return 270;
+    return Math.max(270, elapsedMin);
   }
 
   // ---- intraday minute chart (price + VWAP + prevClose + markers) ----
@@ -499,15 +498,9 @@
       ctx.fillText('分時資料載入中或今日尚無交易', 12, 24);
       return;
     }
-    // Progressive x-axis (user 2026-12-23 09:33 台積電： 「前面五分鐘K
-    // 沒出來的時候先補一分K，現在怎麼都沒出現」): the 1-min points
-    // WERE fetched (resolution=1, 34 pts by 09:33) but the fixed
-    // full-session 270-min axis compressed the first half hour into
-    // ~12% of the width, so the early 1-min line looked like sparse
-    // 5-min steps. Axis now starts at 90 min (user chose 90 over 60,
-    // which stretched too wide) and expands in 30-min
-    // steps as the session progresses; a completed session (last
-    // point 13:30) still spans the full 270.
+    // Full-session x-axis (original; user 2026-12-23 09:46 reverted
+    // the progressive axis tried that morning — too wide, prefers
+    // the original). 1-min points from 09:00 still drawn as fetched.
     const totalMin = axisMinutes(Math.ceil((points[points.length - 1].epochSec - start) / 60));
     canvas.setAttribute('data-minutes-points', String(points.length));
     canvas.setAttribute('data-axis-minutes', String(totalMin));
