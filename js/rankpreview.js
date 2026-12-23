@@ -64,6 +64,22 @@
   function sessionDayStart(endEpoch) {
     return endEpoch - ((endEpoch + 8 * 3600) % 86400) + 9 * 3600;
   }
+  // Price-line value at epoch: bar close interpolated between the
+  // surrounding 5-min bar ends (the exact polyline draw() strokes).
+  // Dots snap to this so their center sits ON the line (user
+  // 2026-12-23 22:51: ±7px buy/sell offset looked detached).
+  function linePriceAt(bars, epoch) {
+    if (!bars.length) return null;
+    if (epoch <= bars[0].endEpoch) return bars[0].close;
+    for (let i = 1; i < bars.length; i++) {
+      if (epoch <= bars[i].endEpoch) {
+        const a = bars[i - 1], b = bars[i];
+        const t = (epoch - a.endEpoch) / Math.max(1, b.endEpoch - a.endEpoch);
+        return a.close + (b.close - a.close) * t;
+      }
+    }
+    return bars[bars.length - 1].close;
+  }
 
   async function loadFeed() {
     if (feed && Date.now() - feedAt < 60000) return feed;
@@ -181,13 +197,15 @@
       ctx.moveTo(X(bars[i - 1].endEpoch), Y(bars[i - 1].close));
       ctx.lineTo(X(bars[i].endEpoch), Y(bars[i].close)); ctx.stroke();
     }
-    // colored dots (shades kept): buy below price, sell above
+    // colored dots (shades kept): center exactly ON the price line
+    // at the signal time (no buy/sell vertical offset).
     for (const s of (e.signals || [])) {
-      if (s.price == null || !s.epochSec) continue;
+      if (!s.epochSec) continue;
       if (s.epochSec < dayStart || s.epochSec > dayStart + 270 * 60 + 300) continue;
       const kind = sigKind(s);
       const x = X(s.epochSec);
-      const y = Math.min(Math.max(Y(s.price) + (s.buy ? 7 : -7), 6), H - 6);
+      const lp = linePriceAt(bars, s.epochSec);
+      const y = Math.min(Math.max(Y(lp != null ? lp : s.price), 5), H - 5);
       ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2);
       ctx.fillStyle = dotColor(kind); ctx.fill();
       ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 1; ctx.stroke();
@@ -275,4 +293,5 @@
   window.__rankInlineAttach = attach; // test hook
   window.__rankInlineDayStart = sessionDayStart; // test hook
   window.__rankTopSignals = topSignals; // test hook
+  window.__rankLinePriceAt = linePriceAt; // test hook
 })();

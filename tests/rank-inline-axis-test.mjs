@@ -68,5 +68,35 @@ const many = top(Array.from({length: 12}, (_, i) => ({ buy: true, price: i, epoc
 check('topSignals caps at latest 8, still ascending',
   many.length === 8 && many.map(s => s.price).join(',') === '4,5,6,7,8,9,10,11',
   many.map(s => s.price).join(','));
+// Dots ON the price line (user 2026-12-23 22:51: ±7px offset looked
+// detached). linePriceAt must equal the stroked polyline value at the
+// signal epoch, so dot center y == line y (0px, not ±7).
+const linePriceAt = globalThis.__rankLinePriceAt;
+check('linePriceAt exposed', typeof linePriceAt === 'function');
+for (const code of ['3023', '6139']) {
+  const e = feed.signalsByCode[code];
+  if (!e || !e.bars5.length) continue;
+  const bars = e.bars5.filter(b => b.close != null);
+  const H = 68, padT = 7, padB = 7;
+  const prev = parseFloat(e.prevClose) || bars[0].close;
+  let lo = Math.min(prev, ...bars.map(b => Math.min(b.close, b.vwap || b.close)));
+  let hi = Math.max(prev, ...bars.map(b => Math.max(b.close, b.vwap || b.close)));
+  const span = (hi - lo) || hi * 0.01; lo -= span * 0.14; hi += span * 0.14;
+  const Y = p => padT + (hi - p) / (hi - lo) * (H - padT - padB);
+  const dayStart = dayStartOf(bars[0].endEpoch);
+  const dots = (e.signals || []).filter(s =>
+    s.epochSec >= dayStart && s.epochSec <= dayStart + 270 * 60 + 300);
+  // Independent polyline interpolation for comparison.
+  const polyY = ep => {
+    if (ep <= bars[0].endEpoch) return Y(bars[0].close);
+    for (let i = 1; i < bars.length; i++) if (ep <= bars[i].endEpoch) {
+      const a = bars[i - 1], b = bars[i];
+      return Y(a.close + (b.close - a.close) * (ep - a.endEpoch) / (b.endEpoch - a.endEpoch));
+    }
+    return Y(bars[bars.length - 1].close);
+  };
+  const maxDiff = Math.max(...dots.map(s => Math.abs(Y(linePriceAt(bars, s.epochSec)) - polyY(s.epochSec))));
+  check(code + ' dot center on price line (<1px)', maxDiff < 1, 'maxDiff=' + maxDiff.toFixed(2) + 'px');
+}
 console.log(`\n${pass} pass / ${fail} fail`);
 process.exit(fail ? 1 : 0);
