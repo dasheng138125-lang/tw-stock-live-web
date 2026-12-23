@@ -946,181 +946,6 @@
     return { score, dataDate: liveBars[liveBars.length - 1].date, baseTotal: base.total,
       breadthPct: breadth, savedAt: Date.now() };
   }
-  // 大盤風報比 (user 2026-12-22: 「風報比如果越變成低風報比，就代表
-  // 壓力又要到了」): same engine/methodology as stocks (isIndex
-  // verdict: upside to 前高/季線壓力 vs downside to 十日線 stop).
-  // Returns {advice, series:[{date,rr}], dataDate} or null.
-  let indexRRCache = { key: '', value: null };
-  function indexRiskReward(bars) {
-    if (!bars || bars.length < 70) return null;
-    const liveBars = window.LiveJudge.completedBars(bars);
-    if (liveBars.length < 70) return null;
-    const key = liveBars[liveBars.length - 1].date + '|' + liveBars.length;
-    if (indexRRCache.key === key && !inSession()) return indexRRCache.value;
-    const rrAt = end => {
-      const slice = liveBars.slice(0, end);
-      const ind = window.Indicators.compute(slice);
-      const score = window.BullBear.scoreIndex(slice, ind);
-      const v = window.PatternVerdict.analyze(slice, ind, score, null, false, true);
-      return v && v.priceAdvice ? v.priceAdvice : null;
-    };
-    let advice = rrAt(liveBars.length);
-    // Series RR computed directly (mirror of priceAdvice target/stop
-    // logic) so NOBUY days still plot — compression toward pressure
-    // is exactly what the user wants to see; below MA10 plots 0.
-    const closes = liveBars.map(b => b.close);
-    const ma10s = window.Indicators.sma(closes, 10);
-    const ma60s = window.Indicators.sma(closes, 60);
-    const directRR = i => {
-      const price = closes[i], ma10 = ma10s[i];
-      if (!price || !ma10) return null;
-      if (price <= ma10) return 0;
-      const prior = liveBars.slice(Math.max(0, i - 20), i);
-      const priorHigh = prior.length ? Math.max(...prior.map(b => b.high)) : null;
-      const priorLow = prior.length ? Math.min(...prior.map(b => b.low)) : null;
-      let target;
-      if (priorHigh != null && price > priorHigh && priorLow != null) {
-        target = Math.min(priorHigh + (priorHigh - priorLow), priorHigh * 1.25);
-      } else {
-        const cands = [];
-        if (priorHigh != null && priorHigh > price) cands.push(priorHigh);
-        if (ma60s[i] != null && ma60s[i] > price) cands.push(ma60s[i]);
-        const near = cands.length ? Math.min(...cands) : null;
-        target = near != null && near / price - 1 <= 0.20 ? near : price * 1.15;
-      }
-      return (target - price) / (price - ma10);
-    };
-    if (!advice || advice.riskRewardRatio == null) {
-      const i = liveBars.length - 1;
-      advice = { riskRewardRatio: directRR(i), stopPrice: ma10s[i],
-        riskRewardTargetPrice: null, riskRewardTargetKind: null };
-    }
-    const series = [];
-    for (let i = Math.max(69, liveBars.length - 60); i < liveBars.length; i++) {
-      series.push({ date: liveBars[i].date, rr: directRR(i) });
-    }
-    // Live re-price: intraday index moves compress/expand RR vs the
-    // fixed target/stop, so the <2:1 pressure alert can cross
-    // during the session (feed indexRR carries the same calc).
-    let liveRR = advice ? advice.riskRewardRatio : null;
-    let livePrice = liveBars[liveBars.length - 1].close;
-    const tq = quoteOf('t00');
-    if (advice && advice.stopPrice && advice.riskRewardTargetPrice && tq && tq.price > 0) {
-      livePrice = tq.livePrice ?? tq.price;
-      liveRR = livePrice > advice.stopPrice
-        ? (advice.riskRewardTargetPrice - livePrice) / (livePrice - advice.stopPrice) : 0;
-    }
-    if (feedFresh() && S.feed.market && S.feed.market.indexRR && S.feed.market.indexRR.rr != null) {
-      liveRR = S.feed.market.indexRR.rr;
-      livePrice = S.feed.market.indexRR.price;
-    }
-    const value = { advice, series, dataDate: liveBars[liveBars.length - 1].date, liveRR, livePrice };
-    indexRRCache = { key, value };
-    return value;
-  }
-  function indexRRHtml(bars, canvasId) {
-    const r = indexRiskReward(bars);
-    if (!r || !r.advice || (r.liveRR == null && r.advice.riskRewardRatio == null)) {
-      return '<div class="note">大盤風報比：資料不足（指數日K未齊）</div>';
-    }
-    const a = r.advice, rr = r.liveRR != null ? r.liveRR : a.riskRewardRatio;
-    const low = rr < 2;
-    const line = rr < 1 ? '風報比低・上方壓力近，追價空間小'
-      : rr < 2 ? '風報比偏低・接近上方壓力，追價要保守'
-      : '風報比達 2:1・上方空間相對充足';
-    return '<div class="index-rr"><span class="rr-badge' + (low ? ' low' : '') + '">' +
-      (low ? '低 ' : '') + '大盤風報比 ' + rr.toFixed(1) + ':1</span>' +
-      '<span class="note">' + line +
-      (a.riskRewardTargetPrice ? '・壓力 ' + esc(a.riskRewardTargetKind || '') + ' ' + Fmt.price(a.riskRewardTargetPrice) : '') +
-      (a.stopPrice ? '・止損參考十日線 ' + Fmt.price(a.stopPrice) : '') +
-      '・資料日 ' + Fmt.dateSlash(r.dataDate) + '（虛擬參考・非投資建議）</span></div>' +
-      '<canvas class="rr-spark" id="' + canvasId + '" title="近60日大盤風報比走勢（2:1為門檻線）"></canvas>' +
-      '<div class="note">近60日風報比走勢：往下壓縮＝越接近壓力；虛線為 2:1 門檻。</div>';
-  }
-  function drawIndexRRSpark(canvasId, bars) {
-    const c = $(canvasId);
-    if (!c) return;
-    const r = indexRiskReward(bars);
-    if (!r) return;
-    const dpr = window.devicePixelRatio || 1;
-    const w = c.clientWidth, h = c.clientHeight;
-    if (!w || !h) return;
-    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
-    const ctx = c.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    const pts = r.series.filter(p => p.rr != null && isFinite(p.rr));
-    if (pts.length < 2) return;
-    const maxV = Math.max(2.5, ...pts.map(p => p.rr));
-    const xOf = i => 4 + i / (r.series.length - 1) * (w - 8);
-    const yOf = v => 3 + (maxV - Math.min(v, maxV)) / maxV * (h - 6);
-    ctx.strokeStyle = 'rgba(232,199,102,0.7)'; ctx.setLineDash([4, 4]);
-    ctx.beginPath(); ctx.moveTo(4, yOf(2)); ctx.lineTo(w - 4, yOf(2)); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.strokeStyle = '#58a6ff'; ctx.lineWidth = 1.4; ctx.beginPath();
-    let started = false;
-    r.series.forEach((p, i) => {
-      if (p.rr == null) { started = false; return; }
-      const x = xOf(i), y = yOf(p.rr);
-      if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
-    });
-    ctx.stroke();
-    const last = pts[pts.length - 1];
-    ctx.fillStyle = last.rr < 2 ? '#E8C766' : '#3FB950';
-    ctx.beginPath(); ctx.arc(xOf(r.series.length - 1), yOf(last.rr), 3, 0, 7); ctx.fill();
-    c.setAttribute('data-rr-points', String(pts.length));
-    c.setAttribute('data-rr-last', last.rr.toFixed(2));
-  }
-  function renderHomeRR() {
-    const el = $('home-rr');
-    if (!el || !S.indexBars.length) return;
-    el.innerHTML = indexRRHtml(S.indexBars, 'home-rr-spark');
-    drawIndexRRSpark('home-rr-spark', S.indexBars);
-    evaluateIndexRRAlert();
-  }
-  // 大盤風報比警示 (user 2026-12-22: 「低於二比一，就要特別幫我設
-  // 警示，代表壓力可能快到了」): fires on crossing below 2:1, once
-  // per crossing, re-arms after recovering ≥2:1. Already below at
-  // first load today -> board state + silent list record, no toast
-  // spam. Ack/badge/title via the signal-alerts pipeline.
-  function evaluateIndexRRAlert() {
-    const r = indexRiskReward(S.indexBars);
-    if (!r || r.liveRR == null) return;
-    const rr = r.liveRR;
-    const today = D.todayIso();
-    let st = LS.get('index_rr_alert_state', null);
-    if (!st || st.date !== today) st = { date: today, lastRR: null, alerted: false };
-    const prev = st.lastRR;
-    st.lastRR = rr;
-    LS.set('index_rr_alert_state', st);
-    if (rr >= 2) return; // armed
-    if (prev != null && prev < 2) return; // still below, already handled
-    const a = r.advice;
-    const desc = '大盤風報比 ' + rr.toFixed(1) + ':1（低於2:1）・上方壓力近' +
-      '・指數 ' + Fmt.price(r.livePrice) +
-      (a && a.riskRewardTargetPrice ? '・壓力 ' + esc(a.riskRewardTargetKind || '') + ' ' + Fmt.price(a.riskRewardTargetPrice) : '') +
-      (a && a.stopPrice ? '・支撐十日線 ' + Fmt.price(a.stopPrice) : '') +
-      '・資料日 ' + Fmt.dateSlash(r.dataDate);
-    const crossing = prev != null && prev >= 2;
-    const rec = { code: 't00', name: '加權指數', side: 'SELL', type: '大盤風報比警示',
-      epochSec: D.nowSec(), time: TT.hms(D.nowSec()).slice(0, 5), price: r.livePrice,
-      desc, stop: a ? a.stopPrice : null, target: a ? a.riskRewardTargetPrice : null,
-      rr, seen: false, indexRR: true,
-      replay: !crossing, countsUnread: crossing };
-    rec.id = 'indexrr|' + today + '|' + rec.time;
-    const alerts = signalAlertsState();
-    if (alerts.list.some(x => x.id === rec.id)) return;
-    alerts.list.push(rec);
-    LS.set('signal_alerts', alerts);
-    if (crossing) {
-      toast('⚠️ ' + desc + '（虛擬參考）');
-      if ('Notification' in window && Notification.permission === 'granted') {
-        try { new Notification('大盤風報比警示', { body: desc + '・虛擬參考，非投資建議' }); } catch (e) {}
-      }
-    }
-    updatePenguinBadge();
-    renderSignalAlerts();
-  }
   function computeMarketScore() {
     const out = marketScoreFromBars(S.indexBars);
     if (!out) return null;
@@ -1143,7 +968,6 @@
     S.indexBars = bars;
     S.indexBarsStale = !!stale;
     computeMarketScore();
-    renderHomeRR();
     if (homePeriod !== 'min' && !$('view-home').classList.contains('hidden')) renderHomeChart().catch(() => {});
     return true;
   }
@@ -1326,7 +1150,6 @@
         (S.indexBarsStale ? '・顯示快取（背景更新中）' : '・更新於 ' + TT.hms(D.nowSec()));
     }
     renderHomeBreadth();
-    renderHomeRR();
   }
   async function renderHomeBreadth() {
     const box = $('home-breadth');
@@ -2164,7 +1987,7 @@ if (!st || st.date !== D.todayIso()) return { date: D.todayIso(), list: [] };
 // Backfill id/epochSec on records stored before replay (id = sigNotifId,
 // epochSec derived from the HH:MM bar-end time) so merge-by-id dedupes
 // them against replayed signals instead of duplicating.
-st.list = st.list.filter(a => !(a.early && a.side === 'SELL')); // 搶賣 removed v1.1.44 (long-only)
+st.list = st.list.filter(a => !(a.early && a.side === 'SELL') && !a.indexRR); // 大盤風報比警示 removed 2026-12-23 // 搶賣 removed v1.1.44 (long-only)
 for (const a of st.list) {
 if (!a.id) a.id = sigNotifId(a);
 if (a.epochSec == null && a.time) {
@@ -4614,7 +4437,6 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
           '<canvas class="chart" id="k-canvas"></canvas><div class="ohlc-readout" id="ohlc-readout"></div></div>';
         const idxSide = $('index-side');
         if (idxSide) idxSide.innerHTML =
-          '<div class="card"><div class="card-head"><h2>大盤風報比</h2></div>' + indexRRHtml(bars, 'idx-rr-spark') + '</div>' +
           '<div class="card"><div class="card-head"><h2>老王線型評比（指數）</h2></div>' + verdictHtml(verdict) + '</div>' +
           '<div class="card">' + scoreCardHtml('大盤多空評分（0–100）', score, liveBars.length ? liveBars[liveBars.length - 1].date : null) + '</div>';
         S.chart = window.KChart.create($('k-canvas'), {
@@ -4624,7 +4446,6 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
         S.chart.setData(chartBars, { stopPrice: adv ? adv.stopPrice : null,
           targetPrice: adv ? adv.targetPrice : null,
           breakoutTargetPrice: adv ? adv.breakoutTargetPrice : null });
-        drawIndexRRSpark('idx-rr-spark', bars);
         return true;
       };
       // Cache-first paint, then live refresh in place (never a stuck 載入中）.
@@ -4655,7 +4476,6 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
             '<canvas class="chart" id="k-canvas"></canvas><div class="ohlc-readout" id="ohlc-readout"></div></div>';
           const otcSide = $('index-side');
           if (otcSide) otcSide.innerHTML =
-            '<div class="card"><div class="card-head"><h2>櫃買風報比</h2></div>' + indexRRHtml(bars, 'idx-rr-spark') + '</div>' +
             '<div class="card"><div class="card-head"><h2>老王線型評比（指數）</h2></div>' + verdictHtml(verdict) + '</div>' +
             '<div class="card">' + scoreCardHtml('櫃買多空評分（0–100）', score, liveBars[liveBars.length - 1].date) + '</div>';
           S.chart = window.KChart.create($('k-canvas'), {
@@ -4665,8 +4485,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
           S.chart.setData(chartBars, { stopPrice: adv ? adv.stopPrice : null,
             targetPrice: adv ? adv.targetPrice : null,
             breakoutTargetPrice: adv ? adv.breakoutTargetPrice : null });
-          drawIndexRRSpark('idx-rr-spark', bars);
-        } else {
+          } else {
           $('index-body').innerHTML = '<div class="card"><div class="note">櫃買指數日K資料來源未開放（TPEx 封鎖跨站讀取），僅顯示分時走勢。</div></div>';
         }
       } catch (e) {
@@ -4890,7 +4709,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.60（2026-12-23）・台指期電子盤分時圖改夜盤軸：15:00–05:00（840分鐘，標籤15/17/19/21/23/01/03/05），不再用09:00日盤軸把夜盤資料擠在右邊；日盤不變・排行名稱不再被壓縮截斷：名稱欄保留最小寬度（藥華藥/合勤控/元大台灣50反1完整顯示），近3月小圖與價格/開口欄改可收縮、桌機雙欄排行同步調整，手機開口列名稱欄加寬・移除策略紙上驗證卡（使用者驗證完畢、不要卡在頁面上；伺服器帳本保留）・開口排行拆兩列：排行切換改為成交值｜分數｜漲幅｜開口多｜開口空，多方/空方開口各一榜、點選比較快（舊「開口」選擇自動對應開口多）・手機排行列修正：開口模式多一欄後手機寬度名稱被壓消失，窄寬度縮小小圖/開口/價格欄、名稱欄保留最小寬度，名稱/代號/開口%/價格/評分不再重疊・開口排行：排行切換新增「開口」——多方/空方開口（五分MA5與均價線開口%）分開排、由小到大（開口剛打開的排前面，擴很大的已經跑掉買不到），開口<0.2%未打開不列、0.4–1.5%標甜蜜帶，資料來自伺服器掃描每班更新・分時圖時間軸改回全日軸（最原版270分鐘，使用者比較習慣；漸進軸試行後撤回，一分K資料線不變）・搶買推播取消風報比門檻：攻擊量＋科技股即推（風報比低也直接推，早上機會一閃即逝；中磊12/23風報比0.71的搶買原本被擋下），風報比仍顯示在理由與低標記，卡位/買點/加碼買維持2:1・標記排版優化：買點類標籤（買/搶買/加碼買）一律在價格下方、賣點類（賣/縮賣/觀察）一律在上方，擠在一起時自動分層錯開加引線、不再重疊蓋住圖例・修正搶買隔天消失：攻擊量分母改以顯示盤面日期為準（原以今天為準，隔天早上看昨日走勢時分母變成昨日全日量、預估量倍數被壓到1.5倍以下，華星光12/22 09:19搶買被吃掉），詳情頁頭量增/預估量同步修正・開口擴大第二次買點＋洗盤抑制：五分MA5與均價線開口擴大到≥1%且持續擴大創當日新高時，第一次買點後新增橘色「加碼買」提醒（科技股＋風報比≥2:1才推播，回放標回放不推）；重複買點開口未擴大者標「開口未擴大・洗盤」只列清單不推播（華星光12/22開口擴到3.2%有加碼買、華通開口僅0.98%走平重複買點被抑制）；開口縮小賣出提醒：開口曾擴大後縮到峰值一半以下提醒賣出（神達12/22開口峰值1.23%、12:10縮至0.52%提醒，早於12:15賣點），自選/持股/精選才推播；開口訊號推播僅限科技股，非科技只列清單・分時線紅綠分段：分時價格線高於昨收畫紅色、低於昨收畫綠色，穿越昨收虛線處自動切換，同一天紅綠相間（聯發科 12/22 上午紅、下午綠），個股/指數/美股分時圖同步・移除搶賣：開盤搶先只留搶買（做多專注），圖上標記/詳情清單/盤中訊號通知/回放覆蓋皆不再顯示搶賣，一般五分賣點不變・搶買淡紅標籤與深紅買點一眼區分・搶買進盤中訊號通知：開盤搶買全池列入企鵝頁盤中訊號通知清單（淡紅「搶買」標籤（與深紅買點區分；搶賣已移除，專注做多）、理由標攻擊量倍數、我知道了/更多/分頁計數同一套）；推播鐵則：預估量達昨日量1.5倍（攻擊量）＋科技股＋風險報酬比≥2:1才推，未達攻擊量只列清單標「量未達攻擊量」不推不計未讀，回放標「回放」・大盤風報比警示：大盤風報比跌破2:1時跳警示（壓力可能快到了，含指數點位/壓力/支撐，進通知清單可按我知道了，分頁標題計數；回到2:1以上重新待命，今天一開頁就低於2:1只顯示狀態不跳通知）・大盤風報比：總覽大盤走勢下方與指數詳情新增大盤風報比（與個股同一套算法：上方前高/季線壓力空間÷跌到十日線風險，低於2:1標「低」並提示壓力近），附近60日風報比走勢小圖（往下壓縮＝越接近壓力，虛線為2:1門檻），指數日K同步畫停利/止損線・搶買攻擊量門檻：開盤搶先買點新增攻擊量條件——觸發當下預估量須達昨日實際量1.5倍才成立（預估量=累計量÷量能節奏推估全日，與量比同一套曲線；搶賣不變），訊號理由會標預估量約昨日幾倍・分時圖成交量＋預估量：個股/指數/美股分時圖下方新增每分鐘成交量柱（紅漲綠跌、刻度為98百分位避免收盤競價爆量壓扁盤中量能）；詳情頁頭盤中顯示預估量（累計量÷典型量能節奏推估全日，與評分量比同一套節奏曲線，附約昨日倍數與量比，09:30前顯示區間並標早期預估波動大，收盤後顯示實際總量）・開盤搶先（1分K補空窗）：09:00–09:25 用一分K抓早期轉強/轉弱（一分突破開盤區間、一分MA5站上均價線守住，含防追高門檻：距均價線≤1.5%、漲幅≤4%、3分鐘動能≥0.5%），09:25後維持五分K，後續五分訊號只作「五分確認」不重複通知；搶先買點通知限科技股且風險報酬比≥2:1，圖上以淡紅「搶買」/淡綠「搶賣」標記，事後回放標記不跳通知不計未讀（虛擬參考・非投資建議）・開盤分時圖修正：開盤初期今日分線不足 5 根時不再誤顯示昨日走勢，詳情分時圖盤中每 45 秒自動更新，今日資料未到時標示更新中・伺服器企鵝只買科技股：買進限電子八大類（依官方產業別），取消非科技股・高分例外、無產業資料不買，明日策略預覽同步只列科技股預計買進（舊預覽自動重算）；本機企鵝與 App 企鵝不變・伺服器企鵝改 09:15 開始操作：決策掃描 09:15–13:00 每 5 分鐘共 46 班與卡位提醒同步（原 09:30 起 43 班），交易窗 09:15–13:35、只用掃描當下看到的價格、錯過班次標未執行不補單、漲停不追；本機企鵝與 App 企鵝不變・策略紙上驗證：企鵝頁新增「策略紙上驗證」卡，A 原策略（價格×均價線）與 C 合併策略（價格穿越＋五分MA確認）以相同進出場規則（訊號K棒收盤進場、反向訊號/停損-3%/停利+6%/13:25出場、含手續費與當沖稅、買訊風報比<1不進場）在伺服器即時紙上對跑 10 個交易日，顯示交易數/勝率/平均報酬/日等權複利/最大回撤與今日交易明細，錯過班次不補單；紙上驗證・虛擬・非投資建議・五分MA5×均價線訊號：新增「五分MA站上/跌破均價線」盤中訊號——5 分 K 的 MA5 穿越均價線才確認（最早 09:30），價格已先穿越時 MA 穿越只作「五分MA確認」不重複通知，盤整中的價格穿越被 MA 確認即升級通知（鴻海 12/21 09:45 買點於 09:55 被五分MA確認，較原後續突破確認 10:05 更早）；同受盤整洗盤/反轉加強/風報比門檻，中華電盤整日通知數不增加；個股分時圖訊號開啟時橘線為五分MA5・低風報比標記首載即顯示：修正「低」字要點進個股才出現的問題——舊評分快取（無風報比欄位）不再沿用、自動重算補齊，伺服器同步資料新增全池風報比，開頁即標示，不必等本機評分算完・自選低風報比標記：自選股磚名稱前加「低」字代表目前價位建議風險報酬比低於 2:1（與排行同一規則：點按/停留可看比率，評分算完後顯示，資料不足不標）・排行低風報比標記：成交值/分數/漲幅排行中，名稱前加「低」字代表目前價位建議風險報酬比低於 2:1（點按/停留可看比率，評分算完後顯示，資料不足不標）・排行切換：成交值排行旁新增「成交值｜分數｜漲幅」切換（分數＝前200池依評分高至低，評分未出/資料不足排最後；漲幅＝依今日漲幅排序；選過的模式會記住當預設）・緊急修正：首次開啟時若股票清單抓取被中斷，排行池可能整天只剩上櫃股（已修正：清單快取改以成交值覆蓋率驗收、異常快取自動重抓、上市候選為零時自動重試）；美股評分修復（FinMind 美股欄位大小寫不符導致評分永遠載入中，現已正常顯示並快取）；法人資料未發布日改為 30 分鐘內只探測一次，不再重複抓取；上櫃快照索引與結算報價去重，開頁更省流量・效能瘦身：伺服器同步改依 5 分鐘發布節奏輪詢（盤中 2 分鐘、盤外 5 分鐘、背景分頁不抓）、評分只在完成K棒變化時重算（盤中僅更新形成K棒）、詳情切換只抓該檔報價、非顯示頁面不重繪、開頁先讀伺服器精選省去本機重算、美股報價合併抓取、分線快取延長、融券/主力/EPS 加快取；移除抓不到的期貨卡（期交所來源未開放跨站讀取）・盤整訊號突破升級：盤整區間的均價線穿越訊號若 60 分鐘內順勢走出 ≥1% 且未跌回均價線另一側，升級為「後續突破確認」卡位點並通知（區間門檻改依時間分級 1.0%/1.2%/1.5%，早盤不再誤埋真突破；鴻海 09:45 買點於 10:05 升級確認）・改名「達達即時看盤」：網站品牌、標題與分享卡同步更名，補上搜尋引擎說明（meta/robots/sitemap）讓 Google 找得到，網址不變・企鵝掃描狀態分清楚：企鵝頁新增「伺服器掃描（定時執行・不需開頁面）」區塊，顯示伺服器卡位（46 班）與企鵝（43 班）每班已執行/未執行與上次/下次時間；本機掃描格改名「本機企鵝掃描（頁面開啟才執行）」，伺服器企鵝啟動後本機紀錄收進「本機企鵝（舊）」；伺服器企鵝啟動前的班次標「待啟動」不算未執行；伺服器資料逾時顯示「伺服器資料未到・本機模式」・盤後K棒快取：收盤後官方日K未發布前，今日K棒以收盤價暫代並存入快取（金色虛框標示），抓不到資料時用快取顯示，官方資料到達後自動替換，隔天早上重開也還在・伺服器同步掃描：伺服器每 5 分鐘掃描發布共用資料，所有裝置看到同一份精選/卡位/訊號/企鵝（伺服器企鵝 12/22 09:30 啟動），伺服器資料逾時自動退回本機計算並標示・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數/卡位提醒僅科技股（電子八大類，依證交所/櫃買官方產業別，無產業資料者不提醒並註記檔數）/通知清單只顯示最新 10 則，其餘收在「更多」裡，未讀藏在更多裡時按鈕會註記未讀數/緊盯：自選頁查詢下方挑特別關注的股票，轉強/轉弱（盤中訊號、型態轉強、評分站上60/跌破40、跌破十日線）即時通知，企鵝頁有緊盯通知清單/訊號跨裝置一致：盤中訊號與緊盯訊號事件依當日全部分線重算合併，晚開頁面也重建同一份清單，10 分鐘前的舊訊號只列清單不跳通知；精選範圍釘在基準日快照；企鵝成交與卡位提醒仍以掃描當下為準、錯過不補單/盤中訊號通知僅科技股（電子八大類，依官方產業別，無產業資料者不通知並註記檔數；緊盯通知不受篩選影響，個股詳情盤中標記照常顯示/當沖精選五檔已移除（2026-12-21 使用者：參考性不大）/盤中訊號品質門檻：反向訊號 30 分鐘內需量比 ≥2.5× 且收盤離均價線 ≥0.3% 才確認；當日區間門檻依時間分級（10:00 前 1.0%、11:00 前 1.2%、之後 1.5%）且貼著均價線的穿越訊號屬盤整洗盤，只在個股圖灰色標記、不進盤中/緊盯通知，真突破區間（收盤超出當日高低點 ≥0.3%）才通知；盤整穿越後 60 分鐘內順勢 ≥1% 且未跌回均價線另一側者升級為後續突破確認卡位點並通知；買訊風險報酬比 <1:1 只列清單標「風報比低」，不計未讀不跳通知；盤整日交替訊號 ≥4 次時詳情清單頂部顯示盤整洗盤摘要/掃描池擴大為成交值前200（卡位提醒、企鵝候選、大戶比對、每日精選與成交值排行皆為前200；今日精選存檔不變，下一輪重算起用前200池）。';
+    $('about-version').textContent = '網頁版 v1.1.61（2026-12-23）・移除大盤風報比（使用者：參考性不大）：總覽風報比區塊/60日走勢小圖、指數詳情風報比卡、低於2:1警示全移除，個股風報比與低標記不變・台指期電子盤分時圖改夜盤軸：15:00–05:00（840分鐘，標籤15/17/19/21/23/01/03/05），不再用09:00日盤軸把夜盤資料擠在右邊；日盤不變・排行名稱不再被壓縮截斷：名稱欄保留最小寬度（藥華藥/合勤控/元大台灣50反1完整顯示），近3月小圖與價格/開口欄改可收縮、桌機雙欄排行同步調整，手機開口列名稱欄加寬・移除策略紙上驗證卡（使用者驗證完畢、不要卡在頁面上；伺服器帳本保留）・開口排行拆兩列：排行切換改為成交值｜分數｜漲幅｜開口多｜開口空，多方/空方開口各一榜、點選比較快（舊「開口」選擇自動對應開口多）・手機排行列修正：開口模式多一欄後手機寬度名稱被壓消失，窄寬度縮小小圖/開口/價格欄、名稱欄保留最小寬度，名稱/代號/開口%/價格/評分不再重疊・開口排行：排行切換新增「開口」——多方/空方開口（五分MA5與均價線開口%）分開排、由小到大（開口剛打開的排前面，擴很大的已經跑掉買不到），開口<0.2%未打開不列、0.4–1.5%標甜蜜帶，資料來自伺服器掃描每班更新・分時圖時間軸改回全日軸（最原版270分鐘，使用者比較習慣；漸進軸試行後撤回，一分K資料線不變）・搶買推播取消風報比門檻：攻擊量＋科技股即推（風報比低也直接推，早上機會一閃即逝；中磊12/23風報比0.71的搶買原本被擋下），風報比仍顯示在理由與低標記，卡位/買點/加碼買維持2:1・標記排版優化：買點類標籤（買/搶買/加碼買）一律在價格下方、賣點類（賣/縮賣/觀察）一律在上方，擠在一起時自動分層錯開加引線、不再重疊蓋住圖例・修正搶買隔天消失：攻擊量分母改以顯示盤面日期為準（原以今天為準，隔天早上看昨日走勢時分母變成昨日全日量、預估量倍數被壓到1.5倍以下，華星光12/22 09:19搶買被吃掉），詳情頁頭量增/預估量同步修正・開口擴大第二次買點＋洗盤抑制：五分MA5與均價線開口擴大到≥1%且持續擴大創當日新高時，第一次買點後新增橘色「加碼買」提醒（科技股＋風報比≥2:1才推播，回放標回放不推）；重複買點開口未擴大者標「開口未擴大・洗盤」只列清單不推播（華星光12/22開口擴到3.2%有加碼買、華通開口僅0.98%走平重複買點被抑制）；開口縮小賣出提醒：開口曾擴大後縮到峰值一半以下提醒賣出（神達12/22開口峰值1.23%、12:10縮至0.52%提醒，早於12:15賣點），自選/持股/精選才推播；開口訊號推播僅限科技股，非科技只列清單・分時線紅綠分段：分時價格線高於昨收畫紅色、低於昨收畫綠色，穿越昨收虛線處自動切換，同一天紅綠相間（聯發科 12/22 上午紅、下午綠），個股/指數/美股分時圖同步・移除搶賣：開盤搶先只留搶買（做多專注），圖上標記/詳情清單/盤中訊號通知/回放覆蓋皆不再顯示搶賣，一般五分賣點不變・搶買淡紅標籤與深紅買點一眼區分・搶買進盤中訊號通知：開盤搶買全池列入企鵝頁盤中訊號通知清單（淡紅「搶買」標籤（與深紅買點區分；搶賣已移除，專注做多）、理由標攻擊量倍數、我知道了/更多/分頁計數同一套）；推播鐵則：預估量達昨日量1.5倍（攻擊量）＋科技股＋風險報酬比≥2:1才推，未達攻擊量只列清單標「量未達攻擊量」不推不計未讀，回放標「回放」・大盤風報比警示：大盤風報比跌破2:1時跳警示（壓力可能快到了，含指數點位/壓力/支撐，進通知清單可按我知道了，分頁標題計數；回到2:1以上重新待命，今天一開頁就低於2:1只顯示狀態不跳通知）・大盤風報比：總覽大盤走勢下方與指數詳情新增大盤風報比（與個股同一套算法：上方前高/季線壓力空間÷跌到十日線風險，低於2:1標「低」並提示壓力近），附近60日風報比走勢小圖（往下壓縮＝越接近壓力，虛線為2:1門檻），指數日K同步畫停利/止損線・搶買攻擊量門檻：開盤搶先買點新增攻擊量條件——觸發當下預估量須達昨日實際量1.5倍才成立（預估量=累計量÷量能節奏推估全日，與量比同一套曲線；搶賣不變），訊號理由會標預估量約昨日幾倍・分時圖成交量＋預估量：個股/指數/美股分時圖下方新增每分鐘成交量柱（紅漲綠跌、刻度為98百分位避免收盤競價爆量壓扁盤中量能）；詳情頁頭盤中顯示預估量（累計量÷典型量能節奏推估全日，與評分量比同一套節奏曲線，附約昨日倍數與量比，09:30前顯示區間並標早期預估波動大，收盤後顯示實際總量）・開盤搶先（1分K補空窗）：09:00–09:25 用一分K抓早期轉強/轉弱（一分突破開盤區間、一分MA5站上均價線守住，含防追高門檻：距均價線≤1.5%、漲幅≤4%、3分鐘動能≥0.5%），09:25後維持五分K，後續五分訊號只作「五分確認」不重複通知；搶先買點通知限科技股且風險報酬比≥2:1，圖上以淡紅「搶買」/淡綠「搶賣」標記，事後回放標記不跳通知不計未讀（虛擬參考・非投資建議）・開盤分時圖修正：開盤初期今日分線不足 5 根時不再誤顯示昨日走勢，詳情分時圖盤中每 45 秒自動更新，今日資料未到時標示更新中・伺服器企鵝只買科技股：買進限電子八大類（依官方產業別），取消非科技股・高分例外、無產業資料不買，明日策略預覽同步只列科技股預計買進（舊預覽自動重算）；本機企鵝與 App 企鵝不變・伺服器企鵝改 09:15 開始操作：決策掃描 09:15–13:00 每 5 分鐘共 46 班與卡位提醒同步（原 09:30 起 43 班），交易窗 09:15–13:35、只用掃描當下看到的價格、錯過班次標未執行不補單、漲停不追；本機企鵝與 App 企鵝不變・策略紙上驗證：企鵝頁新增「策略紙上驗證」卡，A 原策略（價格×均價線）與 C 合併策略（價格穿越＋五分MA確認）以相同進出場規則（訊號K棒收盤進場、反向訊號/停損-3%/停利+6%/13:25出場、含手續費與當沖稅、買訊風報比<1不進場）在伺服器即時紙上對跑 10 個交易日，顯示交易數/勝率/平均報酬/日等權複利/最大回撤與今日交易明細，錯過班次不補單；紙上驗證・虛擬・非投資建議・五分MA5×均價線訊號：新增「五分MA站上/跌破均價線」盤中訊號——5 分 K 的 MA5 穿越均價線才確認（最早 09:30），價格已先穿越時 MA 穿越只作「五分MA確認」不重複通知，盤整中的價格穿越被 MA 確認即升級通知（鴻海 12/21 09:45 買點於 09:55 被五分MA確認，較原後續突破確認 10:05 更早）；同受盤整洗盤/反轉加強/風報比門檻，中華電盤整日通知數不增加；個股分時圖訊號開啟時橘線為五分MA5・低風報比標記首載即顯示：修正「低」字要點進個股才出現的問題——舊評分快取（無風報比欄位）不再沿用、自動重算補齊，伺服器同步資料新增全池風報比，開頁即標示，不必等本機評分算完・自選低風報比標記：自選股磚名稱前加「低」字代表目前價位建議風險報酬比低於 2:1（與排行同一規則：點按/停留可看比率，評分算完後顯示，資料不足不標）・排行低風報比標記：成交值/分數/漲幅排行中，名稱前加「低」字代表目前價位建議風險報酬比低於 2:1（點按/停留可看比率，評分算完後顯示，資料不足不標）・排行切換：成交值排行旁新增「成交值｜分數｜漲幅」切換（分數＝前200池依評分高至低，評分未出/資料不足排最後；漲幅＝依今日漲幅排序；選過的模式會記住當預設）・緊急修正：首次開啟時若股票清單抓取被中斷，排行池可能整天只剩上櫃股（已修正：清單快取改以成交值覆蓋率驗收、異常快取自動重抓、上市候選為零時自動重試）；美股評分修復（FinMind 美股欄位大小寫不符導致評分永遠載入中，現已正常顯示並快取）；法人資料未發布日改為 30 分鐘內只探測一次，不再重複抓取；上櫃快照索引與結算報價去重，開頁更省流量・效能瘦身：伺服器同步改依 5 分鐘發布節奏輪詢（盤中 2 分鐘、盤外 5 分鐘、背景分頁不抓）、評分只在完成K棒變化時重算（盤中僅更新形成K棒）、詳情切換只抓該檔報價、非顯示頁面不重繪、開頁先讀伺服器精選省去本機重算、美股報價合併抓取、分線快取延長、融券/主力/EPS 加快取；移除抓不到的期貨卡（期交所來源未開放跨站讀取）・盤整訊號突破升級：盤整區間的均價線穿越訊號若 60 分鐘內順勢走出 ≥1% 且未跌回均價線另一側，升級為「後續突破確認」卡位點並通知（區間門檻改依時間分級 1.0%/1.2%/1.5%，早盤不再誤埋真突破；鴻海 09:45 買點於 10:05 升級確認）・改名「達達即時看盤」：網站品牌、標題與分享卡同步更名，補上搜尋引擎說明（meta/robots/sitemap）讓 Google 找得到，網址不變・企鵝掃描狀態分清楚：企鵝頁新增「伺服器掃描（定時執行・不需開頁面）」區塊，顯示伺服器卡位（46 班）與企鵝（43 班）每班已執行/未執行與上次/下次時間；本機掃描格改名「本機企鵝掃描（頁面開啟才執行）」，伺服器企鵝啟動後本機紀錄收進「本機企鵝（舊）」；伺服器企鵝啟動前的班次標「待啟動」不算未執行；伺服器資料逾時顯示「伺服器資料未到・本機模式」・盤後K棒快取：收盤後官方日K未發布前，今日K棒以收盤價暫代並存入快取（金色虛框標示），抓不到資料時用快取顯示，官方資料到達後自動替換，隔天早上重開也還在・伺服器同步掃描：伺服器每 5 分鐘掃描發布共用資料，所有裝置看到同一份精選/卡位/訊號/企鵝（伺服器企鵝 12/22 09:30 啟動），伺服器資料逾時自動退回本機計算並標示・與 App v1.5.6.51 同步（老王評分/風險報酬比 2:1/即時判斷/盤中訊號/排行當日K棒+近3月日K小圖（十日線）/量價方向修正/卡位提醒 09:15 起/桌機版面：寬螢幕自動雙欄，←→ 切換上一檔/下一檔/盤中訊號早盤確認修正：站上均價線兩根5分K守住即確認/盤中今日K棒即時形成：日K/週K/月K含今日盤中K棒，評分仍以最後完成收盤為準/提醒逐筆「我知道了」確認：未讀有琥珀邊條，徽章與分頁（N）只算未確認筆數/卡位提醒僅科技股（電子八大類，依證交所/櫃買官方產業別，無產業資料者不提醒並註記檔數）/通知清單只顯示最新 10 則，其餘收在「更多」裡，未讀藏在更多裡時按鈕會註記未讀數/緊盯：自選頁查詢下方挑特別關注的股票，轉強/轉弱（盤中訊號、型態轉強、評分站上60/跌破40、跌破十日線）即時通知，企鵝頁有緊盯通知清單/訊號跨裝置一致：盤中訊號與緊盯訊號事件依當日全部分線重算合併，晚開頁面也重建同一份清單，10 分鐘前的舊訊號只列清單不跳通知；精選範圍釘在基準日快照；企鵝成交與卡位提醒仍以掃描當下為準、錯過不補單/盤中訊號通知僅科技股（電子八大類，依官方產業別，無產業資料者不通知並註記檔數；緊盯通知不受篩選影響，個股詳情盤中標記照常顯示/當沖精選五檔已移除（2026-12-21 使用者：參考性不大）/盤中訊號品質門檻：反向訊號 30 分鐘內需量比 ≥2.5× 且收盤離均價線 ≥0.3% 才確認；當日區間門檻依時間分級（10:00 前 1.0%、11:00 前 1.2%、之後 1.5%）且貼著均價線的穿越訊號屬盤整洗盤，只在個股圖灰色標記、不進盤中/緊盯通知，真突破區間（收盤超出當日高低點 ≥0.3%）才通知；盤整穿越後 60 分鐘內順勢 ≥1% 且未跌回均價線另一側者升級為後續突破確認卡位點並通知；買訊風險報酬比 <1:1 只列清單標「風報比低」，不計未讀不跳通知；盤整日交替訊號 ≥4 次時詳情清單頂部顯示盤整洗盤摘要/掃描池擴大為成交值前200（卡位提醒、企鵝候選、大戶比對、每日精選與成交值排行皆為前200；今日精選存檔不變，下一輪重算起用前200池）。';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
