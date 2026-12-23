@@ -235,20 +235,15 @@
       }
 
 
-      // 明日預測 (virtual): dashed candle + IQR close band, one slot right
+      // 明日預測 (user 2026-12-23 23:01): solid yellow candle only —
+      // no IQR band, no label; yellow = forecast. Post-close only
+      // (visibility gated in app.js renderHomeForecast).
       if (forecastCandle && m.end >= bars.length) {
         const fc = forecastCandle, fx = xOf(m.end);
-        ctx.fillStyle = 'rgba(240,180,41,0.13)';
-        ctx.fillRect(fx - m.slot * 0.8, yOf(fc.closeHi), m.slot * 1.6, Math.max(2, yOf(fc.closeLo) - yOf(fc.closeHi)));
-        const up = fc.close >= fc.open;
-        ctx.strokeStyle = '#f0b429'; ctx.setLineDash([3, 2]); ctx.lineWidth = 1.2;
+        ctx.strokeStyle = '#f0b429'; ctx.fillStyle = '#f0b429'; ctx.lineWidth = 1.2;
         ctx.beginPath(); ctx.moveTo(fx, yOf(fc.high)); ctx.lineTo(fx, yOf(fc.low)); ctx.stroke();
         const bw2 = Math.max(3, Math.min(12, m.slot * 0.62));
-        ctx.strokeRect(fx - bw2 / 2, Math.min(yOf(fc.open), yOf(fc.close)), bw2, Math.max(2, Math.abs(yOf(fc.close) - yOf(fc.open))));
-        ctx.setLineDash([]);
-        ctx.fillStyle = '#f0b429'; ctx.font = 'bold 10px sans-serif';
-        const lbl = '明日預測';
-        ctx.fillText(lbl, Math.min(fx - 18, w - m.padR - 42), Math.max(11, yOf(fc.high) - 5));
+        ctx.fillRect(fx - bw2 / 2, Math.min(yOf(fc.open), yOf(fc.close)), bw2, Math.max(2, Math.abs(yOf(fc.close) - yOf(fc.open))));
         canvas.setAttribute('data-forecast-close', fmtP(fc.close));
       }
       // stop / target amber lines (in-range only, labels de-overlapped)

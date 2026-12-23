@@ -22,4 +22,12 @@ const bt = F.backtest(bars, 250);
 ok(bt && bt.days >= 200, 'backtest days ' + (bt && bt.days));
 console.log('BACKTEST', JSON.stringify(bt));
 console.log('FORECAST last', bars[bars.length - 1].date, JSON.stringify(f));
+// 2026-12-23 23:01 display rules: solid yellow only, no band/label,
+// post-close visibility gate.
+const chartSrc = readFileSync(new URL('../js/chart.js', import.meta.url), 'utf8');
+const appSrc = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+if (chartSrc.includes("const lbl = '明日預測'")) throw new Error('forecast label still drawn');
+if (chartSrc.includes('rgba(240,180,41,0.13)')) throw new Error('IQR band still drawn');
+if (!appSrc.includes('mins >= 810 || mins < 540')) throw new Error('visibility gate missing');
+console.log('forecast display rules ok');
 process.exit(fail ? 1 : 0);

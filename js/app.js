@@ -1118,9 +1118,16 @@
     _forecastCache = { key, val };
     return val;
   }
+  // Forecast visibility (user 2026-12-23 23:01): only after 13:30
+  // close, removed at 09:00 next morning; hidden during day session.
+  function forecastVisible() {
+    const mins = taipeiNowMinutes();
+    return mins >= 810 || mins < 540;
+  }
   function renderHomeForecast() {
     const box = $('home-forecast');
     if (!box) return null;
+    if (!forecastVisible()) { box.innerHTML = ''; return null; }
     const r = homeForecast();
     if (!r) { box.innerHTML = ''; return null; }
     const { f, bt, nightGap } = r;
@@ -4793,7 +4800,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.82（2026-12-23）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.83（2026-12-23）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
