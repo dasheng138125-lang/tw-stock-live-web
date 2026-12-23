@@ -689,3 +689,21 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
 .hzw-level { font-size: 13.5px; margin: 2px 0; }
 .hzw-level b { color: #c792ea; }
 .hzw-kw { color: #f85149; font-weight: 800; }
+
+/* 手機排行列均衡 (user 2026-12-23 23:43): 名稱欄 flex:1 把空位全吃掉，
+   當日K+近3月被推到右邊、名稱與K棒間一大片空白。手機版名稱欄封頂
+   (長名 元大台灣50反1 仍完整顯示)，K棒/小圖往左靠，小圖可長大用掉
+   部分空位，剩餘空位落在小圖與右側數字之間，左右均衡。桌機不變。 */
+@media (max-width: 1023px) {
+  .stock-row .s-main { flex: 0 1 124px; min-width: 104px; }
+  .stock-row .s-mini { flex: 1 1 56px; max-width: 108px; margin-right: auto; }
+  .stock-row:not(:has(.s-mini)) .s-price { margin-left: auto; }
+}
+@media (max-width: 430px) {
+  .stock-row:has(.s-gap) .s-main { flex-basis: 118px; min-width: 100px; }
+  .stock-row:has(.s-gap) .s-mini { flex: 1 1 40px; max-width: 64px; min-width: 28px; }
+}
+@media (max-width: 380px) {
+  .stock-row:has(.s-gap) .s-main { flex-basis: 104px; min-width: 92px; }
+  .stock-row:has(.s-gap) .s-mini { flex-basis: 32px; }
+}
