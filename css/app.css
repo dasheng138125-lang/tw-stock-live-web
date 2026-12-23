@@ -519,9 +519,18 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
   /* Homepage: tiles full width, score + chart side by side, ranking below. */
   #view-home { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 14px; align-items: start; }
   #view-home .card { margin-bottom: 0; }
-  #index-tiles { grid-column: 1 / -1; margin-bottom: 0; }
-  #market-score-card, #huazhiwan-card { grid-column: 1; }
-  #home-chart-card { grid-column: 2; }
+  #index-tiles { grid-column: 1 / -1; grid-row: 1; margin-bottom: 0; }
+  /* 大盤走勢 aligns with left stack （多空評分 + 花枝丸）: chart spans
+     both left rows, top/bottom edges flush (user 2026-12-23 22:39). */
+  #market-score-card { grid-column: 1; grid-row: 2; }
+  #huazhiwan-card { grid-column: 1; grid-row: 3; }
+  #home-chart-card { grid-column: 2; grid-row: 2 / span 2; align-self: stretch;
+    display: flex; flex-direction: column; }
+  #view-home:has(#huazhiwan-card.hidden) #home-chart-card { grid-row: 2; }
+  #home-chart-card canvas.chart, #home-chart-card canvas.minutes {
+    flex: 1 1 auto; height: auto; min-height: 230px; }
+  #home-chart-card canvas.chart { min-height: 440px; }
+  #home-ranking-card { grid-row: 4; }
   #home-alerts, #home-ranking-card { grid-column: 1 / -1; }
   .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
   .tile { padding: 14px; }
