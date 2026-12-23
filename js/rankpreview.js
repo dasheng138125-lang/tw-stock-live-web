@@ -45,6 +45,14 @@
     return s.buy ? '買點' : '賣點';
   }
   const dotColor = k => (DOTS.find(d => d[0] === k) || [])[1] || '#888';
+  // Taipei 09:00 epoch of the session containing endEpoch.
+  // (endEpoch+8h)%86400 = seconds since Taipei midnight; subtract to
+  // get Taipei-midnight epoch, +9h = 09:00. An extra -8h here once
+  // shifted dayStart to 01:00 Taipei, clamping every bar to the right
+  // edge and filtering out all signal dots (2026-12-23 evening bug).
+  function sessionDayStart(endEpoch) {
+    return endEpoch - ((endEpoch + 8 * 3600) % 86400) + 9 * 3600;
+  }
 
   async function loadFeed() {
     if (feed && Date.now() - feedAt < 60000) return feed;
@@ -143,7 +151,7 @@
     let lo = Math.min(prev, ...bars.map(b => Math.min(b.close, b.vwap || b.close)));
     let hi = Math.max(prev, ...bars.map(b => Math.max(b.close, b.vwap || b.close)));
     const span = (hi - lo) || hi * 0.01; lo -= span * 0.14; hi += span * 0.14;
-    const dayStart = bars[0].endEpoch - ((bars[0].endEpoch + 8 * 3600) % 86400) + 9 * 3600 - 8 * 3600;
+    const dayStart = sessionDayStart(bars[0].endEpoch);
     const X = ep => padL + Math.min(270, Math.max(0, (ep - dayStart) / 60)) / 270 * (W - padL - padR);
     const Y = p => padT + (hi - p) / (hi - lo) * (H - padT - padB);
     ctx.strokeStyle = 'rgba(128,128,128,.45)'; ctx.setLineDash([4, 4]); ctx.lineWidth = 1;
@@ -226,4 +234,5 @@
   document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', boot) : boot();
   if (mq.addEventListener) mq.addEventListener('change', attach);
   window.__rankInlineAttach = attach; // test hook
+  window.__rankInlineDayStart = sessionDayStart; // test hook
 })();
