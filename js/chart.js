@@ -460,9 +460,10 @@
   // morning, felt too wide/stretched, reverted). 270-min TW session;
   // longer spans (TXF night, US) pass through unchanged. The price
   // line itself is still 1-min resolution from 09:00.
-  function axisMinutes(elapsedMin) {
-    if (!(elapsedMin > 0)) return 270;
-    return Math.max(270, elapsedMin);
+  function axisMinutes(elapsedMin, sessionMinutes) {
+    const base = sessionMinutes > 0 ? sessionMinutes : 270;
+    if (!(elapsedMin > 0)) return base;
+    return Math.max(base, elapsedMin);
   }
 
   // ---- intraday minute chart (price + VWAP + prevClose + markers) ----
@@ -492,7 +493,7 @@
     const lastEpoch = points[points.length - 1].epochSec;
     let start = opts.sessionStart != null ? opts.sessionStart : global.TaipeiTime.sessionStartEpoch(lastEpoch);
     if (lastEpoch < start) start -= 18 * 3600; // TXF night session (prev 15:00)
-    points = points.filter(p => p.epochSec >= start && p.epochSec <= start + Math.max(270 * 60 + 180, lastEpoch - start));
+    points = points.filter(p => p.epochSec >= start && p.epochSec <= start + Math.max((opts.sessionMinutes || 270) * 60 + 180, lastEpoch - start));
     if (!points.length) {
       ctx.fillStyle = TEXT; ctx.font = '13px sans-serif';
       ctx.fillText('分時資料載入中或今日尚無交易', 12, 24);
@@ -501,7 +502,7 @@
     // Full-session x-axis (original; user 2026-12-23 09:46 reverted
     // the progressive axis tried that morning — too wide, prefers
     // the original). 1-min points from 09:00 still drawn as fetched.
-    const totalMin = axisMinutes(Math.ceil((points[points.length - 1].epochSec - start) / 60));
+    const totalMin = axisMinutes(Math.ceil((points[points.length - 1].epochSec - start) / 60), opts.sessionMinutes);
     canvas.setAttribute('data-minutes-points', String(points.length));
     canvas.setAttribute('data-axis-minutes', String(totalMin));
     let hi = -Infinity, lo = Infinity;
@@ -689,7 +690,7 @@
     ctx.fillStyle = TEXT; ctx.font = '10px sans-serif';
     // hourly time labels, thinned so they never collide (APK thinTimeLabels)
     const labelMins = [];
-    for (let m = 0; m < totalMin; m += 60) labelMins.push(m);
+    for (let m = 0; m < totalMin; m += (totalMin > 400 ? 120 : 60)) labelMins.push(m); // night 15,17,…,05
     labelMins.push(totalMin);
     const hourLabels = labelMins.map(min => ({
       text: global.TaipeiTime.hms(start + min * 60).slice(0, 5),

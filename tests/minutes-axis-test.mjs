@@ -30,11 +30,17 @@ if (axis) {
   check('completed session 270 -> 270', axis(270) === 270, String(axis(270)));
   check('TXF night long span passes through', axis(840) === 840, String(axis(840)));
   check('zero/empty -> 270', axis(0) === 270 && axis(NaN) === 270);
+  check('TXF night 15:45 (45 elapsed, 840 session) -> 840', axis(45, 840) === 840);
+  check('TXF night 01:00 (600 elapsed) -> 840', axis(600, 840) === 840);
+  check('TXF night end 05:00 (840) -> 840', axis(840, 840) === 840);
 }
 const chart = fs.readFileSync(new URL('../js/chart.js', import.meta.url), 'utf8');
 check('drawMinutes uses axisMinutes', chart.includes('axisMinutes(Math.ceil'));
 check('no progressive floor left', !chart.includes('Math.max(90,') && !chart.includes('Math.max(60,'));
 check('data attrs stamped for verification', chart.includes('data-minutes-points') && chart.includes('data-axis-minutes'));
+check('night labels every 2h', chart.includes('totalMin > 400 ? 120 : 60'));
+const app = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+check('TXF night session detection 15:00-05:00', app.includes('opts.txf') && app.includes('sessionMinutes = 840') && app.includes('txf: true'));
 
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
