@@ -585,6 +585,26 @@
     });
   }
 
+  // US regular-session window (user 2026-12-23 23:41: 「美股這邊抓
+  // 美股日盤時候就好，不然擠在右邊好怪」): axis = 09:30–16:00 ET
+  // (390 min), DST-aware via Intl America/New_York — Taipei labels
+  // 22:30–05:00 winter / 21:30–04:00 summer. Session date = ET date
+  // of last point, previous ET day when last point is before 09:30 ET
+  // (overnight Taipei = after US close). Returns epoch seconds.
+  function usSessionStartEpoch(lastEpoch) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York', hourCycle: 'h23',
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit'
+    }).formatToParts(new Date(lastEpoch * 1000));
+    const g = t => +parts.find(p => p.type === t).value;
+    const wallAsUtc = Date.UTC(g('year'), g('month') - 1, g('day'), g('hour') % 24, g('minute'), g('second')) / 1000;
+    const offset = wallAsUtc - lastEpoch; // ET wall - UTC (DST aware)
+    let startWall = Date.UTC(g('year'), g('month') - 1, g('day'), 9, 30) / 1000;
+    if (g('hour') % 24 * 60 + g('minute') < 570) startWall -= 86400;
+    return startWall - offset;
+  }
+
   function drawMinutes(canvas, points, prevClose, opts) {
     opts = opts || {};
     const ctx = canvas.getContext('2d');
@@ -606,9 +626,19 @@
     }
     const padL = 4, padR = 46, padT = 8, padB = 16;
     const lastEpoch = points[points.length - 1].epochSec;
-    let start = opts.sessionStart != null ? opts.sessionStart : global.TaipeiTime.sessionStartEpoch(lastEpoch);
+    let start = opts.sessionStart != null ? opts.sessionStart
+      : opts.usSession ? usSessionStartEpoch(lastEpoch)
+      : global.TaipeiTime.sessionStartEpoch(lastEpoch);
     if (lastEpoch < start) start -= 18 * 3600; // TXF night session (prev 15:00)
-    points = points.filter(p => p.epochSec >= start && p.epochSec <= start + Math.max((opts.sessionMinutes || 270) * 60 + 180, lastEpoch - start));
+    if (opts.usSession) opts.sessionMinutes = 390;
+    const sessEnd = start + (opts.sessionMinutes || 270) * 60 + 180;
+    const allPoints = points;
+    points = points.filter(p => p.epochSec >= start && p.epochSec <= (opts.usSession ? sessEnd : Math.max(sessEnd, lastEpoch)));
+    if (!points.length && opts.usSession) {
+      // Premarket-only series: anchor axis at first point, still 390.
+      start = allPoints[0].epochSec;
+      points = allPoints.filter(p => p.epochSec <= start + 390 * 60 + 180);
+    }
     if (!points.length) {
       ctx.fillStyle = TEXT; ctx.font = '13px sans-serif';
       ctx.fillText('分時資料載入中或今日尚無交易', 12, 24);
@@ -1025,5 +1055,5 @@
     return out;
   }
 
-  global.KChart = { create, drawMinutes, drawMiniDaily, drawDayCandle, aggregateBars, lineSegments, axisMinutes, attackVolBuckets };
+  global.KChart = { create, drawMinutes, drawMiniDaily, drawDayCandle, aggregateBars, lineSegments, axisMinutes, attackVolBuckets, usSessionStartEpoch };
 })(window);

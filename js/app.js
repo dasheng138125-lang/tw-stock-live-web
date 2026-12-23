@@ -4804,7 +4804,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       const mc = $('us-minutes-canvas');
       if (!mc) return;
       const pts = m ? m.points : [];
-      window.KChart.drawMinutes(mc, pts, q ? q.prevClose : null, { volUnit: '股' });
+      window.KChart.drawMinutes(mc, pts, q ? q.prevClose : null, { volUnit: '股', usSession: true });
       const note = $('us-minutes-note');
       if (note) note.textContent = pts.length ? '鉅亨美股分時・藍線為均價線' : '尚無分時資料（非美股盤中時段）';
     }).catch(() => { const note = $('us-minutes-note'); if (note) note.textContent = '分時資料暫時無法取得'; });
@@ -4938,7 +4938,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.89（2026-12-23）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.90（2026-12-23）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
