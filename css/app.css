@@ -99,7 +99,9 @@ details.comp-detail summary { cursor: pointer; color: var(--accent); font-size: 
 .stock-row:last-child { border-bottom: none; }
 .stock-row:active { background: var(--card2); }
 .s-rank { width: 26px; text-align: right; color: var(--muted); font-size: 13px; }
-.s-main { flex: 1; min-width: 0; }
+/* Name column gets a real floor (user 2026-12-23: 藥華藥/合勤控 truncated
+   to … in desktop two-column ranking): fixed columns shrink first. */
+.s-main { flex: 1 1 140px; min-width: 118px; }
 .s-name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Low-R:R 「低」 tag before ranking names: inline so the name still
    ellipsizes after it; fixed-size amber chip never covers name/code. */
@@ -111,7 +113,7 @@ details.comp-detail summary { cursor: pointer; color: var(--accent); font-size: 
 .s-code { font-size: 11.5px; color: var(--muted); }
 .s-day { flex: 0 0 auto; width: 22px; height: 44px; min-width: 0; }
 canvas.day-candle { display: block; width: 100%; height: 100%; }
-.s-mini { flex: 0 0 auto; width: 92px; height: 36px; min-width: 0; }
+.s-mini { flex: 0 1 92px; width: 92px; height: 36px; min-width: 44px; }
 canvas.mini-kbars { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity .25s ease; }
 canvas.mini-kbars.drawn { opacity: 1; }
 .s-mini, .wt-mini { position: relative; background: rgba(139,148,158,.07); border-radius: 4px; }
@@ -531,11 +533,12 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
   .score-big { font-size: 44px; }
 
   /* Ranking / list rows: roomier, larger mini charts. */
-  .stock-row { padding: 10px 8px; gap: 12px; }
-  .s-name { font-size: 16px; }
-  .s-day { width: 26px; height: 48px; }
-  .s-mini { width: 150px; height: 46px; }
-  .s-price { min-width: 112px; }
+  .stock-row { padding: 10px 8px; gap: 8px; }
+  .s-name { font-size: 15.5px; }
+  .s-day { width: 24px; height: 48px; }
+  .s-mini { flex: 0 1 110px; width: 110px; min-width: 64px; height: 46px; }
+  .s-price { min-width: 92px; }
+  .s-gap { min-width: 68px; }
   .s-price .p { font-size: 17px; }
   .detail-side .s-mini { width: 88px; }
   .detail-side .s-day { width: 22px; }
@@ -590,6 +593,11 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
   #intl-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   /* Ranking becomes a two-column grid (rank order down the left column);
      Top200 pool -> 100 rows per column. */
+  .s-mini { flex-basis: 92px; width: 92px; }
+  .s-price { min-width: 84px; }
+  .s-gap { min-width: 66px; }
+  .s-name { font-size: 15px; }
+  .s-main { min-width: 128px; }
   #ranking-list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: repeat(100, auto); grid-auto-flow: column; column-gap: 32px; }
   #search-results { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; }
   canvas.chart { height: 500px; }
@@ -629,7 +637,7 @@ canvas.rr-spark { width: 100%; height: 44px; display: block; }
 @media (max-width: 430px) {
   .stock-row { gap: 5px; padding: 9px 2px; }
   .s-rank { width: 20px; flex: 0 0 auto; }
-  .s-main { flex: 1 1 62px; min-width: 62px; }
+  .s-main { flex: 1 1 96px; min-width: 96px; }
   .s-name { font-size: 14px; }
   .s-day { width: 16px; height: 40px; }
   .s-mini { flex: 0 1 56px; width: 56px; min-width: 38px; }
@@ -642,17 +650,26 @@ canvas.rr-spark { width: 100%; height: 44px; display: block; }
   .score-badge { min-width: 34px; font-size: 13px; }
 }
 @media (max-width: 380px) {
-  .s-main { flex-basis: 54px; min-width: 54px; }
+  .s-main { flex-basis: 88px; min-width: 88px; }
   .s-mini { flex-basis: 44px; width: 44px; min-width: 32px; }
   .s-gap { min-width: 50px; }
   .s-price { min-width: 56px; }
 }
 @media (max-width: 430px) {
-  .stock-row:has(.s-gap) .s-main { flex-basis: 72px; min-width: 72px; }
-  .stock-row:has(.s-gap) .s-mini { flex-basis: 40px; width: 40px; min-width: 32px; }
+  .stock-row:has(.s-gap) .s-main { flex-basis: 100px; min-width: 100px; }
+  .stock-row:has(.s-gap) .s-name { font-size: 13.5px; }
+  .stock-row:has(.s-gap) .s-mini { flex-basis: 34px; width: 34px; min-width: 28px; }
+  .stock-row:has(.s-gap) .s-gap { min-width: 52px; }
+  .stock-row:has(.s-gap) .s-price { min-width: 58px; }
   .s-gap .gl { max-width: 58px; overflow: hidden; text-overflow: ellipsis; }
 }
 @media (max-width: 380px) {
-  .stock-row:has(.s-gap) .s-main { flex-basis: 64px; min-width: 64px; }
+  .stock-row:has(.s-gap) .s-rank { width: 18px; }
+  .stock-row:has(.s-gap) .s-score { min-width: 34px; }
+  .stock-row:has(.s-gap) .s-main { flex-basis: 92px; min-width: 92px; }
+  .stock-row:has(.s-gap) .s-name { font-size: 13px; }
+  .stock-row:has(.s-gap) .s-mini { flex-basis: 28px; width: 28px; min-width: 24px; }
+  .stock-row:has(.s-gap) .s-gap { min-width: 48px; }
+  .stock-row:has(.s-gap) .s-price { min-width: 54px; }
   .s-gap .gl { max-width: 50px; }
 }
