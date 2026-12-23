@@ -52,17 +52,21 @@ for (const code of ['3023', '6139']) {
     dots.length + '/' + (e.signals || []).length);
   check(code + ' dots inside box', dots.every(s => X(s.epochSec) >= padL && X(s.epochSec) <= W - padR));
 }
-// Signal-points list ordering: latest actionable first, wash after.
+// Signal-points list ordering: chronological ascending (按時間順序),
+// wash/observe included in time order; over 8 keeps latest 8.
 const top = globalThis.__rankTopSignals;
 check('topSignals exposed', typeof top === 'function');
 const sample = [
+  { buy: true, price: 13, epochSec: 4000, rangeBound: true },
+  { buy: false, price: 12, epochSec: 3000 },
   { buy: true, price: 10, epochSec: 1000, rangeBound: true },
   { buy: true, price: 11, epochSec: 2000 },
-  { buy: false, price: 12, epochSec: 3000 },
-  { buy: true, price: 13, epochSec: 4000, rangeBound: true },
 ];
 const ordered = top(sample).map(s => s.price).join(',');
-check('topSignals latest actionable first, wash last', ordered === '12,11,13,10', ordered);
-check('topSignals caps at 8', top(Array.from({length: 12}, (_, i) => ({ buy: true, price: i, epochSec: i }))).length === 8);
+check('topSignals chronological ascending', ordered === '10,11,12,13', ordered);
+const many = top(Array.from({length: 12}, (_, i) => ({ buy: true, price: i, epochSec: 100 + i })));
+check('topSignals caps at latest 8, still ascending',
+  many.length === 8 && many.map(s => s.price).join(',') === '4,5,6,7,8,9,10,11',
+  many.map(s => s.price).join(','));
 console.log(`\n${pass} pass / ${fail} fail`);
 process.exit(fail ? 1 : 0);

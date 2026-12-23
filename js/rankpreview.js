@@ -31,7 +31,7 @@
       background:rgba(139,148,158,.05);overflow:hidden}
     .rp-chart canvas{display:block;width:100%;height:100%}
     .rp-sigs{flex:1 1 220px;min-width:176px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
-      grid-template-rows:repeat(4,1fr);column-gap:10px;align-content:center;font-size:11px;line-height:1.35;
+      grid-template-rows:repeat(4,1fr);grid-auto-flow:column;column-gap:10px;align-content:center;font-size:11px;line-height:1.35;
       color:var(--muted);overflow:hidden}
     .rp-sig{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .rp-sig i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:0;
@@ -210,14 +210,13 @@
     const v = parseFloat(s.price);
     return isFinite(v) ? (Math.round(v * 100) / 100).toString() : '';
   }
-  // Latest first; wash/observe points rank after real buy/sell points
-  // so pushed/actionable points win the 8 visible slots.
+  // Chronological ascending (user 2026-12-23: 按時間順序出來).
+  // Grid fills left column top-down, then right column, so reading
+  // order is ascending too. Over 8 points: keep the latest 8.
   function topSignals(signals) {
     return (signals || []).filter(s => s.price != null)
-      .slice().sort((a, b) => {
-        const wa = sigKind(a) === '洗盤/觀察' ? 1 : 0, wb = sigKind(b) === '洗盤/觀察' ? 1 : 0;
-        return wa - wb || (b.epochSec || 0) - (a.epochSec || 0);
-      }).slice(0, 8);
+      .slice().sort((a, b) => (a.epochSec || 0) - (b.epochSec || 0))
+      .slice(-8);
   }
   function renderSigs(box, e) {
     const el = box.querySelector('.rp-sigs'); if (!el) return;
@@ -237,7 +236,7 @@
     draw(box.querySelector('canvas'), e);
     renderSigs(box, e);
     if (e && e.signals && e.signals.length) {
-      box.title = e.signals.slice(-8).map(s => sigKind(s) + ' ' + (s.time || '') + ' ' + s.price).join('\n');
+      box.title = topSignals(e.signals).map(s => sigKind(s) + ' ' + sigTime(s) + ' ' + s.price).join('\n');
     }
   }
   function attach() {
