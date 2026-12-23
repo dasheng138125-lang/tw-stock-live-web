@@ -5,7 +5,9 @@
    價格/評分）; right side of EACH ranking row gets a mini 今日走勢 box
    (price line + VWAP + 五分MA5) with buy/sell markers as colored dots
    (user: text labels too small — 紅買點/淺紅搶買/橘加碼買/綠賣點/
-   淺綠縮賣/灰洗盤・觀察）, legend once above the list.
+   淺綠縮賣/灰洗盤・觀察）, legend once above the list. 22:39 resize:
+   chart ~half width (cap 290px), freed right space lists today's
+   signal points (dot + time + type + price, 2 compact columns).
    Perf: IntersectionObserver lazy-render visible rows only; data from
    server feed bars5 first, fallback direct minutes fetch + localStorage
    cache (post-close still shows today's chart), fallback fetches capped
@@ -24,9 +26,18 @@
     #ranking-list .s-main{flex:0 1 150px}
     .rp-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);padding:6px 4px 2px}
     .rp-legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:-1px;border:1px solid rgba(255,255,255,.55)}
-    .rp-inline{display:block;flex:1 1 280px;min-width:200px;max-width:580px;height:68px;margin-left:10px;
-      border:1px solid var(--border);border-radius:8px;background:rgba(139,148,158,.05);overflow:hidden}
-    .rp-inline canvas{display:block;width:100%;height:100%}
+    .rp-inline{display:flex;flex:1 1 520px;min-width:430px;height:68px;margin-left:10px;gap:8px;align-items:stretch}
+    .rp-chart{flex:0 1 290px;min-width:190px;max-width:290px;border:1px solid var(--border);border-radius:8px;
+      background:rgba(139,148,158,.05);overflow:hidden}
+    .rp-chart canvas{display:block;width:100%;height:100%}
+    .rp-sigs{flex:1 1 220px;min-width:176px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+      grid-template-rows:repeat(4,1fr);column-gap:10px;align-content:center;font-size:11px;line-height:1.35;
+      color:var(--muted);overflow:hidden}
+    .rp-sig{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .rp-sig i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:0;
+      border:1px solid rgba(255,255,255,.55)}
+    .rp-sig b{color:var(--text);font-weight:600}
+    .rp-sigs .rp-none{grid-column:1/-1}
   }`;
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 
@@ -189,6 +200,34 @@
       renderBox(en.target);
     }
   }, { rootMargin: '300px' }) : null;
+  function sigTime(s) {
+    if (s.time) return String(s.time).slice(0, 5);
+    if (!s.epochSec) return '--:--';
+    const d = new Date((s.epochSec + 8 * 3600) * 1000);
+    return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0');
+  }
+  function sigPrice(s) {
+    const v = parseFloat(s.price);
+    return isFinite(v) ? (Math.round(v * 100) / 100).toString() : '';
+  }
+  // Latest first; wash/observe points rank after real buy/sell points
+  // so pushed/actionable points win the 8 visible slots.
+  function topSignals(signals) {
+    return (signals || []).filter(s => s.price != null)
+      .slice().sort((a, b) => {
+        const wa = sigKind(a) === '洗盤/觀察' ? 1 : 0, wb = sigKind(b) === '洗盤/觀察' ? 1 : 0;
+        return wa - wb || (b.epochSec || 0) - (a.epochSec || 0);
+      }).slice(0, 8);
+  }
+  function renderSigs(box, e) {
+    const el = box.querySelector('.rp-sigs'); if (!el) return;
+    const list = topSignals(e && e.signals);
+    el.innerHTML = list.length ? list.map(s => {
+      const k = sigKind(s);
+      return '<span class="rp-sig"><i style="background:' + dotColor(k) + '"></i>' +
+        sigTime(s) + ' <b>' + k + '</b> ' + sigPrice(s) + '</span>';
+    }).join('') : '<span class="rp-none">今日尚無買賣點</span>';
+  }
   async function renderBox(box) {
     if (box.dataset.done) return;
     box.dataset.done = '1';
@@ -196,6 +235,7 @@
     const e = await entryFor(code, ex);
     if (!box.isConnected) return;
     draw(box.querySelector('canvas'), e);
+    renderSigs(box, e);
     if (e && e.signals && e.signals.length) {
       box.title = e.signals.slice(-8).map(s => sigKind(s) + ' ' + (s.time || '') + ' ' + s.price).join('\n');
     }
@@ -218,7 +258,7 @@
       box.className = 'rp-inline';
       box.dataset.code = row.getAttribute('data-code');
       box.dataset.ex = row.getAttribute('data-ex') || 'tse';
-      box.innerHTML = '<canvas></canvas>';
+      box.innerHTML = '<div class="rp-chart"><canvas></canvas></div><div class="rp-sigs"></div>';
       row.appendChild(box);
       if (io) io.observe(box); else renderBox(box);
     });
@@ -235,4 +275,5 @@
   if (mq.addEventListener) mq.addEventListener('change', attach);
   window.__rankInlineAttach = attach; // test hook
   window.__rankInlineDayStart = sessionDayStart; // test hook
+  window.__rankTopSignals = topSignals; // test hook
 })();

@@ -31,15 +31,18 @@ const info=await page.evaluate(()=>{ const boxes=[...document.querySelectorAll('
   if(cv&&cv.width){ const d=cv.getContext('2d').getImageData(0,0,cv.width,cv.height).data;
     const near=(r,g,b)=>{for(let i=0;i<d.length;i+=4){if(Math.abs(d[i]-r)<14&&Math.abs(d[i+1]-g)<14&&Math.abs(d[i+2]-b)<14)return true;}return false;};
     colors={lightRed:near(243,179,174),orange:near(240,136,62),gray:near(139,148,158)}; }
+  const chart=box&&box.querySelector('.rp-chart');
+  const sigs=box?[...box.querySelectorAll('.rp-sig')].map(e=>e.textContent):[];
   return {boxes:boxes.length, panel:!!document.getElementById('rank-preview'),
-    legend:lg?lg.textContent:'', boxW:box?box.getBoundingClientRect().width:0,
-    title:box?box.title:'', colors,
+    legend:lg?lg.textContent:'', boxW:chart?chart.getBoundingClientRect().width:0,
+    sigs, title:box?box.title:'', colors,
     listDisplay:getComputedStyle(document.getElementById('ranking-list')).display}; });
 console.log(info);
 check('inline box per row', info.boxes===2, JSON.stringify(info));
 check('sticky panel removed', !info.panel);
 check('legend all shades', ['買點','搶買','加碼買','賣點','縮賣','洗盤/觀察'].every(s=>info.legend.includes(s)), info.legend);
-check('box wide enough', info.boxW>=200, String(info.boxW));
+check('chart about half width (<=300)', info.boxW>=190&&info.boxW<=300, String(info.boxW));
+check('signal points listed right of chart', info.sigs.length>=3&&info.sigs.some(t=>t.includes('搶買'))&&/\d{2}:\d{2}/.test(info.sigs[0]), JSON.stringify(info.sigs));
 check('single column list', info.listDisplay==='block', info.listDisplay);
 check('5388 dots: 搶買淺紅', info.colors.lightRed, JSON.stringify(info.colors));
 check('5388 dots: 加碼買橘', info.colors.orange, JSON.stringify(info.colors));

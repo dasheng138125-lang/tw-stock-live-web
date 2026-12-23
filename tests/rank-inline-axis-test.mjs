@@ -28,7 +28,7 @@ const dayStartOf = globalThis.__rankInlineDayStart;
 check('sessionDayStart exposed', typeof dayStartOf === 'function');
 
 const feed = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/live_feed.json'), 'utf8'));
-const W = 580, padL = 4, padR = 4;
+const W = 290, padL = 4, padR = 4; // chart half width cap (22:39)
 for (const code of ['3023', '6139']) {
   const e = feed.signalsByCode[code];
   check(code + ' feed bars5 present', !!(e && e.bars5 && e.bars5.length >= 50),
@@ -45,12 +45,24 @@ for (const code of ['3023', '6139']) {
   check(code + ' last bar near right edge', xs[xs.length - 1] > W * 0.9,
     'xLast=' + xs[xs.length - 1].toFixed(1));
   const spread = new Set(xs.map(x => Math.round(x / 10))).size;
-  check(code + ' path points spread across box', spread >= 40, 'buckets=' + spread);
+  check(code + ' path points spread across box', spread >= 20, 'buckets=' + spread);
   const dots = (e.signals || []).filter(s =>
     s.epochSec >= dayStart && s.epochSec <= dayStart + 270 * 60 + 300);
   check(code + ' signal dots survive time filter', dots.length >= 3,
     dots.length + '/' + (e.signals || []).length);
   check(code + ' dots inside box', dots.every(s => X(s.epochSec) >= padL && X(s.epochSec) <= W - padR));
 }
+// Signal-points list ordering: latest actionable first, wash after.
+const top = globalThis.__rankTopSignals;
+check('topSignals exposed', typeof top === 'function');
+const sample = [
+  { buy: true, price: 10, epochSec: 1000, rangeBound: true },
+  { buy: true, price: 11, epochSec: 2000 },
+  { buy: false, price: 12, epochSec: 3000 },
+  { buy: true, price: 13, epochSec: 4000, rangeBound: true },
+];
+const ordered = top(sample).map(s => s.price).join(',');
+check('topSignals latest actionable first, wash last', ordered === '12,11,13,10', ordered);
+check('topSignals caps at 8', top(Array.from({length: 12}, (_, i) => ({ buy: true, price: i, epochSec: i }))).length === 8);
 console.log(`\n${pass} pass / ${fail} fail`);
 process.exit(fail ? 1 : 0);
