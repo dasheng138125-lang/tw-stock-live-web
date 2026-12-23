@@ -12,8 +12,8 @@ from datetime import date
 
 WEB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(WEB, 'data', 'index-bars.json')
-KEEP_DAYS = 260
-MONTHS = 14
+KEEP_DAYS = 1300
+MONTHS = 62
 
 def fetch_json(url):
     for attempt in range(3):
@@ -44,7 +44,7 @@ def roc_to_iso(s):
         return None
     return f'{y:04d}-{m:02d}-{d:02d}'
 
-today = date(2026, 12, 20)
+today = date.today()
 bars = {}   # iso -> [o,h,l,c,v]
 for back in range(MONTHS):
     y = today.year + (today.month - 1 - back) // 12

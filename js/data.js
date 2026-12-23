@@ -750,7 +750,7 @@
   }
   function snapshotIndexBars() {
     if (!_indexSnapshotPromise) {
-      _indexSnapshotPromise = fetchJson('data/index-bars.json?v=42', { timeoutMs: 6000 })
+      _indexSnapshotPromise = fetchJson('data/index-bars.json?v=78', { timeoutMs: 6000 })
         .then(parseIndexSnapshot)
         .catch(() => null)
         .then(bars => {

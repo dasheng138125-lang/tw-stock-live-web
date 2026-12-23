@@ -52,6 +52,7 @@
     let instiByDate = {};       // date -> {foreign, trust, dealer} lots
     let holderByDate = {};      // date -> pct (only known points)
     let stopPrice = null, targetPrice = null, breakoutTargetPrice = null;
+    let forecastCandle = null; // 明日預測 dashed candle right of last bar
     let subplot = 'volume';
     let viewCount = 60;         // visible bars
     let viewEnd = 0;            // index (exclusive) of last visible bar
@@ -72,6 +73,7 @@
       stopPrice = extras.stopPrice ?? null;
       targetPrice = extras.targetPrice ?? null;
       breakoutTargetPrice = extras.breakoutTargetPrice ?? null;
+      forecastCandle = extras.forecastCandle ?? null;
       viewEnd = bars.length;
       viewCount = Math.min(60, bars.length || 60);
       selected = bars.length - 1;
@@ -93,6 +95,7 @@
         if ('stopPrice' in extras) stopPrice = extras.stopPrice ?? null;
         if ('targetPrice' in extras) targetPrice = extras.targetPrice ?? null;
         if ('breakoutTargetPrice' in extras) breakoutTargetPrice = extras.breakoutTargetPrice ?? null;
+        if ('forecastCandle' in extras) forecastCandle = extras.forecastCandle ?? null;
       }
       viewEnd = wasAtEnd ? bars.length : Math.min(viewEnd, bars.length);
       selected = wasLastSel ? bars.length - 1 : Math.min(selected, bars.length - 1);
@@ -134,7 +137,8 @@
       const subH = h - mainH - 18;
       const start = Math.max(0, viewEnd - viewCount);
       const end = Math.min(bars.length, viewEnd);
-      const slot = (w - padL - padR) / Math.max(1, end - start);
+      const extra = (forecastCandle && end >= bars.length) ? 2 : 0;
+      const slot = (w - padL - padR) / Math.max(1, end - start + extra);
       return { w, h, padL, padR, padT, mainH, subH, start, end, slot, subTop: padT + mainH + 6 };
     }
 
@@ -173,6 +177,7 @@
       }
       // APK AdviceLineLayout: advice lines never stretch the price range;
       // they draw only when inside the visible range.
+      if (forecastCandle && m.end >= bars.length) { hi = Math.max(hi, forecastCandle.high, forecastCandle.closeHi); lo = Math.min(lo, forecastCandle.low, forecastCandle.closeLo); }
       const pad = (hi - lo) * 0.06 || 1;
       hi += pad; lo -= pad;
       const yOf = v => m.padT + (hi - v) / (hi - lo) * m.mainH;
@@ -226,6 +231,23 @@
         ctx.stroke();
       }
 
+
+      // 明日預測 (virtual): dashed candle + IQR close band, one slot right
+      if (forecastCandle && m.end >= bars.length) {
+        const fc = forecastCandle, fx = xOf(m.end);
+        ctx.fillStyle = 'rgba(240,180,41,0.13)';
+        ctx.fillRect(fx - m.slot * 0.8, yOf(fc.closeHi), m.slot * 1.6, Math.max(2, yOf(fc.closeLo) - yOf(fc.closeHi)));
+        const up = fc.close >= fc.open;
+        ctx.strokeStyle = '#f0b429'; ctx.setLineDash([3, 2]); ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(fx, yOf(fc.high)); ctx.lineTo(fx, yOf(fc.low)); ctx.stroke();
+        const bw2 = Math.max(3, Math.min(12, m.slot * 0.62));
+        ctx.strokeRect(fx - bw2 / 2, Math.min(yOf(fc.open), yOf(fc.close)), bw2, Math.max(2, Math.abs(yOf(fc.close) - yOf(fc.open))));
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#f0b429'; ctx.font = 'bold 10px sans-serif';
+        const lbl = '明日預測';
+        ctx.fillText(lbl, Math.min(fx - 18, w - m.padR - 42), Math.max(11, yOf(fc.high) - 5));
+        canvas.setAttribute('data-forecast-close', fmtP(fc.close));
+      }
       // stop / target amber lines (in-range only, labels de-overlapped)
       ctx.lineWidth = 1.2;
       const levels = [];

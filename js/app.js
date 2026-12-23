@@ -1094,6 +1094,48 @@
     if (bar.isPostClose) return '・盤後（官方資料待更新）';
     return '';
   }
+
+  // 明日預測 (user 2026-12-23): analog probability + predicted candle.
+  let _forecastCache = null;
+  function homeForecast() {
+    const bars = window.LiveJudge.completedBars(S.indexBars || []);
+    if (!bars.length || !window.IndexForecast) return null;
+    const last = bars[bars.length - 1];
+    const key = last.date + '|' + last.close + '|' + bars.length;
+    if (_forecastCache && _forecastCache.key === key) return _forecastCache.val;
+    const f = window.IndexForecast.forecast(bars, bars.length - 1);
+    if (!f) return null;
+    const bt = window.IndexForecast.backtest(bars, 250);
+    // Night futures gap shifts predicted open only (context, not prob).
+    let nightGap = null;
+    if (txfSession() === '電子盤（夜盤）' && S.txf && S.txf.price != null) {
+      nightGap = S.txf.price - last.close;
+      f.candle.open = last.close + nightGap;
+      f.candle.high = Math.max(f.candle.high, f.candle.open);
+      f.candle.low = Math.min(f.candle.low, f.candle.open);
+    }
+    const val = { f, bt, last, nightGap, poolYears: (f.pool / 250).toFixed(1) };
+    _forecastCache = { key, val };
+    return val;
+  }
+  function renderHomeForecast() {
+    const box = $('home-forecast');
+    if (!box) return null;
+    const r = homeForecast();
+    if (!r) { box.innerHTML = ''; return null; }
+    const { f, bt, nightGap } = r;
+    const upCls = f.upProb >= 50 ? 'up' : 'down';
+    box.innerHTML = '<div class="forecast-row"><b>明日預測（虛擬）</b>' +
+      ' 上漲機率 <b class="' + upCls + '">' + f.upProb.toFixed(0) + '%</b>' +
+      '・平均 <b class="' + chgClass(f.avgRet) + '">' + Fmt.pct(f.avgRet) + '</b>' +
+      '・相似日 ' + f.n + ' 天</div>' +
+      '<div class="note">開高機率 ' + f.gapUpProb.toFixed(0) + '%・預測收盤 ' + Fmt.price(f.candle.close) +
+      '（區間 ' + Fmt.price(f.candle.closeLo) + '–' + Fmt.price(f.candle.closeHi) + '）' +
+      (nightGap != null ? '・電子盤 ' + (nightGap >= 0 ? '+' : '') + Math.round(nightGap) : '') +
+      (bt ? '・近' + bt.days + '日回測命中 ' + bt.hitRate.toFixed(0) + '%（基準 ' + Math.max(bt.baseUpRate, 100 - bt.baseUpRate).toFixed(0) + '%）' : '') +
+      '・歷史 ' + r.poolYears + ' 年相似日・非投資建議</div>';
+    return r;
+  }
   async function renderHomeChart() {
     const status = $('home-chart-status');
     const minCanvas = $('home-minutes-canvas');
@@ -1156,9 +1198,11 @@
             $('home-ohlc').innerHTML = '<b>' + Fmt.dateSlash(bar.date) + '</b> 開 <b>' + Fmt.price(bar.open) + '</b> 高 <b>' + Fmt.price(bar.high) + '</b> 低 <b>' + Fmt.price(bar.low) + '</b> 收 <b class="' + chgClass(chgPct) + '">' + Fmt.price(bar.close) + '（' + Fmt.pct(chgPct) + '）</b>' + barStateSuffix(bar);
           }
         });
-        homeChart.setData(agg, {});
+        const fcR = homePeriod === 'day' ? renderHomeForecast() : null;
+        homeChart.setData(agg, { forecastCandle: fcR ? fcR.f.candle : null });
       } else {
-        homeChart.updateBars(agg, {});
+        const fcR2 = homePeriod === 'day' ? renderHomeForecast() : null;
+        homeChart.updateBars(agg, { forecastCandle: fcR2 ? fcR2.f.candle : null });
       }
       status.textContent = '加權指數' + (homePeriod === 'day' ? '日K' : homePeriod === 'week' ? '週K' : '月K') +
         '・' + chartDataLabel(live) +
@@ -4700,7 +4744,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.68（2026-12-23）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.69（2026-12-23）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
