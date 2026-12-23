@@ -61,7 +61,7 @@ img, canvas, video { max-width: 100%; }
 .mini-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .rank-mode-seg { display: flex; gap: 0; margin: 2px 0 8px; }
 .rank-mode-btn { background: var(--card2); color: var(--muted, #9aa4b2); border: 1px solid var(--border);
-  padding: 5px 14px; font-size: 13px; cursor: pointer; }
+  flex: 1 1 0; min-width: 0; white-space: nowrap; padding: 5px 4px; font-size: 13px; cursor: pointer; }
 .rank-mode-btn:first-child { border-radius: 8px 0 0 8px; }
 .rank-mode-btn:last-child { border-radius: 0 8px 8px 0; }
 .rank-mode-btn + .rank-mode-btn { border-left: none; }
