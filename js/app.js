@@ -2954,7 +2954,7 @@ const tradesToday = E.tradesDoneToday(S.paper, today);
 let html = '<div class="card"><div class="penguin-hero"><img src="assets/icon-192.png" alt="企鵝">' +
 '<div><div class="muted">企鵝操盤・虛擬模擬（非投資建議）</div>' +
 '<div class="assets-big">' + Fmt.money(assets) + '</div>' +
-'<div class="' + chgClass(cumPct) + '">累計 ' + Fmt.pct1(cumPct) + '・現金 ' + Fmt.money(paper.cash) + '</div>' +
+'<div class="' + chgClass(cumPct) + '">累計 ' + Fmt.pct1(cumPct) + '・手上現金還有 ' + Fmt.money(paper.cash) + '</div>' +
  '<div class="muted">起始資金 NT$1,500,000・今日已交易 ' + tradesToday + '/10・持股 ' + paper.holdings.length + '/5</div>' +
 '<div class="muted">' + (serverActive ? '伺服器企鵝（同步版）・' : serverPending ? '本機企鵝・伺服器企鵝 ' + S.feed.penguin.startDate + ' 09:15 啟動・' : '') + feedStatusText() + '</div></div></div>' +
 '</div>';
@@ -4700,7 +4700,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.66（2026-12-23）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.67（2026-12-23）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
