@@ -83,21 +83,28 @@
     alertsToday: [],
     booted: false
   };
+  // Trimmed 2026-12-23 (user: 「美股自選抓太多，留跟台灣供應鏈比較相關的十隻就好」):
+  // 10 Taiwan-supply-chain core stocks + SOXX/QQQ indices kept separately.
   const US_DEFAULTS = [
-    ['AAPL', '蘋果', 'STOCK'], ['UMC', '聯電', 'STOCK'], ['SKHY', 'SK海力士', 'STOCK'],
-    ['SOXX', '費城半導體（SOXX）', 'INDEX'], ['QQQ', '那斯達克100（QQQ）', 'INDEX'],
-    ['COHR', 'Coherent', 'STOCK'], ['MRVL', '邁威爾科技', 'STOCK'], ['MSFT', '微軟', 'STOCK'],
-    ['ARM', 'Arm Holdings', 'STOCK'], ['GLW', '康寧', 'STOCK'], ['PLTR', 'Palantir', 'STOCK'],
-    ['NOK', '諾基亞', 'STOCK'], ['NBIS', 'NEBIUS', 'STOCK'], ['IREN', 'IREN Ltd', 'STOCK'],
-    ['AAOI', 'Applied Optoelectronics', 'STOCK'], ['GOOGL', '谷歌-A', 'STOCK'],
-    ['GLD', '黃金（GLD）', 'FUTURES'], ['USO', '原油（USO）', 'FUTURES'],
-    ['SNDK', '閃迪', 'STOCK'], ['SMR', 'NuScale Power', 'STOCK'], ['ORCL', '甲骨文', 'STOCK'],
-    ['TSM', '台積電', 'STOCK'], ['INTC', '英特爾', 'STOCK'], ['ASML', '阿斯麥', 'STOCK'],
-    ['SMCI', '超微電腦', 'STOCK'], ['GOOG', '谷歌-C', 'STOCK'], ['AVGO', '博通', 'STOCK'],
-    ['MU', '美光科技', 'STOCK'], ['AMD', '美國超微公司', 'STOCK'], ['NOC', '諾斯羅普格魯曼', 'STOCK'],
-    ['NVDA', '英偉達', 'STOCK']
+    ['NVDA', '英偉達', 'STOCK'], ['AMD', '美國超微公司', 'STOCK'], ['AVGO', '博通', 'STOCK'],
+    ['MRVL', '邁威爾科技', 'STOCK'], ['QCOM', '高通', 'STOCK'], ['MU', '美光科技', 'STOCK'],
+    ['ASML', '阿斯麥', 'STOCK'], ['AMAT', '應用材料', 'STOCK'], ['TSM', '台積電', 'STOCK'],
+    ['SMCI', '超微電腦', 'STOCK'],
+    ['SOXX', '費城半導體（SOXX）', 'INDEX'], ['QQQ', '那斯達克100（QQQ）', 'INDEX']
   ].map(a => ({ symbol: a[0], name: a[1], kind: a[2], yahooSymbol: a[3] || a[0] }));
   if (!S.usWatchlist) S.usWatchlist = US_DEFAULTS.slice();
+  // One-time trim of the stored 31-symbol list to the core above; the flag
+  // keeps later manual re-adds from being trimmed again.
+  if (!LS.get('us_watchlist_trim20261223', false)) {
+    const keep = new Set(US_DEFAULTS.map(x => x.symbol));
+    const trimmed = S.usWatchlist.filter(x => keep.has(x.symbol));
+    S.usWatchlist = trimmed.length ? trimmed : US_DEFAULTS.slice();
+    // Add newly-included core names (QCOM/AMAT) missing from the old list.
+    for (const d of US_DEFAULTS) if (!S.usWatchlist.some(x => x.symbol === d.symbol)) S.usWatchlist.push({ ...d });
+    S.usWatchlist.sort((a, b) => US_DEFAULTS.findIndex(d => d.symbol === a.symbol) - US_DEFAULTS.findIndex(d => d.symbol === b.symbol));
+    LS.set('us_watchlist', S.usWatchlist);
+    LS.set('us_watchlist_trim20261223', true);
+  }
   // Index/futures entries use liquid US ETFs via Cnyes (SOX→SOXX, NQ→QQQ,
   // MGC→GLD, CL→USO): fetchUsQuote treats them as STOCK symbols.
   for (const x of S.usWatchlist) if (x.kind !== 'STOCK') x.fetchSymbol = x.symbol;
@@ -4879,7 +4886,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.87（2026-12-23）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.88（2026-12-23）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === D.todayIso()) S.alertsToday = savedAlerts.list || [];
