@@ -455,14 +455,15 @@
   }
 
   // X-axis span (minutes) for the intraday chart given elapsed
-  // minutes since session start: 60-min floor, +30-min steps with a
+  // minutes since session start: 90-min floor (user 2026-12-23 chose
+  // 90 over 60: 60 stretched the early line too wide), +30-min steps with a
   // 5-min buffer so the live edge never touches the right border,
   // capped at the 270-min TW session; longer spans (TXF night, US)
   // pass through unchanged.
   function axisMinutes(elapsedMin) {
-    if (!(elapsedMin > 0)) return 60;
+    if (!(elapsedMin > 0)) return 90;
     if (elapsedMin >= 270) return elapsedMin;
-    return Math.min(270, Math.max(60, Math.ceil((elapsedMin + 5) / 30) * 30));
+    return Math.min(270, Math.max(90, Math.ceil((elapsedMin + 5) / 30) * 30));
   }
 
   // ---- intraday minute chart (price + VWAP + prevClose + markers) ----
@@ -503,7 +504,8 @@
     // WERE fetched (resolution=1, 34 pts by 09:33) but the fixed
     // full-session 270-min axis compressed the first half hour into
     // ~12% of the width, so the early 1-min line looked like sparse
-    // 5-min steps. Axis now starts at 60 min and expands in 30-min
+    // 5-min steps. Axis now starts at 90 min (user chose 90 over 60,
+    // which stretched too wide) and expands in 30-min
     // steps as the session progresses; a completed session (last
     // point 13:30) still spans the full 270.
     const totalMin = axisMinutes(Math.ceil((points[points.length - 1].epochSec - start) / 60));
