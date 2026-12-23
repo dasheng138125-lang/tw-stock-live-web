@@ -16,6 +16,35 @@
     return v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
+  // Broker-style crosshair (user 2026-12-23 15:51: 「別人的APP都是
+  // 用十字線標，這樣比較好對價格，我只有一條直線」): vertical +
+  // horizontal through the selected point, price badge on the right
+  // axis, date/time badge on the bottom axis.
+  function drawCrosshair(ctx, o) {
+    const { x, y, w, h, padL, padR, padT, priceText, labelText } = o;
+    ctx.strokeStyle = 'rgba(230,237,243,0.55)'; ctx.lineWidth = 1;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, h - 16); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w, y); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#e6edf3';
+    ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.font = 'bold 10px sans-serif';
+    // price badge in the right axis gutter
+    const bw = padR - 2, bh = 14;
+    const by = Math.max(padT, Math.min(y - bh / 2, h - 16 - bh));
+    ctx.beginPath(); ctx.roundRect(w - padR + 1, by, bw, bh, 3); ctx.fill();
+    ctx.fillStyle = '#0d1117';
+    ctx.fillText(priceText, w - padR + 1 + Math.max(2, (bw - ctx.measureText(priceText).width) / 2), by + 10.5);
+    // date/time badge on the bottom axis
+    const lw = ctx.measureText(labelText).width + 10;
+    const lx = Math.max(padL, Math.min(x - lw / 2, w - padR - lw));
+    ctx.fillStyle = '#e6edf3';
+    ctx.beginPath(); ctx.roundRect(lx, h - 15, lw, 13, 3); ctx.fill();
+    ctx.fillStyle = '#0d1117';
+    ctx.fillText(labelText, lx + 5, h - 5);
+  }
+
   function create(canvas, opts) {
     opts = opts || {};
     const ctx = canvas.getContext('2d');
@@ -90,8 +119,8 @@
     function selectAt(x) {
       const m = metrics();
       if (!m) return;
-      const idx = m.start + Math.floor((x - m.padL) / m.slot);
-      if (idx >= m.start && idx < m.end) { selected = idx; draw(); emitSelect(); }
+      const idx = Math.max(m.start, Math.min(m.end - 1, m.start + Math.floor((x - m.padL) / m.slot)));
+      if (idx !== selected) { selected = idx; draw(); emitSelect(); }
     }
     function emitSelect() {
       if (onSelect && selected >= 0 && bars[selected]) onSelect(bars[selected], selected);
@@ -232,14 +261,16 @@
         ctx.fillText('▼ ' + fmtP(bars[loIdx].low), Math.min(xOf(loIdx) + 4, w - m.padR - 52), yOf(bars[loIdx].low) + 11);
       }
 
-      // selected crosshair
-      if (selected >= m.start && selected < m.end) {
-        const x = xOf(selected);
-        ctx.strokeStyle = 'rgba(230,237,243,0.35)';
-        ctx.beginPath(); ctx.moveTo(x, m.padT); ctx.lineTo(x, m.padT + m.mainH); ctx.stroke();
-      }
-
       drawSubplot(m, xOf);
+      // selected crosshair: vertical through main+subplot, horizontal
+      // at the selected close to the right-axis price badge.
+      if (selected >= m.start && selected < m.end) {
+        const b = bars[selected];
+        drawCrosshair(ctx, { x: xOf(selected), y: yOf(b.close), w, h, padL: m.padL, padR: m.padR, padT: m.padT,
+          priceText: fmtP(b.close), labelText: b.date.slice(5).replace('-', '/') });
+        canvas.setAttribute('data-crosshair-price', fmtP(b.close));
+        canvas.setAttribute('data-crosshair-label', b.date);
+      }
       // date labels
       ctx.fillStyle = TEXT; ctx.font = '10px sans-serif';
       const step = Math.max(1, Math.floor((m.end - m.start) / 4));
@@ -378,11 +409,19 @@
     canvas.addEventListener('pointerdown', e => {
       canvas.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
-      if (pointers.size === 1) dragStart = { x: e.offsetX, end: viewEnd, moved: false };
+      if (pointers.size === 1) {
+        // Touch/pen drag scrubs the crosshair (broker style); mouse
+        // drag pans, mouse hover moves the crosshair.
+        dragStart = { x: e.offsetX, end: viewEnd, moved: false, mode: e.pointerType === 'mouse' ? 'pan' : 'scrub' };
+        if (dragStart.mode === 'scrub') selectAt(e.offsetX);
+      }
       lastPinchDist = null;
     });
     canvas.addEventListener('pointermove', e => {
-      if (!pointers.has(e.pointerId)) return;
+      if (!pointers.has(e.pointerId)) {
+        if (e.pointerType === 'mouse') selectAt(e.offsetX);
+        return;
+      }
       pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
       if (pointers.size === 2) {
         const pts = [...pointers.values()];
@@ -395,10 +434,11 @@
         lastPinchDist = dist;
         if (dragStart) dragStart.moved = true;
       } else if (dragStart) {
+        if (Math.abs(e.offsetX - dragStart.x) > 6) dragStart.moved = true;
+        if (dragStart.mode === 'scrub') { selectAt(e.offsetX); return; }
         const m = metrics();
         if (!m) return;
         const dxBars = Math.round((dragStart.x - e.offsetX) / m.slot);
-        if (Math.abs(e.offsetX - dragStart.x) > 6) dragStart.moved = true;
         viewEnd = dragStart.end + dxBars;
         clampView(); draw();
       }
@@ -679,6 +719,7 @@
       canvas._markerTapBound = true;
       canvas.addEventListener('click', ev => {
         const chips = canvas._markerChips || [];
+        if (canvas._crosshairDragged) { canvas._crosshairDragged = false; return; }
         if (!chips.length) return;
         const r = canvas.getBoundingClientRect();
         const x = ev.clientX - r.left, y = ev.clientY - r.top;
@@ -687,6 +728,40 @@
       });
     }
     canvas._onMarkerTap = opts.onMarkerTap || null;
+    // Crosshair scrub (touch drag / mouse hover): nearest 1-min point,
+    // horizontal to right-axis price badge, time badge at bottom.
+    canvas._minutesGeom = { start, totalMin, padL, padR, w };
+    canvas._minutesRender = { points, prevClose, opts };
+    if (canvas.style) canvas.style.touchAction = 'pan-y';
+    const chEpoch = canvas._crosshairEpoch != null ? canvas._crosshairEpoch : opts.crosshairEpoch;
+    if (chEpoch != null && points.length) {
+      let near = points[0];
+      for (const p of points) if (Math.abs(p.epochSec - chEpoch) < Math.abs(near.epochSec - chEpoch)) near = p;
+      const label = global.TaipeiTime.hms(near.epochSec).slice(0, 5);
+      drawCrosshair(ctx, { x: xOf(near.epochSec), y: yOf(near.close), w, h, padL, padR, padT,
+        priceText: fmtP(near.close), labelText: label });
+      canvas.setAttribute('data-crosshair-price', fmtP(near.close));
+      canvas.setAttribute('data-crosshair-label', label);
+    }
+    if (!canvas._crosshairBound) {
+      canvas._crosshairBound = true;
+      let scrubbing = false, downX = 0;
+      const scrubTo = x => {
+        const g = canvas._minutesGeom, r = canvas._minutesRender;
+        if (!g || !r) return;
+        const frac = Math.max(0, Math.min(1, (x - g.padL) / (g.w - g.padL - g.padR)));
+        canvas._crosshairEpoch = g.start + frac * g.totalMin * 60;
+        drawMinutes(canvas, r.points, r.prevClose, r.opts);
+      };
+      canvas.addEventListener('pointerdown', e => { scrubbing = true; downX = e.offsetX; canvas._crosshairDragged = false; scrubTo(e.offsetX); });
+      canvas.addEventListener('pointermove', e => {
+        if (scrubbing) { if (Math.abs(e.offsetX - downX) > 6) canvas._crosshairDragged = true; scrubTo(e.offsetX); }
+        else if (e.pointerType === 'mouse') scrubTo(e.offsetX);
+      });
+      const endScrub = () => { scrubbing = false; };
+      canvas.addEventListener('pointerup', endScrub);
+      canvas.addEventListener('pointercancel', endScrub);
+    }
     ctx.fillStyle = TEXT; ctx.font = '10px sans-serif';
     // hourly time labels, thinned so they never collide (APK thinTimeLabels)
     const labelMins = [];
