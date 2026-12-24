@@ -22,10 +22,11 @@ ok((chart.match(/isLastDone && dayPct/g) || []).length >= 4, 'mini+main last-don
 // threshold math: 100 -> 109.9 limit-up, 100 -> 90.1 limit-down, 100->109 not
 const pct = (a, b) => (a / b - 1) * 100;
 ok(pct(109.9, 100) >= 9.5 && pct(90.1, 100) <= -9.5 && pct(109, 100) < 9.5, 'threshold math');
-ok(chart.includes('drawPrevLimitArrow') && chart.includes("'#FFD60A'"), 'yellow arrow helper');
+ok(chart.includes('drawPrevLimitArrow') && chart.includes("'#FF2D20'") && chart.includes("'#00C853'"), 'red up / green down arrow');
+ok(!chart.includes("'#FFD60A'"), 'no yellow arrow');
 ok(chart.includes('prevLimitArrowOf(bars)') && chart.includes('prevLimitArrowOf(all)'), 'detail+mini arrow');
 ok(chart.includes("opts.prevLimit") && app.includes('prevLimit: pp'), 'ranking day-candle arrow');
 ok(chart.includes("data-prev-limit-arrow"), 'arrow stamp');
 console.log(`prev-limit ${pass}/${pass + fail} pass`);
 process.exit(fail ? 1 : 0);
-// yellow warning arrow (2026-12-24 13:28)
+// red/green warning arrow (2026-12-24 13:45)
