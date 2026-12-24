@@ -819,9 +819,23 @@
     const attack = attackBarFlags(bars);
     const out = (markers || []).slice();
     let lastFireIdx = -Infinity;
+    // First-per-leg only (user 2026-12-25 01:43, 創見 2451 had 3
+    // 突破買 markers 12:16/12:32/12:48 same leg): after firing,
+    // suppress later repeats (marker + alert) until the leg resets —
+    // 2 consecutive bars with MA5 below VWAP and close at/below VWAP
+    // (trend actually broken; a mere sell marker / dip is same leg).
+    // A fresh leg later in the day (盟立 2464 10:24 then 12:48 after
+    // midday MA5<VWAP 11:16-11:44) fires again; 創見 2451 repeats
+    // 12:32/12:48 with MA5>VWAP throughout stay suppressed.
+    let legFired = false, belowVwapRun = 0;
     for (let i = ATTACK_CONSOL_BARS; i < bars.length; i++) {
       const b = bars[i];
-      if (attack[i] && i - lastFireIdx > 0 && i - lastFireIdx < ATTACK_COOLDOWN_BARS) {
+      if (legFired) {
+        if (b.close > 0 && b.vwap != null && b.ma5 != null && b.ma5 < b.vwap && b.close <= b.vwap) belowVwapRun++;
+        else belowVwapRun = 0;
+        if (belowVwapRun >= 2) { legFired = false; belowVwapRun = 0; }
+      }
+      if (attack[i] && legFired && i - lastFireIdx > 0 && i - lastFireIdx < ATTACK_COOLDOWN_BARS) {
         const prev = out.filter(m => m.attackBreakout).pop();
         if (prev && !prev.attackStreak && b.close > (prev.consolHigh || 0)) {
           prev.attackStreak = true;
@@ -847,24 +861,8 @@
       const note = (gapStarting && b.close <= hi * (1 + ATTACK_BREAK_BEYOND) ? '開口剛擴大＋攻擊量逼近整理高點 ' : '攻擊量突破整理高點 ') + fmtPrice(hi) + '（近' + (ATTACK_CONSOL_BARS * 4) +
         '分鐘整理 ' + fmtPrice(lo) + '–' + fmtPrice(hi) + '），' + fmtMult(b.volMult) +
         (streak >= 2 ? '，連續攻擊量' : '');
-      if (i - lastFireIdx < ATTACK_COOLDOWN_BARS) {
-        // A gray buy on an attack-breakout bar inside cooldown still
-        // turns red 突破買 (欣興 3037 12:08) — color only, heavy
-        // notification already fired for this leg (heavySuppress).
-        const grayNear = out.filter(m => m.buy && !m.attackBreakout &&
-          Math.abs(m.epochSec - b.endEpoch) <= BUCKET_SEC &&
-          (m.rangeBound || m.gapFlat || m.notifyEligible === false))[0];
-        if (grayNear) {
-          grayNear.attackBreakout = true;
-          grayNear.attackStreak = true;
-          grayNear.heavySuppress = true;
-          grayNear.rangeBound = false;
-          grayNear.gapFlat = false;
-          grayNear.notifyEligible = true;
-          grayNear.quality = 'attack-breakout';
-          grayNear.reason = grayNear.reason.replace(/；盤整區間・參考性低$/, '')
-            .replace(/；開口未擴大・洗盤（[^）]*）$/, '') + '；' + note;
-        }
+      if (legFired) {
+        // Same leg already fired: no repeat marker/alert (創見 rule).
         // Attack volume continuing after the breakout bar upgrades
         // the fired marker to 連續攻擊量 (heavy alert).
         if (attack[i]) {
@@ -880,6 +878,8 @@
       const near = out.filter(m => m.buy && Math.abs(m.epochSec - b.endEpoch) <= BUCKET_SEC)
         .sort((x, y) => Math.abs(x.epochSec - b.endEpoch) - Math.abs(y.epochSec - b.endEpoch))[0];
       lastFireIdx = i;
+      legFired = true;
+      belowVwapRun = 0;
       if (near) {
         near.attackBreakout = true;
         near.attackStreak = streak >= 2;
@@ -1291,11 +1291,17 @@
       }
       merged = mergeEarlyHandoff(merged, sessionStartEpoch);
     }
-    // Attack-breakout cooldown across prefix union: keep first only.
-    let keptAttack = null;
+    // Attack-breakout first-per-leg across prefix union: keep first,
+    // suppress repeats until leg reset evidence (a marker with
+    // MA5<VWAP after the fire, or >=90min later — compute() already
+    // leg-suppresses on bars, this guards prefix union).
+    let keptAttack = null, legReset = true;
     return merged.filter(m => {
+      if (keptAttack && m.epochSec > keptAttack.epochSec &&
+          ((m.ma5 != null && m.vwap != null && m.ma5 < m.vwap) ||
+           m.epochSec - keptAttack.epochSec >= 90 * 60)) legReset = true;
       if (!m.attackBreakout) return true;
-      if (keptAttack && m.epochSec - keptAttack.epochSec < ATTACK_COOLDOWN_BARS * BUCKET_SEC) {
+      if (keptAttack && !legReset) {
         if (m.attackStreak && !keptAttack.attackStreak) {
           keptAttack.attackStreak = true;
           if (!keptAttack.reason.includes('連續攻擊量')) keptAttack.reason += '，連續攻擊量';
@@ -1303,6 +1309,7 @@
         return false;
       }
       keptAttack = m;
+      legReset = false;
       return true;
     });
   }

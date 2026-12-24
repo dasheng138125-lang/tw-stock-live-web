@@ -29,6 +29,21 @@ check('not gray / notify eligible', ab.length && !ab[0].rangeBound && !ab[0].gap
 check('consecutive attack = streak', ab.length && ab[0].attackStreak === true);
 check('reason mentions 連續攻擊量', ab.length && ab[0].reason.includes('連續攻擊量'));
 
+// First-per-leg only （創見 2451: 3 markers same leg -> 1)
+function ptsRepeat() {
+  const out = [];
+  for (let m = 0; m < 140; m++) {
+    let close = 100, vol = 10;
+    if (m >= 60) close = 102;
+    if (m >= 100) close = 104;
+    if ((m >= 60 && m < 68) || (m >= 100 && m < 108)) vol = 100;
+    out.push({ epochSec: start + m * 60, open: close, high: close + 0.1, low: close - 0.1, close, volume: vol });
+  }
+  return out;
+}
+const sigR = IS.replay(ptsRepeat(), start, { prevClose: 100, earlyLane: true, gapLane: true });
+check('first-per-leg: repeat breakout suppressed', sigR.filter(m => m.attackBreakout).length === 1);
+
 const sig2 = IS.replay(pts(10, 10), start, { prevClose: 100, earlyLane: true, gapLane: true });
 check('no attack volume = no 突破買', !sig2.some(m => m.attackBreakout));
 
