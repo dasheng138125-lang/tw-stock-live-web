@@ -303,7 +303,7 @@
           signals.map(s => {
             const flat = s.rangeBound || s.gapFlat;
             const chipCls = flat ? 'range' : s.gapFlip ? 'gap-flip' : s.gapExpand ? 'gap-up' : s.gapExit ? 'gap-down' : s.gapWatch ? 'range' : s.early ? (s.buy ? 'early-up' : 'early-down') : (s.buy ? 'up' : 'down');
-            const chipTxt = opts.indexMode ? (s.buy ? '轉強' : '轉弱') : s.gapFlip ? '翻多' : s.gapExpand ? '加碼買' : s.gapExit ? '賣出提醒' : s.pullback ? '回檔觀察' : s.gapWatch ? '觀察' : s.early ? '搶先買' : (s.buy ? '買點' : '賣點');
+            const chipTxt = opts.indexMode ? (s.buy ? '轉強' : '轉弱') : s.attackBreakout ? (s.attackStreak ? '🔔突破買・加重提醒' : '突破買') : s.gapFlip ? '翻多' : s.gapExpand ? '加碼買' : s.gapExit ? '賣出提醒' : s.pullback ? '回檔觀察' : s.gapWatch ? '觀察' : s.early ? '搶先買' : (s.buy ? '買點' : '賣點');
             return '<div class="sig-row' + (flat ? ' range' : '') + '"><span class="sig-chip ' + chipCls + '">' + chipTxt + '</span>' +
               '<span class="sig-desc">' + esc(window.IntradaySignals.describe(s, !!opts.indexMode, hmOf(s.epochSec))) + '</span></div>';
           }).join('') +
@@ -1976,7 +1976,9 @@
   // breakout alerts chronological on penguin page; bell badge on
   // overview shows unacked count, tap jumps to the section.
   function heavyAlerts() {
-    return signalAlertsState().list.filter(a => a.attackBreakout)
+    // 加重提醒 only inside 開口多 (user 2026-12-25): gapLong stamped
+    // by feed/local scan; outside-list breakouts stay chart markers.
+    return signalAlertsState().list.filter(a => a.attackBreakout && a.gapLong === true)
       .slice().sort((x, y) => (x.epochSec || 0) - (y.epochSec || 0));
   }
   function renderHeavyAlerts() {
@@ -2868,6 +2870,16 @@ if (!points || points.length < 6) continue;
 const sess = sessionWindow(points.filter(p => p.epochSec <= now));
 if (sess.points.length < 6 || sess.dateIso !== D.todayIso()) continue;
 const signals = window.IntradaySignals.replay(sess.points, sess.start, { prevClose: q.prevClose, earlyLane: true, gapLane: true, prevDayVolumeLots: prevDayVolumeLotsOf(code, sess.dateIso) });
+const localBars5 = window.IntradaySignals.aggregate(sess.points, sess.start);
+const cumBarVol = localBars5.reduce((sum, b) => sum + (b.volume || 0), 0);
+const cumVolScale = cumBarVol > 0 && q.volumeLots > 0 ? q.volumeLots / cumBarVol : 1;
+for (const s of signals) {
+  if (!s.attackBreakout) continue;
+  const entry = window.IntradaySignals.gapLongEntry(localBars5, s.epochSec,
+    { industry: S.industryMap[code] || null, prevDayVolumeLots: prevDayVolumeLotsOf(code, sess.dateIso), cumVolScale });
+  s.gapLong = entry != null;
+  s.gapLongEpochSec = entry;
+}
 for (const s of signals) {
 const side = s.buy ? 'BUY' : 'SELL';
 if (s.early && side === 'SELL') continue; // 搶賣 removed v1.1.44
@@ -2882,7 +2894,7 @@ upgradedEpochSec: s.upgradedEpochSec != null ? s.upgradedEpochSec : null, upgrad
 maConfirmedEpochSec: s.maConfirmedEpochSec != null ? s.maConfirmedEpochSec : null, maConfirmedPrice: s.maConfirmedPrice != null ? s.maConfirmedPrice : null,
 confirmedEpochSec: s.confirmedEpochSec != null ? s.confirmedEpochSec : null,
 ma5: s.ma5 != null ? s.ma5 : null, vwap: s.vwap != null ? s.vwap : null, maVwapDistPct: s.maVwapDistPct != null ? s.maVwapDistPct : null,
-early: !!s.early, attackBreakout: !!s.attackBreakout, attackStreak: !!s.attackStreak, gapFlip: !!s.gapFlip, gapExpand: !!s.gapExpand, gapExit: !!s.gapExit, gapWatch: !!s.gapWatch, pullback: !!s.pullback, exitScope: !!(watchSet.has(code) || heldSet.has(code) || pickSet.has(code) || tightSet.has(code)), gapFlat: !!s.gapFlat, gapPct: s.gapPct != null ? s.gapPct : null, projVolRatio: s.projVolRatio != null ? s.projVolRatio : null, tech: true, fiveConfirmedEpochSec: s.fiveConfirmedEpochSec != null ? s.fiveConfirmedEpochSec : null, fiveConfirmedPrice: s.fiveConfirmedPrice != null ? s.fiveConfirmedPrice : null,
+early: !!s.early, attackBreakout: !!s.attackBreakout, attackStreak: !!s.attackStreak, gapLong: s.gapLong != null ? s.gapLong : null, gapLongEpochSec: s.gapLongEpochSec != null ? s.gapLongEpochSec : null, gapFlip: !!s.gapFlip, gapExpand: !!s.gapExpand, gapExit: !!s.gapExit, gapWatch: !!s.gapWatch, pullback: !!s.pullback, exitScope: !!(watchSet.has(code) || heldSet.has(code) || pickSet.has(code) || tightSet.has(code)), gapFlat: !!s.gapFlat, gapPct: s.gapPct != null ? s.gapPct : null, projVolRatio: s.projVolRatio != null ? s.projVolRatio : null, tech: true, fiveConfirmedEpochSec: s.fiveConfirmedEpochSec != null ? s.fiveConfirmedEpochSec : null, fiveConfirmedPrice: s.fiveConfirmedPrice != null ? s.fiveConfirmedPrice : null,
 rangePct: s.rangePct != null ? s.rangePct : null, rangeThresholdPct: s.rangeThresholdPct != null ? s.rangeThresholdPct : null, vwapDistPct: s.vwapDistPct != null ? s.vwapDistPct : null };
 rec.id = sigNotifId(rec);
 replayed.push(rec);
@@ -5418,7 +5430,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.128（2026-12-25）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.129（2026-12-25）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

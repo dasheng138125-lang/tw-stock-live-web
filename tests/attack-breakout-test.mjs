@@ -68,5 +68,24 @@ check('attack outranks wash/range', IS.notificationLevel({ attackBreakout: true,
 check('gray-buy toggle never hides attack', app.includes('!m.attackBreakout && !m.gapWatch'));
 check('chart never grays attack', chart.includes('!a.m.attackBreakout && (a.m.rangeBound'));
 check('heavy section + bell UI', app.includes('heavy-alerts-card') && app.includes('heavy-bell') && app.includes('renderHeavyAlerts'));
+check('detail list chip 突破買・加重提醒', app.includes('🔔突破買・加重提醒'));
+console.log(pass + ' pass / ' + fail + ' fail');
+// 加重提醒 scope: only inside 開口多 (user 2026-12-25 01:57)
+check('outside 開口多 list-only', IS.notificationLevel({ attackBreakout: true, side: 'BUY', tech: true, gapLong: false }) === 'lowRR');
+check('inside 開口多 pushes', IS.notificationLevel({ attackBreakout: true, side: 'BUY', tech: true, gapLong: true }) === 'normal');
+const glBars = [
+  { endEpoch: 1000, vwap: 100, ma5: 100.1, volume: 500 },
+  { endEpoch: 1240, vwap: 100, ma5: 100.3, volume: 500 },
+  { endEpoch: 1480, vwap: 100, ma5: 100.5, volume: 500 }
+];
+check('gapLong entry within 30m', IS.gapLongEntry(glBars, 1000, { industry: '半導體業' }) === 1240);
+check('financial excluded from 開口多', IS.gapLongEntry(glBars, 1000, { industry: '金融保險' }) === null);
+check('gap never >=0.2 no entry', IS.gapLongEntry(glBars.slice(0, 1), 1000, {}) === null);
+const g1 = IS.mergeSignals([], [{ id: 'g', side: 'BUY', attackBreakout: true, attackStreak: true, gapLong: false, epochSec: 1000, desc: 'd' }], 1100);
+check('pending heavy does not notify', g1.notify.length === 0);
+const g2 = IS.mergeSignals(g1.list, [{ id: 'g', side: 'BUY', attackBreakout: true, attackStreak: true, gapLong: true, gapLongEpochSec: 1240, epochSec: 1000, desc: 'd' }], 1300);
+check('entering 開口多 fires heavy', g2.notify.length === 1 && g2.list[0].gapLong === true);
+check('app heavy section gapLong only', app.includes('a.attackBreakout && a.gapLong === true'));
+check('detail list chip 突破買・加重提醒', app.includes('🔔突破買・加重提醒'));
 console.log(pass + ' pass / ' + fail + ' fail');
 process.exit(fail ? 1 : 0);
