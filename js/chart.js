@@ -24,7 +24,7 @@
     const s2 = size || 16;
     ctx.save();
     ctx.shadowColor = dir === 'down' ? 'rgba(0,200,83,0.95)' : 'rgba(255,45,32,0.95)'; ctx.shadowBlur = 7;
-    ctx.fillStyle = dir === 'down' ? '#00C853' : '#FF2D20'; ctx.strokeStyle = '#111'; ctx.lineWidth = 1.6;
+    ctx.fillStyle = dir === 'down' ? '#00C853' : '#FF2D20'; ctx.strokeStyle = '#111'; ctx.lineWidth = 2;
     ctx.beginPath();
     if (dir === 'down') { ctx.moveTo(x - s2/2, y - s2); ctx.lineTo(x + s2/2, y - s2); ctx.lineTo(x, y); }
     else { ctx.moveTo(x - s2/2, y + s2); ctx.lineTo(x + s2/2, y + s2); ctx.lineTo(x, y); }
@@ -259,16 +259,6 @@
         else if (b.isPostClose) { ctx.strokeStyle = '#f0b429'; ctx.setLineDash([3, 2]); ctx.strokeRect(x - bodyW / 2 - 1, Math.min(yO, yC) - 1, bodyW + 2, Math.max(1, Math.abs(yC - yO)) + 2); ctx.setLineDash([]); }
       });
 
-      // Red/green prev-limit warning arrow on today's candle (big, mobile-visible)
-      const pla = prevLimitArrowOf(bars);
-      if (pla && pla.idx >= m.start && pla.idx < m.end) {
-        const tb = bars[pla.idx];
-        const ax = xOf(pla.idx);
-        if (pla.dir === 'down') drawPrevLimitArrow(ctx, ax, Math.max(m.padT + 18, yOf(tb.high) - 4), 'down', 18);
-        else drawPrevLimitArrow(ctx, ax, Math.min(m.padT + m.mainH - 18, yOf(tb.low) + 4), 'up', 18);
-        canvas.setAttribute('data-prev-limit-arrow', pla.dir);
-      } else canvas.removeAttribute && canvas.removeAttribute('data-prev-limit-arrow');
-
       // MAs
       for (const [series, color] of [[ma5, MA_COLORS.ma5], [ma10, MA_COLORS.ma10], [ma20, MA_COLORS.ma20], [ma60, MA_COLORS.ma60]]) {
         ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.beginPath();
@@ -353,6 +343,20 @@
         ctx.fillStyle = DOWN;
         ctx.fillText('▼ ' + fmtP(bars[loIdx].low), Math.min(xOf(loIdx) + 4, w - m.padR - 52), yOf(bars[loIdx].low) + 11);
       }
+
+      // Red/green prev-limit warning arrow on today's candle — drawn
+      // LAST on the main pane (技術線型評比日K, user 2026-12-24 13:45:
+      // must be clearly visible there) so MAs/Bollinger/labels never
+      // cover it; 24px, x clamped inside the plot (today sits at the
+      // right edge), red ▲ = 昨漲停 below, green ▼ = 昨跌停 above.
+      const pla = prevLimitArrowOf(bars);
+      if (pla && pla.idx >= m.start && pla.idx < m.end) {
+        const tb = bars[pla.idx];
+        const ax = Math.max(m.padL + 13, Math.min(w - m.padR - 13, xOf(pla.idx)));
+        if (pla.dir === 'down') drawPrevLimitArrow(ctx, ax, Math.max(m.padT + 25, yOf(tb.high) - 5), 'down', 24);
+        else drawPrevLimitArrow(ctx, ax, Math.min(m.padT + m.mainH - 25, yOf(tb.low) + 5), 'up', 24);
+        canvas.setAttribute('data-prev-limit-arrow', pla.dir);
+      } else canvas.removeAttribute && canvas.removeAttribute('data-prev-limit-arrow');
 
       drawSubplot(m, xOf);
       // selected crosshair: vertical through main+subplot, horizontal

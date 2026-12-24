@@ -27,6 +27,8 @@ ok(!chart.includes("'#FFD60A'"), 'no yellow arrow');
 ok(chart.includes('prevLimitArrowOf(bars)') && chart.includes('prevLimitArrowOf(all)'), 'detail+mini arrow');
 ok(chart.includes("opts.prevLimit") && app.includes('prevLimit: pp'), 'ranking day-candle arrow');
 ok(chart.includes("data-prev-limit-arrow"), 'arrow stamp');
+ok(chart.includes("'down', 24)") && chart.includes("'up', 24)"), 'detail daily-K arrow enlarged 24px');
+ok(chart.indexOf('const pla = prevLimitArrowOf(bars)') > chart.indexOf('// period high/low markers'), 'detail arrow drawn last on main pane');
 console.log(`prev-limit ${pass}/${pass + fail} pass`);
 process.exit(fail ? 1 : 0);
 // red/green warning arrow (2026-12-24 13:45)
