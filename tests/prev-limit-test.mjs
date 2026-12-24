@@ -70,6 +70,7 @@ const guangsheng = base.concat([mk('2026-12-22', 902), mk('2026-12-23', 812.4),
 let r = render(guangsheng, { open: 893, high: 910, low: 880, close: 888.69, closeHi: 920, closeLo: 860 });
 ok(r.attrs['data-prev-limit-arrow'] === 'down', 'post-close bridge: 昨跌停 arrow down (光聖 regression)');
 ok(r.fills.includes('#00C853'), 'green arrow actually filled');
+ok(r.attrs['data-prev-limit-bar-date'] === '2026-12-23', 'arrow on PREVIOUS day candle (limit day), not today');
 ok(r.attrs['data-forecast-close'] != null, 'forecast candle coexists');
 // official today landed (no flags)
 r = render(guangsheng.map(b => { const c = { ...b }; delete c.isPostClose; return c; }), null);
@@ -77,10 +78,10 @@ ok(r.attrs['data-prev-limit-arrow'] === 'down', 'official today: 昨跌停 arrow
 // intraday forming today
 r = render(base.concat([mk('2026-12-22', 902), mk('2026-12-23', 812.4),
   mk('2026-12-24', 850, { isLive: true })]), null);
-ok(r.attrs['data-prev-limit-arrow'] === 'down', 'intraday live: 昨跌停 arrow down');
+ok(r.attrs['data-prev-limit-arrow'] === 'down' && r.attrs['data-prev-limit-bar-date'] === '2026-12-23', 'intraday live: arrow on yesterday candle');
 // pre-open: last bar is yesterday limit-up
 r = render(base.map(b => mk(b.date, 800)).concat([mk('2026-12-22', 800), mk('2026-12-23', 879.3)]), null);
-ok(r.attrs['data-prev-limit-arrow'] === 'up' && r.fills.includes('#FF2D20'), 'pre-open 昨漲停 red arrow');
+ok(r.attrs['data-prev-limit-arrow'] === 'up' && r.fills.includes('#FF2D20') && r.attrs['data-prev-limit-bar-date'] === '2026-12-23', 'pre-open 昨漲停 red arrow on that candle');
 // no limit -> no arrow
 r = render(base.concat([mk('2026-12-23', 1010), mk('2026-12-24', 1020, { isPostClose: true })]), null);
 ok(!r.attrs['data-prev-limit-arrow'], 'no limit, no arrow');

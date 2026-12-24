@@ -68,11 +68,13 @@
   // "last completed bar" was TODAY and yesterday's limit vanished
   // exactly when the forecast candle appears. Cases:
   //  - intraday: last bar isLive (today forming) -> yesterday is
-  //    the last completed bar, arrow on today.
+  //    the last completed bar.
   //  - post-close / official today landed: last bar is today ->
-  //    yesterday is second-last; arrow stays on today. If only
-  //    today itself was limit (pre-open: last bar IS yesterday),
-  //    arrow on that bar.
+  //    yesterday is second-last. If only today itself was limit
+  //    (pre-open: last bar IS yesterday), that bar is yesterday.
+  // Arrow marks the PREVIOUS day candle itself (the limit day),
+  // not today (user 2026-12-24 14:01: 「箭頭是要標注在前一天，
+  // 前一天才是跌停」).
   // Returns {idx, dir, limitIdx} or null.
   function prevLimitArrowOf(bars) {
     if (!bars || bars.length < 2) return null;
@@ -84,10 +86,10 @@
     };
     if (bars[last].isLive) {
       const dir = dirOf(last - 1);
-      return dir ? { idx: last, dir, limitIdx: last - 1 } : null;
+      return dir ? { idx: last - 1, dir, limitIdx: last - 1 } : null;
     }
     const yDir = dirOf(last - 1);
-    if (yDir) return { idx: last, dir: yDir, limitIdx: last - 1 };
+    if (yDir) return { idx: last - 1, dir: yDir, limitIdx: last - 1 };
     const tDir = dirOf(last);
     return tDir ? { idx: last, dir: tDir, limitIdx: last } : null;
   }
@@ -389,11 +391,12 @@
         ctx.fillText('▼ ' + fmtP(bars[loIdx].low), Math.min(xOf(loIdx) + 4, w - m.padR - 52), yOf(bars[loIdx].low) + 11);
       }
 
-      // Red/green prev-limit warning arrow on today's candle — drawn
+      // Red/green prev-limit warning arrow on YESTERDAY's candle
+      // (the limit day itself, user 2026-12-24 14:01) — drawn
       // LAST on the main pane (技術線型評比日K, user 2026-12-24 13:45:
       // must be clearly visible there) so MAs/Bollinger/labels never
       // cover it; 28px thick outline arrow, x clamped inside plot (today at
-      // right edge), red ▲ = 昨漲停 below, green ▼ = 昨跌停 above.
+      // right edge), red ▲ = 昨漲停 below that candle, green ▼ = 昨跌停 above it.
       const pla = plaMain;
       if (pla && pla.idx >= m.start && pla.idx < m.end) {
         const tb = bars[pla.idx];
@@ -401,7 +404,8 @@
         if (pla.dir === 'down') drawPrevLimitArrow(ctx, ax, Math.max(m.padT + 29, yOf(tb.high) - 4), 'down', 28);
         else drawPrevLimitArrow(ctx, ax, Math.min(m.padT + m.mainH - 29, yOf(tb.low) + 4), 'up', 28);
         canvas.setAttribute('data-prev-limit-arrow', pla.dir);
-      } else canvas.removeAttribute && canvas.removeAttribute('data-prev-limit-arrow');
+        canvas.setAttribute('data-prev-limit-bar-date', tb.date || '');
+      } else { canvas.removeAttribute && canvas.removeAttribute('data-prev-limit-arrow'); canvas.removeAttribute && canvas.removeAttribute('data-prev-limit-bar-date'); }
 
       drawSubplot(m, xOf);
       // selected crosshair: vertical through main+subplot, horizontal
@@ -1086,7 +1090,8 @@
       if (pla2.dir === 'down') drawPrevLimitTriangle(ctx, ax, Math.max(12, yOf(tb.high) - 2), 'down');
       else drawPrevLimitTriangle(ctx, ax, Math.min(h - 12, yOf(tb.low) + 2), 'up');
       canvas.setAttribute('data-prev-limit-arrow', pla2.dir);
-    } else canvas.removeAttribute && canvas.removeAttribute('data-prev-limit-arrow');
+      canvas.setAttribute('data-prev-limit-bar-date', tb.date || '');
+    } else { canvas.removeAttribute && canvas.removeAttribute('data-prev-limit-arrow'); canvas.removeAttribute && canvas.removeAttribute('data-prev-limit-bar-date'); }
     stamp(vis.length, vis[vis.length - 1].date || '', maPts >= 2);
     return vis.length;
   }
@@ -1123,7 +1128,8 @@
     ctx.beginPath(); ctx.moveTo(x, yOf(hi0)); ctx.lineTo(x, yOf(lo0)); ctx.stroke();
     const yO = yOf(o), yC = yOf(c);
     ctx.fillRect(x - bodyW / 2, Math.min(yO, yC), bodyW, Math.max(1.6, Math.abs(yC - yO)));
-    // Red/green prev-limit warning arrow over today's candle (ranking rows)
+    // Red/green prev-limit small triangle over today's single candle (ranking rows;
+    // no yesterday candle here — the 近3月 mini triangle sits on yesterday's candle)
     const pl = opts && opts.prevLimit;
     if (pl === 'down') { drawPrevLimitTriangle(ctx, x, Math.max(12, yOf(hi0) - 2), 'down'); canvas.setAttribute('data-prev-limit-arrow', 'down'); }
     else if (pl === 'up') { drawPrevLimitTriangle(ctx, x, Math.min(h - 12, yOf(lo0) + 2), 'up'); canvas.setAttribute('data-prev-limit-arrow', 'up'); }
