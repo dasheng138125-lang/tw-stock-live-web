@@ -821,17 +821,27 @@
       ctx.font = '10px sans-serif';
       ctx.fillStyle = '#58a6ff'; ctx.fillText('均價線', padL + 4, padT + 10);
       ctx.fillStyle = '#f0883e'; ctx.fillText('四分MA5', padL + 4, padT + 22);
-      // 移動停利線 (user 2026-12-25): day high -2% dashed amber;
-      // hold while above it / MA5, break = exit reference.
-      const dayHi = Math.max(...points.map(p => p.high));
-      const trail = dayHi * 0.98;
-      if (trail > lo && trail < hi) {
-        ctx.strokeStyle = 'rgba(240,180,41,0.85)'; ctx.lineWidth = 1; ctx.setLineDash([6, 4]);
-        ctx.beginPath(); ctx.moveTo(padL, yOf(trail)); ctx.lineTo(w - padR, yOf(trail)); ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = '#f0b429'; ctx.font = '10px sans-serif';
-        ctx.fillText('移動停利 ' + fmtP(trail), w - padR - 86, yOf(trail) - 3);
-        canvas.setAttribute('data-trailing-stop', String(trail));
+      // 移動停利線 (user 2026-12-25): ONLY after a 突破買 marker —
+      // no line before it. Trail = (highest high from the latest
+      // 突破買 onward) -2%, drawn from the breakout point rightward;
+      // pre-breakout highs never count.
+      const breakouts = (opts.showMarkers === false ? [] : (opts.markers || []))
+        .filter(m => m && m.attackBreakout && isFinite(m.epochSec));
+      const lastBreakout = breakouts.length ? breakouts.reduce((a, b) => (b.epochSec > a.epochSec ? b : a)) : null;
+      if (canvas.removeAttribute) { canvas.removeAttribute('data-trailing-stop'); canvas.removeAttribute('data-trailing-from'); }
+      if (lastBreakout) {
+        let postHi = isFinite(lastBreakout.price) ? lastBreakout.price : -Infinity;
+        for (const p of points) if (p.epochSec >= lastBreakout.epochSec) postHi = Math.max(postHi, p.high);
+        const trail = postHi * 0.98;
+        if (isFinite(trail) && trail > lo && trail < hi) {
+          ctx.strokeStyle = 'rgba(240,180,41,0.85)'; ctx.lineWidth = 1; ctx.setLineDash([6, 4]);
+          ctx.beginPath(); ctx.moveTo(xOf(lastBreakout.epochSec), yOf(trail)); ctx.lineTo(w - padR, yOf(trail)); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = '#f0b429'; ctx.font = '10px sans-serif';
+          ctx.fillText('移動停利 ' + fmtP(trail), w - padR - 86, yOf(trail) - 3);
+          canvas.setAttribute('data-trailing-stop', String(trail));
+          canvas.setAttribute('data-trailing-from', String(lastBreakout.epochSec));
+        }
       }
     }
     // high/low labels (APK parity)

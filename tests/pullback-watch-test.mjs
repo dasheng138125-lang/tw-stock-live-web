@@ -26,6 +26,6 @@ check('death cross + volume: exit', dc(2).some(m=>m.gapExit), dc(2));
 check('death cross no volume: pullback only', !dc(1).some(m=>m.gapExit) && dc(1).some(m=>m.pullback), dc(1));
 const chart = fs.readFileSync(new URL('../js/chart.js',import.meta.url),'utf8');
 const app = fs.readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
-check('chart 回檔 label + trailing stop', chart.includes("'回檔'") && chart.includes('移動停利') && chart.includes('dayHi * 0.98'));
+check('chart 回檔 label + trailing stop', chart.includes("'回檔'") && chart.includes('移動停利') && chart.includes('postHi * 0.98'));
 check('app 回檔觀察 chip', app.includes("'回檔觀察'"));
 console.log(`\n${pass} pass, ${fail} fail`); process.exit(fail?1:0);
