@@ -895,7 +895,13 @@
       const gapOf = x => (x.ma5 != null && x.vwap > 0) ? (x.ma5 / x.vwap - 1) * 100 : null;
       const g0 = gapOf(b), g1 = gapOf(bars[i - 1]), g2 = gapOf(bars[i - 2]);
       const gapStarting = g0 != null && g1 != null && g2 != null &&
-        g0 >= 0.4 && g0 > g1 && g1 >= g2 && b.close >= hi * 0.995;
+        g0 >= 0.15 && g0 > g1 && g1 >= g2 && b.close >= hi * 0.995;
+      // Fresh-widening gate （緯穎 6669): a stale wide gap (gap >1%
+      // for >30 min already) is late — no 突破買. Fresh = gap still
+      // <1.5% or crossed 1% within the last ~30 min.
+      const staleWide = g0 != null && g0 > 1.5 &&
+        bars.slice(Math.max(0, i - 8), i).every(x => { const g = gapOf(x); return g != null && g > 1; });
+      if (staleWide) continue;
       // Gap gate (user 2026-12-25 01:46, 精誠 6214 photo): 突破買
       // only when gap is positive (4min MA5 > VWAP) AND widening
       // (g0 > g1). Negative gap = still 空方開口, never 突破買 even
@@ -966,7 +972,13 @@
         });
       }
     }
-    return out.sort((a, b) => a.epochSec - b.epochSec);
+    // Suppress a sell marker immediately before an attack breakout
+    // （欣興 3037 11:48 跌破均價線 sell, 11:50 突破買 spike): the dip
+    // was the launch pad, not an exit. Gap-exit sells stay.
+    const abEpochs = out.filter(m => m.attackBreakout).map(m => m.epochSec);
+    const cleaned = out.filter(m => m.buy || m.gapExit || m.gapWatch || m.pullback ||
+      !abEpochs.some(e => m.epochSec < e && e - m.epochSec <= 480));
+    return cleaned.sort((a, b) => a.epochSec - b.epochSec);
   }
 
   function compute(points, sessionStartEpoch, opts) {
@@ -1359,7 +1371,7 @@
     // MA5<VWAP after the fire, or >=90min later — compute() already
     // leg-suppresses on bars, this guards prefix union).
     let keptAttack = null, legReset = true;
-    return merged.filter(m => {
+    const deduped = merged.filter(m => {
       if (keptAttack && m.epochSec > keptAttack.epochSec &&
           ((m.ma5 != null && m.vwap != null && m.ma5 < m.vwap) ||
            m.epochSec - keptAttack.epochSec >= 90 * 60)) legReset = true;
@@ -1375,6 +1387,11 @@
       legReset = false;
       return true;
     });
+    // Same sell suppression as applyAttackBreakout, at union level
+    // (prefixes before the breakout still carry the sell marker).
+    const abEpochs = deduped.filter(m => m.attackBreakout).map(m => m.epochSec);
+    return deduped.filter(m => m.buy || m.gapExit || m.gapWatch || m.pullback ||
+      !abEpochs.some(e => m.epochSec < e && e - m.epochSec <= 480));
   }
 
   // Merge replayed signal records into the stored list by signal id
