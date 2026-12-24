@@ -433,6 +433,10 @@
   const GAP_RANK_MIN_PCT = 0.2;
   const GAP_SWEET_MIN_PCT = 0.4;
   const GAP_SWEET_MAX_PCT = 1.5;
+  // 開口多量能門檻 (user 2026-12-24): a long gap on shrinking volume
+  // rarely follows through — projected volume below 0.7× yesterday
+  // （量縮逾30%) is not recommended and leaves the 開口多 list.
+  const GAP_LONG_MIN_VOLUME_RATIO = 0.7;
   function gapPctOfBars(bars5, nowSec) {
     if (!Array.isArray(bars5)) return null;
     for (let i = bars5.length - 1; i >= 0; i--) {
@@ -469,16 +473,29 @@
     }
     return f;
   }
-  function gapRankings(rows, gapOf) {
+  function gapRankings(rows, gapOf, volumeRatioOf) {
     const long = [], short = [];
+    let excludedLongVolume = 0;
     (rows || []).forEach((r, i) => {
       const g = gapOf ? gapOf(r.code) : null;
       if (g == null || !isFinite(g) || Math.abs(g) < GAP_RANK_MIN_PCT) return;
-      (g > 0 ? long : short).push({ r, i, gap: g });
+      if (g > 0) {
+        const volumeRatio = volumeRatioOf ? volumeRatioOf(r.code) : null;
+        // Unknown volume stays listed (never exclude on missing data);
+        // known projected volume <0.7× yesterday is 量縮逾30%.
+        if (volumeRatio != null && isFinite(volumeRatio) &&
+            volumeRatio < GAP_LONG_MIN_VOLUME_RATIO) {
+          excludedLongVolume++;
+          return;
+        }
+        long.push({ r, i, gap: g, volumeRatio });
+      } else {
+        short.push({ r, i, gap: g });
+      }
     });
     const asc = (a, b) => (Math.abs(a.gap) - Math.abs(b.gap)) || (a.i - b.i);
     long.sort(asc); short.sort(asc);
-    return { long, short };
+    return { long, short, excludedLongVolume };
   }
 
   function buildTurnoverPool(listed, otc, size) {
@@ -2056,7 +2073,7 @@
     fetchText, fetchJson, finmindUsable: () => finmindUsable,
     fetchQuotes, fetchCnyesQuotes, quoteChangePct, intradayAvgPrice, turnoverKey,
     POOL_SIZE, buildTurnoverPool, sortRanking, gapPctOfBars, gapRankings, normalizeFeed,
-    GAP_RANK_MIN_PCT, GAP_SWEET_MIN_PCT, GAP_SWEET_MAX_PCT,
+    GAP_RANK_MIN_PCT, GAP_SWEET_MIN_PCT, GAP_SWEET_MAX_PCT, GAP_LONG_MIN_VOLUME_RATIO,
     fetchNameIndex, fetchTurnoverPool, nameIndexAcceptable, nameIndexCoverage,
     parseFinmindBars, fetchT86Day, t86NegHit, loadOtcSnapIndex,
     loadSectors, sectorUniverse, loadIndustryMap,

@@ -185,6 +185,10 @@ canvas.mini-kbars.drawn { opacity: 1; }
 .dh-name { font-size: 19px; font-weight: 800; }
 .dh-price { font-size: 26px; font-weight: 800; }
 .dh-chg { font-size: 14px; font-weight: 700; }
+.dh-vol-badge { align-self: center; border: 1px solid; border-radius: 999px;
+  padding: 3px 10px; font-size: 13px; font-weight: 800; white-space: nowrap; }
+.dh-vol-badge.up { color: var(--up); border-color: rgba(248,81,73,.6); background: rgba(248,81,73,.12); }
+.dh-vol-badge.down { color: var(--down); border-color: rgba(63,185,80,.6); background: rgba(63,185,80,.12); }
 .dh-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 8px; margin-top: 8px; font-size: 12.5px; }
 .dh-grid > * { min-width: 0; overflow-wrap: anywhere; }
 .dh-grid .k { color: var(--muted); }

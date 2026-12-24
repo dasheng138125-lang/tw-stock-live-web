@@ -13,6 +13,7 @@
 // v29: server sync feed (2026-12-21) — web renders shared server picks/alerts/signals/penguin when live_feed.json is fresh.
 // v31: scan pool expanded 成交值 Top100 -> Top200 (user 2026-12-21 12:42) — 卡位提醒/penguin/大戶/每日精選 pools, ranking Top 200, quote batches <=40 paced, pool cache size-guarded so a Top100 cache never poses as Top200; today's picks archive untouched (wider pool from next recompute).
 // v30: intraday signal quality gate (user 2026-12-21) — 30-min whipsaw guard (vol ≥2.5× + ≥0.3% beyond VWAP), range-bound （盤整洗盤） markers dimmed and excluded from notifications, buy R:R <1:1 list-only （風報比低， no badge/toast), range alternation summary on detail. (App wiring rode the v29 commit; v30 ships the engine/chart/css so caches refresh.)
+// v114: 開口多 volume filter (projected <0.7x yesterday excluded, count in header; user 2026-12-24 量縮30%不要推薦) + detail header 預估量增/量縮 badge next to score.
 // v113: 開口翻多 signal (gap 空->多 flip, tech push R:R-exempt) + 強勢延續 ranking (flip+gap>=1+score>=70+price>VWAP+量增, chronological) + 翻多 badge (user 2026-12-24 11:28 信邦).
 // v112: 4-min K trial (user 2026-12-24 「直接改四分K試試」) — BUCKET_SEC 300->240 shared engine (signals/gap/開口/加碼買/縮賣/緊盯/detail+mini), labels 四分MA5, thresholds unchanged; revert = BUCKET_SEC back to 300.
 // v109: 緊盯 eye toggle on watch tiles (user 2026-12-24; picker card removed, state/notifications unchanged).
@@ -53,11 +54,11 @@
 // v35: range-signal breakout upgrade (user 2026-12-21 15:17, 2317 09:45 cross was the real 卡位 entry buried by the range gate) — time-scaled range threshold (1.0%/1.2%/1.5%) + follow-through upgrade (≥1% within 60 min without a VWAP give-back → breakout-confirmed, notifies from the upgrade bar).
 // v34: rebrand to 達達即時看盤 + SEO (user 2026-12-21) — title/meta/OG/JSON-LD, robots.txt + sitemap.xml, noscript intro; URL unchanged.
 // v32: post-close K-bar bridge + close-bar cache (user 2026-12-21 14:15) — after 13:30 today's candle no longer vanishes while STOCK_DAY lags: synthesized from the quote OHLC, persisted to localStorage, replaced by the official bar on arrival; bars cache no longer freezes on savedDate===today.
-const CACHE = 'twstock-web-v113';
+const CACHE = 'twstock-web-v114';
 const SHELL = [
-  './', './index.html', './css/app.css?v=93',
+  './', './index.html', './css/app.css?v=94',
   './js/indicators.js?v=55', './js/score.js?v=55', './js/verdict.js?v=55', './js/livejudge.js?v=63', './js/intradaysignals.js?v=64', './js/tightwatch.js?v=63',
-  './js/weeklypicks.js?v=55', './js/paper.js?v=55', './js/data.js?v=68', './js/forecast.js?v=2', './js/chart.js?v=92', './js/app.js?v=90', './js/rankpreview.js?v=12',
+  './js/weeklypicks.js?v=55', './js/paper.js?v=55', './js/data.js?v=69', './js/forecast.js?v=2', './js/chart.js?v=92', './js/app.js?v=91', './js/rankpreview.js?v=12',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
   './data/sector_map.json?v=55', './data/industry_map.json?v=55', './data/tdcc-snapshot.json?v=55', './data/index-bars.json?v=78', './manifest.webmanifest'
 ];

@@ -1556,8 +1556,29 @@
     const e = S.feed.signalsByCode[String(code).toUpperCase()];
     return e ? D.gapPctOfBars(e.bars5, D.nowSec()) : null;
   }
+  // Projected volume vs yesterday from the same feed snapshot as the
+  // gap: intraday pace-projected at the feed's generated time (not the
+  // viewer's clock, so a minutes-old feed is not under-projected),
+  // post-close / previous-session actual total. Null = unknown.
+  function feedProjectedVolumeRatioOf(code) {
+    if (!feedDisplay() || !S.feed.signalsByCode) return null;
+    const e = S.feed.signalsByCode[String(code).toUpperCase()];
+    if (!e || !(e.todayVolumeLots > 0) || !(e.prevDayVolumeLots > 0)) return null;
+    let lots = e.todayVolumeLots;
+    if (S.feed.date === D.todayIso() && inSession() &&
+        window.LiveJudge && window.LiveJudge.paceFractionAtMinute) {
+      const hm = /^(\d{1,2}):(\d{2})$/.exec(S.feed.generatedAtHm || '');
+      const feedMin = hm ? Number(hm[1]) * 60 + Number(hm[2]) : taipeiNowMinutes();
+      if (feedMin < 9 * 60 || feedMin > 13 * 60 + 30) return null;
+      const frac = window.LiveJudge.paceFractionAtMinute(feedMin);
+      if (!(frac > 0)) return null;
+      if (frac < 1) lots = lots / frac;
+    }
+    return lots / e.prevDayVolumeLots;
+  }
   // 開口翻多 / 強勢延續 (user 2026-12-24 11:28): flip signal from feed;
-  // strong = flipped + gap>=1% + score>=70 + price>VWAP + 量增 (proj>=昨日).
+  // strong = flipped + gap>=1% + score>=70 + price>VWAP + 量增 (proj>=昨日,
+  // stricter than the 開口多 0.7× floor, so the lists stay consistent).
   function feedFlipOf(code) {
     if (!feedDisplay() || !S.feed.signalsByCode) return null;
     const e = S.feed.signalsByCode[String(code).toUpperCase()];
@@ -1576,15 +1597,7 @@
       const bars = e.bars5 || [];
       const last = bars[bars.length - 1];
       const price = e.price;
-      let volRatio = null;
-      if (e.todayVolumeLots > 0 && e.prevDayVolumeLots > 0) {
-        let lots = e.todayVolumeLots;
-        if (inSession() && window.LiveJudge && window.LiveJudge.paceFractionAtMinute) {
-          const frac = window.LiveJudge.paceFractionAtMinute(taipeiNowMinutes());
-          if (frac > 0 && frac < 1) lots = lots / frac;
-        }
-        volRatio = lots / e.prevDayVolumeLots;
-      }
+      const volRatio = feedProjectedVolumeRatioOf(r.code);
       if (gap == null || gap < 1 || score == null || score < 70) continue;
       if (!(price > 0) || !last || !(last.vwap > 0) || price <= last.vwap) continue;
       if (volRatio == null || volRatio < 1) continue;
@@ -1665,7 +1678,7 @@
         MiniDaily.refresh(el);
       }
     } else if (S.rankMode === 'gapLong' || S.rankMode === 'gapShort') {
-      const gr = D.gapRankings(S.ranking, feedGapPctOf);
+      const gr = D.gapRankings(S.ranking, feedGapPctOf, feedProjectedVolumeRatioOf);
       const isLong = S.rankMode === 'gapLong';
       const list = isLong ? gr.long : gr.short;
       // Ascending |gap| top 50 by default; the rest (already-wide gaps,
@@ -1680,12 +1693,16 @@
           (S.gapShowAll ? '收合（只看前 50）' : '更多（還有 ' + (list.length - 50) + ' 檔・開口較大）') + '</button>'
         : '';
       gapHeadHtml = '<div class="gap-section-head ' + (isLong ? 'up' : 'down') + '">' +
-        (isLong ? '多方開口' : '空方開口') + '（' + list.length + ' 檔・開口由小到大）</div>';
+        (isLong ? '多方開口' : '空方開口') + '（' + list.length + ' 檔・開口由小到大' +
+        (isLong && gr.excludedLongVolume
+          ? '・量縮逾30%已排除 ' + gr.excludedLongVolume + ' 檔' : '') + '）</div>';
       if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, gapByCode))) {
         el.innerHTML = gapHeadHtml +
           (list.length
             ? list.slice(0, gapLimit).map((x, i) => stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, { gapPct: x.gap, badgeHtml: isLong && feedFlipOf(x.r.code) ? '<span class="flip-badge">翻多</span>' : '' })).join('') + gapMoreHtml
-            : '<div class="loading">目前無符合（開口 ≥0.2%）的股票</div>');
+            : '<div class="loading">目前無符合（開口 ≥0.2%' +
+              (isLong && gr.excludedLongVolume
+                ? '・量縮逾30%已排除 ' + gr.excludedLongVolume + ' 檔' : '') + '）的股票</div>');
         bindStockRows(el, ordered);
         paintDayCandles(el);
         MiniDaily.refresh(el);
@@ -1717,7 +1734,8 @@
     const modeNote = S.rankMode === 'strong'
       ? '開口翻多後延續・開口≥1%・分數≥70・價>均價線・量增・伺服器掃描'
       : S.rankMode.startsWith('gap')
-      ? '開口由小到大・<0.2% 不列・0.4–1.5% 甜蜜帶・伺服器掃描' +
+      ? '開口由小到大・<0.2% 不列・0.4–1.5% 甜蜜帶' +
+        (S.rankMode === 'gapLong' ? '・預估量<昨日0.7倍不列' : '') + '・伺服器掃描' +
         (feedPrevSession()
           ? '（' + feedDateLabel() + ' ' + S.feed.generatedAtHm + '）'
           : S.feed && S.feed.date === D.todayIso()
@@ -4239,6 +4257,44 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       if (b2) { b2.disabled = false; b2.textContent = '即時判斷'; }
     }
   }
+  // Detail header volume badge (user 2026-12-24, circled empty area
+  // next to score/偏多): 預估量增/預估量縮 % vs yesterday, red/green.
+  // Intraday pace-projected (same curve as 預估量/開口多 filter);
+  // post-close the actual total, labeled plain 量增/量縮.
+  function detailVolumeBadgeHtml(d, q, c) {
+    if (!q || !(q.volumeLots > 0)) return '';
+    const qIso = q.date && q.date.length === 8
+      ? q.date.slice(0, 4) + '-' + q.date.slice(4, 6) + '-' + q.date.slice(6, 8) : D.todayIso();
+    let ratio = null, projected = false;
+    let yLots = null;
+    if (c && c.liveBars && c.liveBars.length) {
+      const yBar = [...c.liveBars].reverse().find(b => b.date < qIso);
+      if (yBar && yBar.volumeShares > 0) yLots = yBar.volumeShares / 1000;
+    }
+    if (!(yLots > 0)) {
+      yLots = prevDayVolumeLotsOf(d.code, qIso) || q._prevDayVolumeLots ||
+        prevVolCacheGet(d.code, qIso) || null;
+    }
+    if (yLots > 0) {
+      let lots = q.volumeLots;
+      if (inSession() && qIso === D.todayIso() &&
+          window.LiveJudge && window.LiveJudge.paceFractionAtMinute) {
+        const frac = window.LiveJudge.paceFractionAtMinute(taipeiNowMinutes());
+        if (frac > 0 && frac < 1) { lots = lots / frac; projected = true; }
+      }
+      ratio = lots / yLots;
+    } else if (S.feed && S.feed.date === qIso) {
+      ratio = feedProjectedVolumeRatioOf(d.code);
+      projected = inSession() && qIso === D.todayIso();
+    }
+    if (ratio == null || !isFinite(ratio)) return '';
+    const pct = (ratio - 1) * 100;
+    const up = pct >= 0;
+    const label = (projected ? '預估' : '') + (up ? '量增 +' : '量縮 ');
+    return '<span class="dh-vol-badge ' + (up ? 'up' : 'down') + '" title="' +
+      (projected ? '預估量較昨日' : '今日量較昨日') + '">' +
+      label + pct.toFixed(0) + '%</span>';
+  }
   function detailHeadHtml() {
     const d = S.detail;
     const m = metaOf(d.code);
@@ -4269,6 +4325,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       '<span class="dh-chg ' + chgClass(chg) + '">' + (chg != null ? (chg >= 0 ? '▲' : '▼') + ' ' + Fmt.price(Math.abs(chg)) + '（' + Fmt.pct(pct) + '）' : '') + '</span>' +
       (c && c.liveBars.length >= 25 ? '<span class="score-badge ' + scoreBadgeClass(c.score.total) + '">' + c.score.total + '</span><span class="muted">' + esc(c.score.label) + '</span>'
         : c ? '<span class="score-badge na">資料不足</span>' : '') +
+      detailVolumeBadgeHtml(d, q, c) +
       '<span class="spacer" style="flex:1"></span><button class="judge-btn" id="btn-judge">即時判斷</button></div>' +
       '<div class="dh-grid">' + grid + '</div>' +
       '<div class="dh-chips" id="dh-chips"></div><div class="dh-sector" id="dh-sector"></div>' + judgePanelHtml() + '</div>';
@@ -5116,7 +5173,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.104（2026-12-24）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.105（2026-12-24）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
