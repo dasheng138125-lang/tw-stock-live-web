@@ -567,6 +567,19 @@ async function buildSignalsByCode(st, candidatesByCode) {
     // rounded to 2dp. This roughly halves signalsByCode.
     const r2 = v => v == null ? null : Math.round(v * 100) / 100;
     const fullBars5 = E.IntradaySignals.aggregate(sess.points, sess.start);
+    // 加重提醒 scope (user 2026-12-25): stamp 開口多 membership on
+    // attack-breakout signals; heavy push only inside 開口多.
+    // cumVolScale maps bar-volume sum to quote lots (bars miss the
+    // opening auction share) for the projected-volume filter.
+    const cumBarVol = fullBars5.reduce((s, b) => s + (b.volume || 0), 0);
+    const cumVolScale = cumBarVol > 0 && q.volumeLots > 0 ? q.volumeLots / cumBarVol : 1;
+    for (const rec of signals) {
+      if (!rec.attackBreakout) continue;
+      const entry = E.IntradaySignals.gapLongEntry(fullBars5, rec.epochSec,
+        { industry: industryMap[code] || null, prevDayVolumeLots, cumVolScale });
+      rec.gapLong = entry != null;
+      rec.gapLongEpochSec = entry;
+    }
     // Compact array bars [close, vwap, ma5, endEpoch, vol]; client
     // TwData.normalizeFeed restores objects (old feeds pass through).
     const bars5 = fullBars5
