@@ -790,7 +790,7 @@
     if (markers.length && global.IntradaySignals) {
       ctx.font = 'bold 10px sans-serif';
       const anchors = markers.map(m => {
-        const label = opts.indexMode ? (m.buy ? '轉強' : '轉弱') : (m.gapExpand ? '加碼買' : (m.gapExit ? '縮賣' : (m.gapWatch ? '觀察' : (m.early ? '搶買' : (m.buy ? '買' : '賣')))));
+        const label = opts.indexMode ? (m.buy ? '轉強' : '轉弱') : (m.gapFlip ? '翻多' : (m.gapExpand ? '加碼買' : (m.gapExit ? '縮賣' : (m.gapWatch ? '觀察' : (m.early ? '搶買' : (m.buy ? '買' : '賣'))))));
         return { m, label, x: xOf(m.epochSec) - padL, y: yOf(m.price) - padT, buy: m.buy, chipW: ctx.measureText(label).width + 10, chipH: 15 };
       });
       // Reserved label rects (plot coords): 均價線/四分MA5 legend
@@ -811,8 +811,9 @@
         const isEarly = !!(a.m && a.m.early) && !(a.m.rangeBound || a.m.notifyEligible === false);
         // 開口擴大加碼買： deep orange, distinct from solid-red 買 and pale-red 搶買.
         const isGap = !!(a.m && a.m.gapExpand) && !(a.m.rangeBound || a.m.notifyEligible === false);
+        const isGapFlip = !!(a.m && a.m.gapFlip) && !(a.m.rangeBound || a.m.notifyEligible === false);
         const isGapExit = !!(a.m && a.m.gapExit) && !(a.m.rangeBound || a.m.notifyEligible === false);
-        const color = (a.m && (a.m.rangeBound || a.m.notifyEligible === false)) ? '#7d838d' : (isGap ? '#e8590c' : (isGapExit ? '#69db7c' : (isEarly ? (a.buy ? '#f3b3ae' : '#a9dcb2') : (a.buy ? UP : DOWN))));
+        const color = (a.m && (a.m.rangeBound || a.m.notifyEligible === false)) ? '#7d838d' : (isGapFlip ? '#d6336c' : (isGap ? '#e8590c' : (isGapExit ? '#69db7c' : (isEarly ? (a.buy ? '#f3b3ae' : '#a9dcb2') : (a.buy ? UP : DOWN)))));
         const ax = a.x + padL, ay = a.y + padT;
         // leader line when the chip was staggered away from its point
         const chipCx = c.left + c.width / 2;

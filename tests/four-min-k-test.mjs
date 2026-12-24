@@ -27,6 +27,6 @@ check('attack buckets 240', chart.includes('/ 240)'));
 const lj = fs.readFileSync(path.join(ROOT, 'js/livejudge.js'), 'utf8');
 check('卡位 early buckets 240', lj.includes('/ 240)') && lj.includes('* 240;'));
 const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-check('SW v112 + cache-bust', sw.includes('twstock-web-v112') && sw.includes('intradaysignals.js?v=63'));
+check('SW v113 + cache-bust', sw.includes('twstock-web-v113') && sw.includes('intradaysignals.js?v=64'));
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

@@ -42,7 +42,7 @@
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 
   const DOTS = [
-    ['買點', '#d73a31'], ['搶買', '#f3b3ae'], ['加碼買', '#f0883e'],
+    ['買點', '#d73a31'], ['搶買', '#f3b3ae'], ['加碼買', '#f0883e'], ['翻多', '#d6336c'],
     ['賣點', '#2ea043'], ['縮賣', '#7ee2a0'], ['洗盤/觀察', '#8b949e'],
   ];
   function sigKind(s) {
@@ -51,6 +51,7 @@
     if (s.rangeBound || s.gapFlat || s.quality === 'range' || s.quality === 'gap-flat' ||
         r.includes('洗盤') || r.includes('盤整')) return '洗盤/觀察';
     if (s.early || t.includes('開盤搶先') || t.includes('一分')) return '搶買';
+    if (s.gapFlip || t.includes('開口翻多')) return '翻多';
     if (s.gapExpand || t.includes('開口擴大')) return '加碼買';
     if (s.gapShrink || t.includes('開口縮小')) return '縮賣';
     return s.buy ? '買點' : '賣點';

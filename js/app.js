@@ -55,7 +55,7 @@
     ranking: [],               // published Top200 [{code,name,ex}] in order
     // Ranking display mode (user 2026-12-21): 成交值｜分數｜漲幅 toggle;
     // the chosen mode persists as the remembered default （預設排行）.
-    rankMode: (m => m === 'gap' ? 'gapLong' : ['score', 'change', 'gapLong', 'gapShort'].includes(m) ? m : 'turnover')(LS.get('rank_mode', 'turnover')),
+    rankMode: (m => m === 'gap' ? 'gapLong' : ['score', 'change', 'gapLong', 'gapShort', 'strong'].includes(m) ? m : 'turnover')(LS.get('rank_mode', 'turnover')),
     rankingComplete: false,
     gapShowAll: false,         // 開口排行 expand beyond top 50 （更多）
     rankingNote: '',
@@ -293,8 +293,8 @@
           rangeSummary +
           signals.map(s => {
             const flat = s.rangeBound || s.gapFlat;
-            const chipCls = flat ? 'range' : s.gapExpand ? 'gap-up' : s.gapExit ? 'gap-down' : s.gapWatch ? 'range' : s.early ? (s.buy ? 'early-up' : 'early-down') : (s.buy ? 'up' : 'down');
-            const chipTxt = opts.indexMode ? (s.buy ? '轉強' : '轉弱') : s.gapExpand ? '加碼買' : s.gapExit ? '賣出提醒' : s.gapWatch ? '觀察' : s.early ? '搶先買' : (s.buy ? '買點' : '賣點');
+            const chipCls = flat ? 'range' : s.gapFlip ? 'gap-flip' : s.gapExpand ? 'gap-up' : s.gapExit ? 'gap-down' : s.gapWatch ? 'range' : s.early ? (s.buy ? 'early-up' : 'early-down') : (s.buy ? 'up' : 'down');
+            const chipTxt = opts.indexMode ? (s.buy ? '轉強' : '轉弱') : s.gapFlip ? '翻多' : s.gapExpand ? '加碼買' : s.gapExit ? '賣出提醒' : s.gapWatch ? '觀察' : s.early ? '搶先買' : (s.buy ? '買點' : '賣點');
             return '<div class="sig-row' + (flat ? ' range' : '') + '"><span class="sig-chip ' + chipCls + '">' + chipTxt + '</span>' +
               '<span class="sig-desc">' + esc(window.IntradaySignals.describe(s, !!opts.indexMode, hmOf(s.epochSec))) + '</span></div>';
           }).join('') +
@@ -580,7 +580,7 @@
     return D.sortRanking(S.ranking, S.rankMode, scoreValueOf,
       code => { const q = quoteOf(code); return q ? D.quoteChangePct(q) : null; });
   }
-  const RANK_MODE_LABEL = { turnover: '成交值排行', score: '分數排行', change: '漲幅排行', gapLong: '開口多排行', gapShort: '開口空排行' };
+  const RANK_MODE_LABEL = { turnover: '成交值排行', score: '分數排行', change: '漲幅排行', gapLong: '開口多排行', gapShort: '開口空排行', strong: '強勢延續' };
   function setRankMode(mode) {
     if (!RANK_MODE_LABEL[mode]) return;
     S.rankMode = mode;
@@ -1513,7 +1513,7 @@
       (rank != null ? '<div class="s-rank">' + rank + '</div>' : '') +
       // Low-R:R 「低」 tag: ranking rows only (rank != null); detail
       // peer rows reuse stockRowHtml without a rank and stay clean.
-      '<div class="s-main"><div class="s-name">' + (rank != null ? '<span class="s-lowrr-slot">' + lowRRTagHtml(code) + '</span>' : '') + esc(name) + '</div><div class="s-code">' + esc(code) + (ex === 'otc' ? '・上櫃' : '') + '</div>' + trial + prevLabel + '</div>' +
+      '<div class="s-main"><div class="s-name">' + (rank != null ? '<span class="s-lowrr-slot">' + lowRRTagHtml(code) + '</span>' : '') + esc(name) + (opts.badgeHtml || '') + '</div><div class="s-code">' + esc(code) + (ex === 'otc' ? '・上櫃' : '') + '</div>' + (opts.subHtml || '') + trial + prevLabel + '</div>' +
       (rank != null ? volChgHtml(code, q) : '') +
       '<div class="s-day">' + dayCandleHtml(code) + '</div>' +
       '<div class="s-mini">' + miniCanvasHtml(code, ex) + '</div>' +
@@ -1555,6 +1555,42 @@
     if (!feedDisplay() || !S.feed.signalsByCode) return null;
     const e = S.feed.signalsByCode[String(code).toUpperCase()];
     return e ? D.gapPctOfBars(e.bars5, D.nowSec()) : null;
+  }
+  // 開口翻多 / 強勢延續 (user 2026-12-24 11:28): flip signal from feed;
+  // strong = flipped + gap>=1% + score>=70 + price>VWAP + 量增 (proj>=昨日).
+  function feedFlipOf(code) {
+    if (!feedDisplay() || !S.feed.signalsByCode) return null;
+    const e = S.feed.signalsByCode[String(code).toUpperCase()];
+    return e ? (e.signals || []).find(x => x.gapFlip) || null : null;
+  }
+  function strongList() {
+    if (!feedDisplay() || !S.feed.signalsByCode) return [];
+    const out = [];
+    for (const r of S.ranking) {
+      const e = S.feed.signalsByCode[String(r.code).toUpperCase()];
+      if (!e) continue;
+      const flip = (e.signals || []).find(x => x.gapFlip);
+      if (!flip) continue;
+      const gap = feedGapPctOf(r.code);
+      const score = e.score != null ? e.score : scoreValueOf(r.code);
+      const bars = e.bars5 || [];
+      const last = bars[bars.length - 1];
+      const price = e.price;
+      let volRatio = null;
+      if (e.todayVolumeLots > 0 && e.prevDayVolumeLots > 0) {
+        let lots = e.todayVolumeLots;
+        if (inSession() && window.LiveJudge && window.LiveJudge.paceFractionAtMinute) {
+          const frac = window.LiveJudge.paceFractionAtMinute(taipeiNowMinutes());
+          if (frac > 0 && frac < 1) lots = lots / frac;
+        }
+        volRatio = lots / e.prevDayVolumeLots;
+      }
+      if (gap == null || gap < 1 || score == null || score < 70) continue;
+      if (!(price > 0) || !last || !(last.vwap > 0) || price <= last.vwap) continue;
+      if (volRatio == null || volRatio < 1) continue;
+      out.push({ r, flip, gap, score, price, volRatio });
+    }
+    return out.sort((a, b) => (a.flip.epochSec || 0) - (b.flip.epochSec || 0));
   }
   function gapCellHtml(gap) {
     const sweet = Math.abs(gap) >= D.GAP_SWEET_MIN_PCT && Math.abs(gap) <= D.GAP_SWEET_MAX_PCT;
@@ -1609,7 +1645,26 @@
       return;
     }
     let ordered, gapByCode = null, gapHeadHtml = null;
-    if (S.rankMode === 'gapLong' || S.rankMode === 'gapShort') {
+    if (S.rankMode === 'strong') {
+      const list = strongList();
+      ordered = list.map(x => x.r);
+      gapByCode = {};
+      list.forEach(x => { gapByCode[x.r.code] = x.gap; });
+      if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, gapByCode))) {
+        el.innerHTML = '<div class="gap-section-head up">強勢延續（' + list.length + ' 檔・翻多時間序）</div>' +
+          (list.length ? list.map((x, i) => {
+            const since = x.flip.price > 0 ? (x.price / x.flip.price - 1) * 100 : null;
+            return stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, {
+              gapPct: x.gap, badgeHtml: '<span class="flip-badge">翻多</span>',
+              subHtml: '<div class="s-code flip-sub">翻多 ' + esc(x.flip.time || '') + ' @' + Fmt.price(x.flip.price) +
+                (since != null ? '・翻多後 <span class="' + chgClass(since) + '">' + Fmt.pct(since) + '</span>' : '') + '</div>'
+            });
+          }).join('') : '<div class="loading">目前無強勢延續（翻多＋開口≥1%＋分數≥70＋量增）</div>');
+        bindStockRows(el, ordered);
+        paintDayCandles(el);
+        MiniDaily.refresh(el);
+      }
+    } else if (S.rankMode === 'gapLong' || S.rankMode === 'gapShort') {
       const gr = D.gapRankings(S.ranking, feedGapPctOf);
       const isLong = S.rankMode === 'gapLong';
       const list = isLong ? gr.long : gr.short;
@@ -1629,7 +1684,7 @@
       if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, gapByCode))) {
         el.innerHTML = gapHeadHtml +
           (list.length
-            ? list.slice(0, gapLimit).map((x, i) => stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, { gapPct: x.gap })).join('') + gapMoreHtml
+            ? list.slice(0, gapLimit).map((x, i) => stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, { gapPct: x.gap, badgeHtml: isLong && feedFlipOf(x.r.code) ? '<span class="flip-badge">翻多</span>' : '' })).join('') + gapMoreHtml
             : '<div class="loading">目前無符合（開口 ≥0.2%）的股票</div>');
         bindStockRows(el, ordered);
         paintDayCandles(el);
@@ -1656,10 +1711,12 @@
     fillVolChgCells();
     updateRankingProgress();
     const titleEl = $('ranking-title');
-    if (titleEl) titleEl.textContent = RANK_MODE_LABEL[S.rankMode] + (S.rankMode.startsWith('gap') ? '' : ' Top 200');
+    if (titleEl) titleEl.textContent = RANK_MODE_LABEL[S.rankMode] + (S.rankMode.startsWith('gap') || S.rankMode === 'strong' ? '' : ' Top 200');
     document.querySelectorAll('[data-rank-mode]').forEach(b =>
       b.classList.toggle('active', b.getAttribute('data-rank-mode') === S.rankMode));
-    const modeNote = S.rankMode.startsWith('gap')
+    const modeNote = S.rankMode === 'strong'
+      ? '開口翻多後延續・開口≥1%・分數≥70・價>均價線・量增・伺服器掃描'
+      : S.rankMode.startsWith('gap')
       ? '開口由小到大・<0.2% 不列・0.4–1.5% 甜蜜帶・伺服器掃描' +
         (feedPrevSession()
           ? '（' + feedDateLabel() + ' ' + S.feed.generatedAtHm + '）'
@@ -1751,19 +1808,20 @@
       const lowRR = sigLowRR(a);
       return '<div class="trade-row ' + (lowRR ? 'notif-lowrr' : (acked ? 'notif-acked' : 'notif-unread')) + '" data-sig-code="' + esc(a.code) + '" data-notif-id="' + esc(nid) + '"><div class="t-head">' +
       (acked || lowRR ? '' : '<span class="unread-dot"></span>') +
-      '<span class="sig-chip ' + (a.indexRR ? 'down' : a.gapExpand ? 'gap-up' : a.gapExit ? 'gap-down' : a.gapWatch ? 'range' : a.early ? (a.side === 'BUY' ? 'early-up' : 'early-down') : (a.side === 'BUY' ? 'up' : 'down')) + '">' + (a.indexRR ? '大盤警示' : a.gapExpand ? '加碼買' : a.gapExit ? '賣出提醒' : a.gapWatch ? '觀察' : a.early ? '搶買' : (a.side === 'BUY' ? '盤中轉強' : '盤中轉弱')) + '</span>' +
+      '<span class="sig-chip ' + (a.indexRR ? 'down' : a.gapFlip ? 'gap-flip' : a.gapExpand ? 'gap-up' : a.gapExit ? 'gap-down' : a.gapWatch ? 'range' : a.early ? (a.side === 'BUY' ? 'early-up' : 'early-down') : (a.side === 'BUY' ? 'up' : 'down')) + '">' + (a.indexRR ? '大盤警示' : a.gapFlip ? '翻多' : a.gapExpand ? '加碼買' : a.gapExit ? '賣出提醒' : a.gapWatch ? '觀察' : a.early ? '搶買' : (a.side === 'BUY' ? '盤中轉強' : '盤中轉弱')) + '</span>' +
       '<b>' + esc(a.name) + '（' + esc(a.code) + '）</b><span class="muted">' + esc(a.time) + '</span>' +
       (a.replay ? '<span class="lowrr-tag">回放</span>' : '') +
       (a.early && a.side === 'BUY' && !(a.projVolRatio >= 1.5) ? '<span class="lowrr-tag">量未達攻擊量</span>' : '') +
       (a.early && a.side === 'BUY' && a.tech === false ? '<span class="lowrr-tag">非科技股・只列清單</span>' : '') +
       (a.early && a.side === 'BUY' && a.rr != null && a.rr < 2 ? '<span class="lowrr-tag">風報比低</span>' : '') +
       (a.gapFlat ? '<span class="lowrr-tag">開口未擴大・洗盤</span>' : '') +
-      ((a.gapExpand || a.gapExit) && a.tech === false ? '<span class="lowrr-tag">非科技股・只列清單</span>' : '') +
+      ((a.gapExpand || a.gapExit || a.gapFlip) && a.tech === false ? '<span class="lowrr-tag">非科技股・只列清單</span>' : '') +
+      (a.gapFlip && a.tech !== false && a.rr != null && a.rr < 2 ? '<span class="lowrr-tag">風報比低</span>' : '') +
       (a.gapExit && a.tech !== false && a.exitScope !== true ? '<span class="lowrr-tag">只列清單</span>' : '') +
       (lowRR && !a.gapFlat && !a.gapExit && !((a.gapExpand || a.gapExit) && a.tech === false) && !(a.early && a.side === 'BUY' && (!(a.projVolRatio >= 1.5) || a.tech === false)) ? '<span class="lowrr-tag">風報比低</span>' + (acked ? '<span class="ack-done">已確認</span>' : '') : (lowRR ? (acked ? '<span class="ack-done">已確認</span>' : '') : ackBtnHtml(nid, acked))) + '</div>' +
       '<div class="t-reason">' + esc(a.type || '') + (a.price != null ? '・價 ' + Fmt.price(a.price) : '') +
       (a.early && a.projVolRatio != null ? '・預估量 ' + a.projVolRatio.toFixed(1) + '×' : '') +
-      ((a.gapExpand || a.gapExit || a.gapWatch || a.gapFlat) && a.gapPct != null ? '・開口 ' + a.gapPct.toFixed(2) + '%' : '') +
+      ((a.gapExpand || a.gapExit || a.gapWatch || a.gapFlat || a.gapFlip) && a.gapPct != null ? '・開口 ' + a.gapPct.toFixed(2) + '%' : '') +
       (a.stop != null ? '・止損 ' + Fmt.price(a.stop) : '') + (a.target != null ? '・停利 ' + Fmt.price(a.target) : '') +
       (a.rr != null ? '・風報比 ' + a.rr.toFixed(1) + ':1' : '') + '</div></div>';
     }).join('') + notifMoreBtnHtml('sig', sigRows.length, sigHiddenUnread) +
@@ -2457,7 +2515,7 @@ function applyFeed() {
   }
   signalsFromFeed();
   refreshLowRRSlots(); // feed rrByCode landed: paint 「低」 tags now
-  if (S.rankMode.startsWith('gap') && activeView === 'home') renderRanking(); // new bars5 -> new gaps
+  if ((S.rankMode.startsWith('gap') || S.rankMode === 'strong') && activeView === 'home') renderRanking(); // new bars5 -> new gaps
   renderPicks();
   renderAlerts();
   renderSignalAlerts();
@@ -2506,7 +2564,7 @@ function signalsFromFeed() {
       if (included.has(rec.id)) continue;
       // 搶買 + 開口訊號 (gapExpand/gapExit) join pool-wide; push gates
       // in notificationLevel keep non-tech / out-of-scope list-only.
-      if (!((rec.early && rec.side === 'BUY') || rec.gapExpand || rec.gapExit)) continue;
+      if (!((rec.early && rec.side === 'BUY') || rec.gapExpand || rec.gapExit || rec.gapFlip)) continue;
       rec.tech = !!(rec.industry && window.PositionAlerts.TECH8.has(rec.industry));
       if (rec.gapExit) rec.exitScope = watchSet.has(code) || heldSet.has(code) || pickSet.has(code) || tightSet.has(code);
       replayed.push(rec);
@@ -2519,7 +2577,7 @@ function signalsFromFeed() {
   if (merged.fresh.length) {
     LS.set('signal_alerts', st);
     for (const a of merged.notify) {
-      const title = (a.gapExit ? '開口縮小賣出提醒：' : a.gapExpand ? '開口擴大第二次買點：' : a.early && a.side === 'BUY' ? '搶買：' : a.side === 'BUY' ? '盤中轉強：' : '盤中轉弱：') + a.name + '（' + a.code + '）';
+      const title = (a.gapFlip ? '開口翻多：' : a.gapExit ? '開口縮小賣出提醒：' : a.gapExpand ? '開口擴大第二次買點：' : a.early && a.side === 'BUY' ? '搶買：' : a.side === 'BUY' ? '盤中轉強：' : '盤中轉弱：') + a.name + '（' + a.code + '）';
       toast(title + '・' + a.desc + '（虛擬參考）');
       if ('Notification' in window && Notification.permission === 'granted') {
         try { new Notification(title, { body: a.desc + (a.rr != null ? '・風險報酬比 約 ' + a.rr.toFixed(1) + ':1' : '') + '・虛擬參考，非投資建議' }); } catch (e) {}
@@ -2594,7 +2652,7 @@ upgradedEpochSec: s.upgradedEpochSec != null ? s.upgradedEpochSec : null, upgrad
 maConfirmedEpochSec: s.maConfirmedEpochSec != null ? s.maConfirmedEpochSec : null, maConfirmedPrice: s.maConfirmedPrice != null ? s.maConfirmedPrice : null,
 confirmedEpochSec: s.confirmedEpochSec != null ? s.confirmedEpochSec : null,
 ma5: s.ma5 != null ? s.ma5 : null, vwap: s.vwap != null ? s.vwap : null, maVwapDistPct: s.maVwapDistPct != null ? s.maVwapDistPct : null,
-early: !!s.early, gapExpand: !!s.gapExpand, gapExit: !!s.gapExit, gapWatch: !!s.gapWatch, exitScope: !!(watchSet.has(code) || heldSet.has(code) || pickSet.has(code) || tightSet.has(code)), gapFlat: !!s.gapFlat, gapPct: s.gapPct != null ? s.gapPct : null, projVolRatio: s.projVolRatio != null ? s.projVolRatio : null, tech: true, fiveConfirmedEpochSec: s.fiveConfirmedEpochSec != null ? s.fiveConfirmedEpochSec : null, fiveConfirmedPrice: s.fiveConfirmedPrice != null ? s.fiveConfirmedPrice : null,
+early: !!s.early, gapFlip: !!s.gapFlip, gapExpand: !!s.gapExpand, gapExit: !!s.gapExit, gapWatch: !!s.gapWatch, exitScope: !!(watchSet.has(code) || heldSet.has(code) || pickSet.has(code) || tightSet.has(code)), gapFlat: !!s.gapFlat, gapPct: s.gapPct != null ? s.gapPct : null, projVolRatio: s.projVolRatio != null ? s.projVolRatio : null, tech: true, fiveConfirmedEpochSec: s.fiveConfirmedEpochSec != null ? s.fiveConfirmedEpochSec : null, fiveConfirmedPrice: s.fiveConfirmedPrice != null ? s.fiveConfirmedPrice : null,
 rangePct: s.rangePct != null ? s.rangePct : null, rangeThresholdPct: s.rangeThresholdPct != null ? s.rangeThresholdPct : null, vwapDistPct: s.vwapDistPct != null ? s.vwapDistPct : null };
 rec.id = sigNotifId(rec);
 replayed.push(rec);
@@ -2607,7 +2665,7 @@ lastSignalReplayAt = Date.now();
 if (merged.fresh.length || (merged.removed && merged.removed.length)) {
 LS.set('signal_alerts', st);
 for (const a of merged.notify) {
-const title = (a.gapExit ? '開口縮小賣出提醒：' : a.gapExpand ? '開口擴大第二次買點：' : a.early && a.side === 'BUY' ? '搶買：' : a.side === 'BUY' ? '盤中轉強：' : '盤中轉弱：') + a.name + '（' + a.code + '）';
+const title = (a.gapFlip ? '開口翻多：' : a.gapExit ? '開口縮小賣出提醒：' : a.gapExpand ? '開口擴大第二次買點：' : a.early && a.side === 'BUY' ? '搶買：' : a.side === 'BUY' ? '盤中轉強：' : '盤中轉弱：') + a.name + '（' + a.code + '）';
 toast(title + '・' + a.desc + '（虛擬參考）');
 if ('Notification' in window && Notification.permission === 'granted') {
 try { new Notification(title, { body: a.desc + (a.rr != null ? '・風險報酬比 約 ' + a.rr.toFixed(1) + ':1' : '') + '・虛擬參考，非投資建議' }); } catch (e) {}
@@ -5058,7 +5116,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.103（2026-12-24）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.104（2026-12-24）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
