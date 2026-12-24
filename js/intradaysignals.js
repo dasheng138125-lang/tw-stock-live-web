@@ -855,6 +855,12 @@
       const g0 = gapOf(b), g1 = gapOf(bars[i - 1]), g2 = gapOf(bars[i - 2]);
       const gapStarting = g0 != null && g1 != null && g2 != null &&
         g0 >= 0.4 && g0 > g1 && g1 >= g2 && b.close >= hi * 0.995;
+      // Gap gate (user 2026-12-25 01:46, 精誠 6214 photo): 突破買
+      // only when gap is positive (4min MA5 > VWAP) AND widening
+      // (g0 > g1). Negative gap = still 空方開口, never 突破買 even
+      // on attack-volume breakout (精誠 10:20 gap -1.33% blocked;
+      // 定穎 3715 -0.15% at 11:56 delays to 12:00 +0.04% widening).
+      if (!(g0 != null && g1 != null && g0 > 0 && g0 > g1)) continue;
       if (!(hi > 0) || (b.close <= hi * (1 + ATTACK_BREAK_BEYOND) && !gapStarting)) continue;
       if ((hi - lo) / b.close > ATTACK_CONSOL_RANGE_MAX) continue;
       const streak = [i - 2, i - 1, i, i + 1].filter(j => j >= 0 && j < bars.length && attack[j]).length;

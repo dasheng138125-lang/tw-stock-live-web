@@ -14,15 +14,15 @@ const start = Date.UTC(2026, 11, 24, 1, 0, 0) / 1000;
 function pts(breakVol, nextVol) {
   const out = [];
   for (let m = 0; m < 80; m++) {
-    let close = 100, vol = 10;
-    if (m >= 60) close = 102;
+    let close = 100, vol = 100;
+    if (m >= 60) close = 102 + (m - 60) * 0.1;
     if (m >= 60 && m < 64) vol = breakVol;
-    if (m >= 64 && m < 68) vol = nextVol;
+    if (m >= 64 && m < 76) vol = nextVol;
     out.push({ epochSec: start + m * 60, open: close, high: close + 0.1, low: close - 0.1, close, volume: vol });
   }
   return out;
 }
-const sig = IS.replay(pts(100, 100), start, { prevClose: 100, earlyLane: true, gapLane: true });
+const sig = IS.replay(pts(1000, 1000), start, { prevClose: 100, earlyLane: true, gapLane: true });
 const ab = sig.filter(m => m.attackBreakout);
 check('attack breakout fires', ab.length >= 1);
 check('not gray / notify eligible', ab.length && !ab[0].rangeBound && !ab[0].gapFlat && ab[0].notifyEligible !== false);
@@ -33,10 +33,10 @@ check('reason mentions 連續攻擊量', ab.length && ab[0].reason.includes('連
 function ptsRepeat() {
   const out = [];
   for (let m = 0; m < 140; m++) {
-    let close = 100, vol = 10;
+    let close = 100, vol = 100;
     if (m >= 60) close = 102;
     if (m >= 100) close = 104;
-    if ((m >= 60 && m < 68) || (m >= 100 && m < 108)) vol = 100;
+    if ((m >= 60 && m < 68) || (m >= 100 && m < 108)) vol = 1000;
     out.push({ epochSec: start + m * 60, open: close, high: close + 0.1, low: close - 0.1, close, volume: vol });
   }
   return out;
@@ -44,7 +44,7 @@ function ptsRepeat() {
 const sigR = IS.replay(ptsRepeat(), start, { prevClose: 100, earlyLane: true, gapLane: true });
 check('first-per-leg: repeat breakout suppressed', sigR.filter(m => m.attackBreakout).length === 1);
 
-const sig2 = IS.replay(pts(10, 10), start, { prevClose: 100, earlyLane: true, gapLane: true });
+const sig2 = IS.replay(pts(100, 100), start, { prevClose: 100, earlyLane: true, gapLane: true });
 check('no attack volume = no 突破買', !sig2.some(m => m.attackBreakout));
 
 // notification gates: tech-only, R:R exempt
