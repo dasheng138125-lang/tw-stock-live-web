@@ -625,6 +625,7 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
 .gap-section-head { padding: 10px 4px 4px; font-size: 14px; font-weight: 800; }
 .gap-section-head.up { color: var(--up); }
 .gap-section-head.down { color: var(--down); }
+.gap-more-btn { display: block; margin: 10px auto 4px; padding: 6px 18px; }
 .s-gap { text-align: right; min-width: 74px; }
 .s-gap .g { font-size: 16px; font-weight: 800; }
 .s-gap .g.up { color: var(--up); }

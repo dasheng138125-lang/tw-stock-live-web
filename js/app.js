@@ -57,6 +57,7 @@
     // the chosen mode persists as the remembered default （預設排行）.
     rankMode: (m => m === 'gap' ? 'gapLong' : ['score', 'change', 'gapLong', 'gapShort'].includes(m) ? m : 'turnover')(LS.get('rank_mode', 'turnover')),
     rankingComplete: false,
+    gapShowAll: false,         // 開口排行 expand beyond top 50 （更多）
     rankingNote: '',
     computed: new Map(),       // code -> {bars, ind, score, verdict, chips, series, quote}
     computing: new Set(),
@@ -583,6 +584,7 @@
   function setRankMode(mode) {
     if (!RANK_MODE_LABEL[mode]) return;
     S.rankMode = mode;
+    S.gapShowAll = false;
     LS.set('rank_mode', mode);
     renderRanking();
   }
@@ -1611,15 +1613,23 @@
       const gr = D.gapRankings(S.ranking, feedGapPctOf);
       const isLong = S.rankMode === 'gapLong';
       const list = isLong ? gr.long : gr.short;
-      ordered = list.slice(0, 50).map(x => x.r);
+      // Ascending |gap| top 50 by default; the rest (already-wide gaps,
+      // e.g. 信邦 +3.55% ranked last 2026-12-24) sit behind 更多 so a
+      // stock the user is watching is never unreachable.
+      const gapLimit = S.gapShowAll ? list.length : 50;
+      ordered = list.slice(0, gapLimit).map(x => x.r);
       gapByCode = {};
-      list.slice(0, 50).forEach(x => { gapByCode[x.r.code] = x.gap; });
+      list.slice(0, gapLimit).forEach(x => { gapByCode[x.r.code] = x.gap; });
+      const gapMoreHtml = list.length > 50
+        ? '<button class="mini-btn gap-more-btn" id="gap-more-btn">' +
+          (S.gapShowAll ? '收合（只看前 50）' : '更多（還有 ' + (list.length - 50) + ' 檔・開口較大）') + '</button>'
+        : '';
       gapHeadHtml = '<div class="gap-section-head ' + (isLong ? 'up' : 'down') + '">' +
         (isLong ? '多方開口' : '空方開口') + '（' + list.length + ' 檔・開口由小到大）</div>';
       if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, gapByCode))) {
         el.innerHTML = gapHeadHtml +
           (list.length
-            ? list.slice(0, 50).map((x, i) => stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, { gapPct: x.gap })).join('')
+            ? list.slice(0, gapLimit).map((x, i) => stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, { gapPct: x.gap })).join('') + gapMoreHtml
             : '<div class="loading">目前無符合（開口 ≥0.2%）的股票</div>');
         bindStockRows(el, ordered);
         paintDayCandles(el);
@@ -1627,7 +1637,12 @@
       } else {
         const head = el.querySelector('.gap-section-head');
         if (head) head.outerHTML = gapHeadHtml;
+        const moreBtn = el.querySelector('#gap-more-btn');
+        if (moreBtn && gapMoreHtml) moreBtn.outerHTML = gapMoreHtml;
+        else if (moreBtn) moreBtn.remove();
       }
+      const gapMoreBtn = el.querySelector('#gap-more-btn');
+      if (gapMoreBtn) gapMoreBtn.onclick = () => { S.gapShowAll = !S.gapShowAll; renderRanking(); };
     } else {
       ordered = rankingOrdered();
       if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, null))) {
@@ -5043,7 +5058,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.101（2026-12-24）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.102（2026-12-24）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
