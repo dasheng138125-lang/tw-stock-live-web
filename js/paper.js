@@ -464,23 +464,31 @@
 
   // ---- 卡位提醒 scan slots (AlertScan, v1.5.6.50) ----
   // Alert scans start 09:15: three early alert-only slots
-  // (09:15/09:20/09:25, never trade), then the penguin's
-  // 09:30–13:00 slots. 46 slots total, bookkeeping separate
-  // from the penguin's 43. Missed slots are 未執行， never
-  // backfilled; epoch-suppressed slots (window fully before
-  // the grid-upgrade / feature-enable minute) are not marked.
+  // (09:15/09:20/09:25, never trade), then shared slots to
+  // 13:30 (user 2026-12-24 「掃描到13:30」; was 13:00/46).
+  // 52 slots total, bookkeeping separate from the local
+  // penguin's 43. Extension applies from 2026-12-28 (12/25
+  // market closed, 12/26-27 weekend): earlier dates keep the
+  // 46-slot grid so today/holiday never gain false 未執行
+  // and nothing is backfilled. Missed slots are 未執行，
+  // never backfilled; epoch-suppressed slots are not marked.
   const ALERT_SLOTS_MIN = [];
-  for (let m = 9 * 60 + 15; m <= 13 * 60; m += 5) ALERT_SLOTS_MIN.push(m);
+  for (let m = 9 * 60 + 15; m <= 13 * 60 + 30; m += 5) ALERT_SLOTS_MIN.push(m);
   const AlertScan = {
     SLOTS_MIN: ALERT_SLOTS_MIN,
-    SLOT_COUNT: 46,
+    SLOT_COUNT: 52,
+    EXTENDED_FROM: '2026-12-28',
+    slotsForDate(dateIso) {
+      return dateIso && dateIso < this.EXTENDED_FROM
+        ? this.SLOTS_MIN.filter(s => s <= 780) : this.SLOTS_MIN;
+    },
     EARLY_SLOTS: [555, 560, 565],
     FIRST_SHARED_SLOT: 570,
     ALERT_START_MIN: 555,
-    ALERT_END_MIN: 815,
-    GRID_VERSION: 50,
+    ALERT_END_MIN: 814,
+    GRID_VERSION: 51,
     slotLabel,
-    slotDeadline(min) { return min === 780 ? 816 : min + 4; },
+    slotDeadline(min) { return min + 4; },
     inAlertWindow(mins) { return mins >= this.ALERT_START_MIN && mins <= this.ALERT_END_MIN; },
     currentSlot(nowMin) {
       if (!this.inAlertWindow(nowMin)) return null;

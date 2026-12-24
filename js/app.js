@@ -3391,7 +3391,7 @@ if (Array.isArray(grid) && grid.length) return grid;
 // Older feed shape: build from slot maps.
 const map = kind === 'paper' ? ss.paperSlots : ss.alertSlots;
 if (!map) return null;
-const scan = window.AlertScan; // server penguin grid = 09:15 46-slot grid (2026-12-22)
+const scan = window.AlertScan; // server penguin grid = 09:15–13:30 52-slot grid (2026-12-24)
 return scan.SLOTS_MIN.map(s => {
 const label = scan.slotLabel(s);
 const v = map[label];
@@ -3422,7 +3422,7 @@ let html = '<div class="card peng-r"><div class="card-head"><h2>伺服器掃描�
 (ss.poolSize ? '・掃描池成交值前 ' + ss.poolSize : '') + (ss.error ? '・<span class="err">上次錯誤：' + esc(ss.error) + '</span>' : '') + '</div>';
 if (aGrid) {
 const a = gridCounts(aGrid);
-html += '<div class="sig-head">卡位提醒掃描（09:15–13:00・共 ' + a.total + ' 次）</div>' +
+html += '<div class="sig-head">卡位提醒掃描（09:15–' + (aGrid.length ? aGrid[aGrid.length - 1].slot : '13:30') + '・共 ' + a.total + ' 次）</div>' +
 '<div class="note">已執行 ' + a.done + '/' + a.total + (a.missed ? '・未執行 ' + a.missed + ' 次' : '') +
 '・上次執行 ' + (a.lastDone || '—') + '・下次 ' + (a.next || '次一交易日 09:15') + '</div>' +
 serverGridCellsHtml(aGrid, '');
@@ -3432,12 +3432,12 @@ if (pending) {
 // older feed still carries pre-start 'missed' marks.
 const preGrid = (pGrid || window.AlertScan.SLOTS_MIN.map(s => ({ slot: window.AlertScan.slotLabel(s) })))
 .map(g => ({ slot: g.slot, status: 'pending' }));
-html += '<div class="sig-head">伺服器企鵝掃描（09:15–13:00・共 ' + preGrid.length + ' 次）</div>' +
+html += '<div class="sig-head">伺服器企鵝掃描（09:15–13:30・共 ' + preGrid.length + ' 次）</div>' +
 '<div class="note"><b>伺服器企鵝 ' + esc(penguin.startDate || '') + ' 09:15 啟動</b>（待啟動）</div>' +
 serverGridCellsHtml(preGrid, '待啟動');
 } else if (pGrid) {
 const p = gridCounts(pGrid);
-html += '<div class="sig-head">伺服器企鵝掃描（09:15–13:00・共 ' + p.total + ' 次）</div>' +
+html += '<div class="sig-head">伺服器企鵝掃描（09:15–' + (pGrid.length ? pGrid[pGrid.length - 1].slot : '13:30') + '・共 ' + p.total + ' 次）</div>' +
 '<div class="note">已執行 ' + p.done + '/' + p.total + (p.missed ? '・未執行 ' + p.missed + ' 次' : '') +
 '・上次執行 ' + (p.lastDone || '—') + '・下次 ' + (p.next || '次一交易日 09:15') + '</div>' +
 serverGridCellsHtml(pGrid, '');
@@ -5277,7 +5277,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.116（2026-12-24）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.117（2026-12-24）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

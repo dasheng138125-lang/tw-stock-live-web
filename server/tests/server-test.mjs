@@ -6,7 +6,9 @@ let pass = 0, fail = 0;
 const ok = (c, n) => { if (c) pass++; else { fail++; console.log('FAIL', n); } };
 
 // Slot grids
-ok(E.AlertScan.SLOTS_MIN.length === 46, 'alert slots 46');
+ok(E.AlertScan.SLOTS_MIN.length === 52 && E.AlertScan.SLOTS_MIN[51] === 810, 'alert slots 52 to 13:30');
+ok(E.AlertScan.slotsForDate('2026-12-25').length === 46, 'pre-extension/holiday grid 46');
+ok(E.AlertScan.slotsForDate('2026-12-28').length === 52, 'extension from 12/28');
 ok(E.AlertScan.SLOTS_MIN[0] === 555, 'alert starts 09:15');
 ok(E.PaperScan.SLOTS_MIN.length === 43, 'paper slots 43');
 ok(E.PaperScan.SLOTS_MIN[0] === 570, 'paper starts 09:30');

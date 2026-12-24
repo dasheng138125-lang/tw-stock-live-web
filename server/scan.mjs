@@ -63,10 +63,13 @@ let paperSummaryChanged = false;
 
 // Server penguin starts 09:15 (user 2026-12-22 07:09 「伺服器企鵝改成9點15
 // 開始操作」): decision scans every 5 min from 09:15, aligned with the
-// 卡位 46-slot grid; trade window 09:15–13:35 on live-seen prices only.
+// 卡位 grid, extended to 13:30/52 slots (user 2026-12-24, from
+// 2026-12-28; 12/25 closed); trade window 09:15–13:35 live-seen only.
 // Server-only override — the shared PaperScan (09:30, 43 slots) still
 // drives the web local penguin, and the APK penguin is untouched.
-const SERVER_PAPER_SLOTS = E.AlertScan.SLOTS_MIN; // 09:15–13:00, 46 slots
+const serverPaperSlots = today => E.AlertScan.slotsForDate(today);
+// Weekday market closures: no slots run, none marked 未執行.
+const MARKET_CLOSED_DATES = new Set(['2026-12-25']);
 const SERVER_TRADE_START_MIN = 555, SERVER_TRADE_END_MIN = 815;
 const serverPaperLabel = s => E.AlertScan.slotLabel(s);
 const serverPaperDeadline = s => E.AlertScan.slotDeadline(s);
@@ -329,7 +332,7 @@ function markMissed(st, today, nowMin) {
   const epochMin = st.firstRunMinByDate[today] || 0;
   // Slots whose whole window passed before the server's first run today
   // are 未執行 (server was not running) — honest, never backfilled.
-  for (const s of E.AlertScan.SLOTS_MIN) {
+  for (const s of E.AlertScan.slotsForDate(today)) {
     const label = E.AlertScan.slotLabel(s);
     if (!ds.alert[label] && nowMin > E.AlertScan.slotDeadline(s)) ds.alert[label] = 'missed';
   }
@@ -340,7 +343,7 @@ function markMissed(st, today, nowMin) {
   if (today < PENGUIN_START) {
     ds.paper = {};
   } else {
-    for (const s of SERVER_PAPER_SLOTS) {
+    for (const s of serverPaperSlots(today)) {
       const label = serverPaperLabel(s);
       if (!ds.paper[label] && nowMin > serverPaperDeadline(s)) ds.paper[label] = 'missed';
     }
@@ -352,7 +355,7 @@ function markMissed(st, today, nowMin) {
 function slotGrid(st, today, kind) {
   const ds = daySlots(st, today);
   const nowMin = taipeiNowMinutes();
-  const slots = kind === 'paper' ? SERVER_PAPER_SLOTS : E.AlertScan.SLOTS_MIN;
+  const slots = kind === 'paper' ? serverPaperSlots(today) : E.AlertScan.slotsForDate(today);
   const preStart = kind === 'paper' && today < PENGUIN_START;
   return slots.map(s => {
     const label = E.AlertScan.slotLabel(s);
@@ -373,14 +376,14 @@ function gridSummary(grid) {
 function dueAlertSlot(st, today, nowMin) {
   const ds = daySlots(st, today);
   const slot = E.AlertScan.currentSlot(nowMin);
-  if (slot == null) return null;
+  if (slot == null || !E.AlertScan.slotsForDate(today).includes(slot)) return null;
   if (ds.alert[E.AlertScan.slotLabel(slot)]) return null;
   return slot;
 }
 function duePaperSlot(st, today, nowMin) {
   const ds = daySlots(st, today);
   if (nowMin < SERVER_TRADE_START_MIN || nowMin > SERVER_TRADE_END_MIN) return null;
-  for (const s of SERVER_PAPER_SLOTS) {
+  for (const s of serverPaperSlots(today)) {
     const label = serverPaperLabel(s);
     if (nowMin >= s && nowMin <= serverPaperDeadline(s) && !ds.paper[label]) return s;
   }
@@ -814,7 +817,7 @@ async function main() {
     } catch (e) { log('reference data failed: ' + e.message); }
     mark('prefetch');
 
-    const tradingDay = dow < 6;
+    const tradingDay = dow < 6 && !MARKET_CLOSED_DATES.has(today); // holiday: no slots, no false 未執行
     let didWork = false;
     let candidatesByCode = {};
     // Warm the T86 day-cache for the pool (app boot parity) so per-stock

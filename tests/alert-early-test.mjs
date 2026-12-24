@@ -1,6 +1,6 @@
 // 卡位提醒 09:15 early-slot tests (web v1.1.8 / APK v1.5.6.50 parity).
 // Run: node tests/alert-early-test.mjs
-// Covers: AlertScan grid (46 slots from 09:15), penguin grid unchanged
+// Covers: AlertScan grid (52 slots 09:15-13:30 from 2026-12-28), penguin grid unchanged
 // (43 from 09:30), due/missed/epoch logic, computeAlert minute cutoff
 // at 09:15 (post-slot bars ignored), 09:35 delegation to compute(),
 // dedupe across early+regular slots, and app.js wiring strings.
@@ -26,8 +26,10 @@ function check(name, cond, extra) {
 }
 
 // ---------- grids ----------
-check('alert slots 46', A.SLOTS_MIN.length === 46 && A.SLOT_COUNT === 46);
-check('alert slots 09:15..13:00', A.SLOTS_MIN[0] === 555 && A.SLOTS_MIN[45] === 780);
+check('alert slots 52', A.SLOTS_MIN.length === 52 && A.SLOT_COUNT === 52);
+check('slotsForDate pre-extension 46', A.slotsForDate('2026-12-24').length === 46 && A.slotsForDate('2026-12-25').length === 46);
+check('slotsForDate 12/28 52', A.slotsForDate('2026-12-28').length === 52);
+check('alert slots 09:15..13:30', A.SLOTS_MIN[0] === 555 && A.SLOTS_MIN[51] === 810);
 check('alert step 5', A.SLOTS_MIN.every((s, i) => i === 0 || s - A.SLOTS_MIN[i - 1] === 5));
 check('early slots', JSON.stringify(A.EARLY_SLOTS) === '[555,560,565]');
 check('penguin slots 43 unchanged', P.SLOTS_MIN.length === 43 && P.SLOTS_MIN[0] === 570);
@@ -48,9 +50,10 @@ check('missedBefore carried', JSON.stringify(A.nextDue(566, new Set(), 0)?.misse
 check('missedBefore single', JSON.stringify(A.nextDue(561, new Set(), 0)?.missedBefore) === '["09:15"]');
 check('epoch suppresses', !A.missedSlots(700, new Set(), 600).includes(555) &&
   A.missedSlots(700, new Set(), 600).includes(600));
-check('all missed after close', A.missedSlots(820, new Set(), 0).length === 46);
+check('all missed after close', A.missedSlots(820, new Set(), 0).length === 52);
+check('13:30 slot due', A.nextDue(810, new Set(A.SLOTS_MIN.slice(0,51).map(A.slotLabel)), 0)?.slot === '13:30');
 check('doneCount', A.doneCount(new Set(['09:15', '09:30'])) === 2);
-check('status n/46', A.statusText(new Set(['09:15']), 554, 0).includes('今日卡位已掃描 1/46'));
+check('status n/52', A.statusText(new Set(['09:15']), 554, 0).includes('今日卡位已掃描 1/52'));
 check('status next 09:20', A.statusText(new Set(['09:15']), 554, 0).includes('下次卡位掃描 09:20'));
 
 // ---------- computeAlert cutoff ----------
@@ -112,7 +115,7 @@ const app = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
 check('app alert scans wired', app.includes('function runAlertScan(') && app.includes('function checkAlertScans()'));
 check('app alert epoch stamp', app.includes("LS.get('alert_epoch'") && app.includes('alert_enabled_since'));
 check('app alert done on penguin scan', app.includes("alog[today][slotLabel] = { st: 'done'"));
-check('app card text 09:15 46', app.includes('盤中掃描 09:15–13:00 每 5 分鐘（共 46 次）'));
+check('app card text dynamic end', app.includes('卡位提醒掃描（09:15–') && app.includes('伺服器企鵝掃描（09:15–'));
 check('app status text', app.includes('alertStatusText()'));
 const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
 check('sw v30', sw.includes('twstock-web-v42') && sw.includes('?v=42'));

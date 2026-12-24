@@ -54,8 +54,8 @@ if (fs.existsSync(feedPath)) {
   }
   ok(f.penguin && (f.penguin.status === 'pending' || f.penguin.status === 'active'), 'penguin status');
   if (f.penguin.status === 'pending') ok(f.penguin.startDate === '2026-12-22', 'penguin start 12/22');
-  ok(f.scanStatus && f.scanStatus.alert && f.scanStatus.alert.total === 46, 'alert slots 46');
-  ok(f.scanStatus.paper && f.scanStatus.paper.total === 46, 'server paper slots 46 (09:15 start)');
+  ok(f.scanStatus && f.scanStatus.alert && f.scanStatus.alert.total === (f.date < '2026-12-28' ? 46 : 52), 'alert slots by date');
+  ok(f.scanStatus.paper && f.scanStatus.paper.total === (f.date < '2026-12-28' ? 46 : 52), 'server paper slots by date');
   // Two-device convergence: same feed -> same notification set.
   const deviceSet = (watch) => {
     const out = [];

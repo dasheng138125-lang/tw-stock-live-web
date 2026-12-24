@@ -3,7 +3,7 @@
 // Also verifies pre-start grid semantics (pending, never missed).
 // Server penguin starts 09:15 from 2026-12-22 (user 07:09); the shared
 // PaperScan (09:30/43) still drives the local penguin — server grid is
-// the 46-slot AlertScan grid via scan.mjs SERVER_PAPER_SLOTS.
+// the AlertScan grid via scan.mjs serverPaperSlots (52 from 2026-12-28).
 import fs from 'node:fs';
 import { loadEngines } from '../loader.mjs';
 const E = loadEngines();
@@ -40,10 +40,10 @@ ok(after.cash < 1500000, 'cash debited');
 ok(E.PaperEngine.tradesDoneToday(after, START) === 1, 'tradesToday = 1');
 
 // Server slot grid semantics mirrored from scan.mjs slotGrid() with
-// SERVER_PAPER_SLOTS (AlertScan 46-slot grid): pre-start all pending;
+// serverPaperSlots (slotsForDate grid): pre-start all pending;
 // on start date, 09:15 done after execution, later slots pending, a
 // slot past deadline with no execution is missed (never backfilled).
-const gridFor = (today, marks, nowMin) => E.AlertScan.SLOTS_MIN.map(s => {
+const gridFor = (today, marks, nowMin) => E.AlertScan.slotsForDate(today).map(s => {
   const label = E.AlertScan.slotLabel(s);
   let status = today < START ? 'pending' : (marks[label] || 'pending');
   if (today >= START && status === 'pending' && nowMin > E.AlertScan.slotDeadline(s)) status = 'missed';
@@ -60,7 +60,8 @@ ok(E.PaperScan.SLOTS_MIN.length === 43 && E.PaperScan.SLOTS_MIN[0] === 570, 'loc
 
 // scan.mjs source carries the 09:15 server override + pre-start guard.
 const scan = fs.readFileSync(new URL('../scan.mjs', import.meta.url), 'utf8');
-ok(scan.includes('SERVER_PAPER_SLOTS = E.AlertScan.SLOTS_MIN'), 'scan.mjs server paper slots = 09:15 grid');
+ok(scan.includes('serverPaperSlots = today => E.AlertScan.slotsForDate(today)'), 'scan.mjs server paper slots = date grid');
+ok(scan.includes("MARKET_CLOSED_DATES = new Set(['2026-12-25'])"), '12/25 holiday guard');
 ok(scan.includes('SERVER_TRADE_START_MIN = 555'), 'server trade window starts 09:15');
 ok(scan.includes("nextScan: '09:15'"), 'pending penguin nextScan 09:15');
 ok(scan.includes("if (today < PENGUIN_START)"), 'scan.mjs pre-start guard');
