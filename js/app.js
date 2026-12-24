@@ -1234,25 +1234,44 @@
     const w = st && (st.last20 || st.all);
     return w && w.n >= 3 ? '・實盤方向命中 ' + w.hitRate.toFixed(0) + '%（近' + w.n + '筆）' : '';
   }
+  // TXF night-session % vs day settlement (user 2026-12-24 14:07:
+  // forecast must factor tonight's night session). Live during
+  // 電子盤 (15:00-05:00); 05:00-09:00 uses the cached night quote
+  // from earlier today; 13:30-15:00 (night not started) -> null.
+  function nightPctNow() {
+    const sess = txfSession();
+    if (sess === '電子盤（夜盤）' && S.txf && S.txf.price != null) {
+      if (S.txf.changePct != null) return S.txf.changePct;
+      if (S.txf.prevSettlement) return (S.txf.price / S.txf.prevSettlement - 1) * 100;
+      return null;
+    }
+    if (sess === '休市' && taipeiNowMinutes() < 540) {
+      const cache = D.LS.get('txf_sessions_v1', {}) || {};
+      if (cache.night && cache.night.date === D.todayIso() && cache.night.changePct != null) {
+        return cache.night.changePct;
+      }
+    }
+    return null;
+  }
+  function nightNote(f) {
+    if (!f || !f.night) return '';
+    return '・夜盤 ' + Fmt.pct(f.night.pct) + '・夜盤調整 ' + Fmt.pct(f.night.adjRet);
+  }
   let _forecastCache = null;
   function homeForecast() {
     const bars = window.LiveJudge.completedBars(S.indexBars || []);
     if (!bars.length || !window.IndexForecast) return null;
     const last = bars[bars.length - 1];
-    const key = last.date + '|' + last.close + '|' + bars.length + '|' + JSON.stringify(_forecastParams);
+    const nightPct = nightPctNow();
+    const key = last.date + '|' + last.close + '|' + bars.length + '|' + JSON.stringify(_forecastParams) +
+      '|n' + (nightPct == null ? '-' : nightPct.toFixed(1));
     if (_forecastCache && _forecastCache.key === key) return _forecastCache.val;
-    const f = window.IndexForecast.forecast(bars, bars.length - 1, _forecastParams || undefined);
-    if (!f) return null;
+    const base = window.IndexForecast.forecast(bars, bars.length - 1, _forecastParams || undefined);
+    if (!base) return null;
     const bt = window.IndexForecast.backtest(bars, 250, _forecastParams || undefined);
-    // Night futures gap shifts predicted open only (context, not prob).
-    let nightGap = null;
-    if (txfSession() === '電子盤（夜盤）' && S.txf && S.txf.price != null) {
-      nightGap = S.txf.price - last.close;
-      f.candle.open = last.close + nightGap;
-      f.candle.high = Math.max(f.candle.high, f.candle.open);
-      f.candle.low = Math.min(f.candle.low, f.candle.open);
-    }
-    const val = { f, bt, last, nightGap, poolYears: (f.pool / 250).toFixed(1) };
+    const f = window.IndexForecast.nightAdjust(base, nightPct,
+      { weight: window.IndexForecast.NIGHT_WEIGHT_INDEX });
+    const val = { f, bt, last, poolYears: (f.pool / 250).toFixed(1) };
     _forecastCache = { key, val };
     return val;
   }
@@ -1266,14 +1285,19 @@
   // stock's own daily bars+volume (~13mo TW / ~2y US history). Cached
   // per code+last bar; backtest walk-forward up to 120d, honest label.
   const _stockForecastCache = new Map();
-  function stockForecast(code, completed) {
+  function stockForecast(code, completed, opts) {
     if (!window.IndexForecast || !completed || completed.length < 90) return null;
     const last = completed[completed.length - 1];
-    const key = code + '|' + last.date + '|' + last.close + '|' + completed.length + '|' + JSON.stringify(_forecastParams);
+    // TW stocks blend TXF night at smaller weight; US stocks never.
+    const nightPct = (opts && opts.night) ? nightPctNow() : null;
+    const key = code + '|' + last.date + '|' + last.close + '|' + completed.length + '|' + JSON.stringify(_forecastParams) +
+      '|n' + (nightPct == null ? '-' : nightPct.toFixed(1));
     if (_stockForecastCache.has(key)) return _stockForecastCache.get(key);
-    const f = window.IndexForecast.forecast(completed, completed.length - 1, _forecastParams || undefined);
+    const base = window.IndexForecast.forecast(completed, completed.length - 1, _forecastParams || undefined);
     let val = null;
-    if (f) {
+    if (base) {
+      const f = window.IndexForecast.nightAdjust(base, nightPct,
+        { weight: window.IndexForecast.NIGHT_WEIGHT_STOCK });
       const btDays = Math.min(120, completed.length - 90);
       const bt = btDays >= 30 ? window.IndexForecast.backtest(completed, btDays, _forecastParams || undefined) : null;
       val = { f, bt, last, histDays: completed.length };
@@ -1286,7 +1310,7 @@
     const { f, bt } = r;
     return '<div class="forecast-row"><b>明日預測（虛擬）</b> 上漲機率 <b class="' + (f.upProb >= 50 ? 'up' : 'down') + '">' +
       f.upProb.toFixed(0) + '%</b>・平均 <b class="' + chgClass(f.avgRet) + '">' + Fmt.pct(f.avgRet) + '</b>' +
-      '・相似日 ' + f.n + ' 天・預測收盤 ' + Fmt.price(f.candle.close) + '</div>' +
+      '・相似日 ' + f.n + ' 天・預測收盤 ' + Fmt.price(f.candle.close) + nightNote(f) + '</div>' +
       '<div class="note">開高機率 ' + f.gapUpProb.toFixed(0) + '%・區間 ' + Fmt.price(f.candle.closeLo) + '–' + Fmt.price(f.candle.closeHi) +
       (bt ? '・近' + bt.days + '日回測命中 ' + bt.hitRate.toFixed(0) + '%（基準 ' + Math.max(bt.baseUpRate, 100 - bt.baseUpRate).toFixed(0) + '%）' : '') +
       '・歷史 ' + r.histDays + ' 天' + ledgerHitNote('stocks') + '・非投資建議</div>';
@@ -1298,7 +1322,7 @@
     if (!forecastVisible()) { box.innerHTML = ''; return null; }
     const r = homeForecast();
     if (!r) { box.innerHTML = ''; return null; }
-    const { f, bt, nightGap } = r;
+    const { f, bt } = r;
     const upCls = f.upProb >= 50 ? 'up' : 'down';
     box.innerHTML = '<div class="forecast-row"><b>明日預測（虛擬）</b>' +
       ' 上漲機率 <b class="' + upCls + '">' + f.upProb.toFixed(0) + '%</b>' +
@@ -1306,7 +1330,7 @@
       '・相似日 ' + f.n + ' 天</div>' +
       '<div class="note">開高機率 ' + f.gapUpProb.toFixed(0) + '%・預測收盤 ' + Fmt.price(f.candle.close) +
       '（區間 ' + Fmt.price(f.candle.closeLo) + '–' + Fmt.price(f.candle.closeHi) + '）' +
-      (nightGap != null ? '・電子盤 ' + (nightGap >= 0 ? '+' : '') + Math.round(nightGap) : '') +
+      nightNote(f) +
       (bt ? '・近' + bt.days + '日回測命中 ' + bt.hitRate.toFixed(0) + '%（基準 ' + Math.max(bt.baseUpRate, 100 - bt.baseUpRate).toFixed(0) + '%）' : '') +
       '・歷史 ' + r.poolYears + ' 年相似日' + ledgerHitNote('index') + '・非投資建議</div>';
     return r;
@@ -4592,7 +4616,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       if (kPeriod !== 'day' || !forecastVisible()) { if (box) box.innerHTML = ''; return null; }
       // Basis = completed bars incl. post-close bridge bar, never forming.
       const completed = window.LiveJudge.completedBars(c.chartBars || c.liveBars);
-      const r = stockForecast(d.code, completed);
+      const r = stockForecast(d.code, completed, { night: true });
       if (box) box.innerHTML = stockForecastHtml(r);
       return r;
     };
@@ -5244,7 +5268,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.114（2026-12-24）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.115（2026-12-24）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

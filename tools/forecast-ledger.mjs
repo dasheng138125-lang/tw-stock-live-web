@@ -136,16 +136,47 @@ export async function stockBars(code, today, cache) {
   return bars;
 }
 
-export function makeEntry({ date, symbol, name, bars, params }) {
+// TXF night-session % vs day settlement (Cnyes, same fields as
+// js/data.js fetchTxfQuote). Record runs 17:10 Taipei, night session
+// (15:00-05:00) already live; guard the hour so a manual daytime run
+// never mistakes the day-session change for the night move.
+export async function fetchTxfNightPct(now = new Date()) {
+  const hour = Number(new Intl.DateTimeFormat('en-GB',
+    { timeZone: 'Asia/Taipei', hour: '2-digit', hour12: false }).format(now));
+  if (!(hour >= 15 || hour < 5)) return null;
+  try {
+    const r = await fetch('https://ws.api.cnyes.com/ws/api/v1/quote/quotes/TWF:TXF:FUTURES',
+      { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const row = Array.isArray(j && j.data) ? j.data[0] : j && j.data;
+    if (!row) return null;
+    const pct = num(row['56']);
+    if (pct != null) return pct;
+    const price = num(row['6']), settle = num(row['21']);
+    return (price != null && settle) ? (price / settle - 1) * 100 : null;
+  } catch { return null; }
+}
+
+export function makeEntry({ date, symbol, name, bars, params, nightPct = null }) {
   const last = bars[bars.length - 1];
   if (!last || last.date !== date) return null;
-  const f = Forecast.forecast(bars, bars.length - 1, params);
-  if (!f) return null;
+  const base = Forecast.forecast(bars, bars.length - 1, params);
+  if (!base) return null;
+  // Night blend (user 2026-12-24): record the ADJUSTED forecast the
+  // page shows, plus nightPct/nightAdj/baseUpProb for audit. Snapshot
+  // at record time (17:10); page keeps updating as night moves.
+  const weight = symbol === 'TAIEX'
+    ? Forecast.NIGHT_WEIGHT_INDEX : Forecast.NIGHT_WEIGHT_STOCK;
+  const f = Forecast.nightAdjust(base, nightPct, { weight });
   return {
     id: `${date}|${symbol}`, date, targetDate: nextWeekday(date),
     symbol, name, close: r2(last.close),
     upProb: r2(f.upProb), avgRet: r2(f.avgRet),
     predClose: r2(f.candle.close), rangeLo: r2(f.candle.closeLo), rangeHi: r2(f.candle.closeHi),
+    nightPct: f.night ? r2(f.night.pct) : null,
+    nightAdj: f.night ? r2(f.night.adjRet) : null,
+    baseUpProb: f.night ? r2(f.night.baseUpProb) : null,
     params: { k: params.k, weights: params.weights },
     actualClose: null, actualRet: null, hit: null, verifiedAt: null,
   };
@@ -192,13 +223,14 @@ async function record(ledger, today) {
   const added = [];
   const has = id => ledger.entries.some(e => e.id === id);
 
+  const nightPct = await fetchTxfNightPct();
   const ib = indexBars();
   const iLast = ib[ib.length - 1];
   // Only record when the snapshot already carries today's close
   // (17:10 run, after the 16:30 snapshot refresh) — never record a
   // stale-date forecast as today's.
   if (iLast && iLast.date === today && !has(`${today}|TAIEX`)) {
-    const e = makeEntry({ date: today, symbol: 'TAIEX', name: '加權指數', bars: ib, params });
+    const e = makeEntry({ date: today, symbol: 'TAIEX', name: '加權指數', bars: ib, params, nightPct });
     if (e) { ledger.entries.push(e); added.push(e.id); }
   }
 
@@ -209,7 +241,7 @@ async function record(ledger, today) {
   for (const [code, name] of symbols) {
     if (has(`${today}|${code}`)) continue;
     const bars = await stockBars(code, today, cache);
-    const e = makeEntry({ date: today, symbol: code, name, bars, params });
+    const e = makeEntry({ date: today, symbol: code, name, bars, params, nightPct });
     if (e) { ledger.entries.push(e); added.push(e.id); }
   }
   writeJson(CACHE_PATH, cache);

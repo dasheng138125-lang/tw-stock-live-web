@@ -1,9 +1,15 @@
 // 明日預測 (user 2026-12-23): historical-analog forecast for TAIEX.
 // Features from completed daily bars only: today return, distance to
 // MA10/MA20, volume ratio vs 20d, close position in day range, 5d return.
-// kNN analogs (standardized) -> next-day distribution. Breadth/night
-// futures have no long history here, so they are context only (night gap
-// shifts the predicted open), never silently baked into the probability.
+// kNN analogs (standardized) -> next-day distribution.
+// Night-session blend (user 2026-12-24 14:07 「夜盤大漲樂觀一點、
+// 大跌謹慎一點」): after the 12/24 gap-up day (night +2.14%, index
+// +2.06% vs base forecast +0.05%) the TXF night move vs day settlement
+// is blended in via nightAdjust() below — transparent, labeled
+// 夜盤調整 in the UI, never silent. No long TXF night history in repo
+// to calibrate, so weights are conservative: index 0.5x night % into
+// expected return, stocks 0.35x (beta-ish, smaller per-stock pass-
+// through), probability shift capped.
 (function (root) {
   'use strict';
   function sma(bars, i, n) {
@@ -92,7 +98,7 @@
     const close = bars[endIdx].close;
     const med = q => quantile(sRet, q);
     return {
-      n: near.length, pool: rows.length,
+      n: near.length, pool: rows.length, close,
       upProb: up / near.length * 100,
       gapUpProb: gapUp / near.length * 100,
       avgRet: rets.reduce((a, b) => a + b, 0) / rets.length,
@@ -134,7 +140,55 @@
       brier: brier / total, brierBase: brierBase / total
     };
   }
-  const api = { features, forecast, backtest, DEFAULT_PARAMS, normParams };
+  // Blend TXF night-session move into a base analog forecast.
+  // nightPct: night futures % vs day-session settlement (Cnyes
+  // changePct during 電子盤）. Pure: returns a new object, base intact
+  // (callers cache the base). Formula (conservative, no night history
+  // to calibrate):
+  //   adjRet  = weight * clamp(nightPct, -5, +5)   [index w=0.5,
+  //             stocks w=0.35] added to avg/med expected return;
+  //             predicted close/range/high/low shift by adjRet.
+  //   upProb += clamp(adjRet * 12, -18, +18) pp, clamped 5..95
+  //             (night +2.14% -> adj +1.07% -> prob +12.8pp).
+  //   gapUpProb shifts harder (open follows night directly):
+  //             += clamp(nightPct * 15, -30, +30) pp, clamped 5..95.
+  //   predicted open = close * (1 + nightPct%) (futures-implied gap),
+  //             candle high/low widened to include it.
+  // |nightPct| < 0.05 or non-finite -> base returned unchanged.
+  const NIGHT_WEIGHT_INDEX = 0.5, NIGHT_WEIGHT_STOCK = 0.35;
+  function nightAdjust(f, nightPct, opts) {
+    if (!f || !Number.isFinite(Number(nightPct)) || Math.abs(Number(nightPct)) < 0.05) return f;
+    const np = Math.max(-5, Math.min(5, Number(nightPct)));
+    const weight = (opts && Number.isFinite(Number(opts.weight)))
+      ? Number(opts.weight) : NIGHT_WEIGHT_INDEX;
+    const adjRet = weight * np;
+    const clampProb = p => Math.max(5, Math.min(95, p));
+    const shift = 1 + adjRet / 100;
+    const candle = {
+      open: f.close != null ? f.close * (1 + np / 100) : f.candle.open * shift,
+      high: f.candle.high * shift,
+      low: f.candle.low * shift,
+      close: f.candle.close * shift,
+      closeLo: f.candle.closeLo * shift,
+      closeHi: f.candle.closeHi * shift
+    };
+    candle.high = Math.max(candle.high, candle.open, candle.close);
+    candle.low = Math.min(candle.low, candle.open, candle.close);
+    return {
+      ...f,
+      upProb: clampProb(f.upProb + Math.max(-18, Math.min(18, adjRet * 12))),
+      gapUpProb: clampProb(f.gapUpProb + Math.max(-30, Math.min(30, np * 15))),
+      avgRet: f.avgRet + adjRet,
+      medRet: f.medRet + adjRet,
+      candle,
+      night: {
+        pct: Number(nightPct), adjRet, weight,
+        baseUpProb: f.upProb, baseAvgRet: f.avgRet
+      }
+    };
+  }
+  const api = { features, forecast, backtest, nightAdjust,
+    NIGHT_WEIGHT_INDEX, NIGHT_WEIGHT_STOCK, DEFAULT_PARAMS, normParams };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.IndexForecast = api;
 })(typeof window !== 'undefined' ? window : globalThis);
