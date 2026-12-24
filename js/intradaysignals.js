@@ -1435,17 +1435,18 @@
     }
     return null;
   }
-  // 加重提醒 scope (user 2026-12-25 01:57 + 02:18): heavy alert ONLY
-  // for stocks in the 開口多 list AND with projected volume >= 0.9x
-  // yesterday （量縮逾10%排除；量縮10%以內至量增才加重）. NOTE the
-  // 開口多 RANKING floor stays 0.7x (data.js gapRankings, unchanged);
-  // this stricter 0.9x applies only to the heavy-alert gate stamped
-  // here (gapLong = heavy-eligible). 金融保險 excluded. The breakout
-  // bar often precedes entry by minutes, so membership = in list at
-  // trigger OR enters (gap>=0.2% AND proj>=0.9x) within 30 min after;
+  // 加重提醒 scope (user 2026-12-25 01:57; 02:37 volume gate
+  // REMOVED — 大聯大/文曄 were excluded by the 0.9x floor despite
+  // good structure; only ETF + 金融股 excluded, tech-only): heavy
+  // alert ONLY for stocks in the 開口多 list, whose own floor is
+  // projected volume >= 0.7x yesterday (data.js gapRankings) — no
+  // extra volume-shrink gate on top. gapLong = heavy-eligible.
+  // 金融保險 excluded. The breakout bar often precedes entry by
+  // minutes, so membership = in list at trigger OR enters
+  // (gap>=0.2% AND proj>=0.7x) within 30 min after;
   // the heavy alert fires at entry time. Unknown prev-day volume
   // cannot prove 量縮， kept (same as ranking filter).
-  const GAP_LONG_MIN_PCT = 0.2, HEAVY_MIN_VOL_RATIO = 0.9, GAP_LONG_ENTRY_WINDOW_SEC = 1800;
+  const GAP_LONG_MIN_PCT = 0.2, HEAVY_MIN_VOL_RATIO = 0.7, GAP_LONG_ENTRY_WINDOW_SEC = 1800;
   // 加重提醒 tech-only (user 2026-12-25): 電子八大類 only; ETF
   // (00xxxx codes) and 金融保險 never heavy, even if industry data
   // is missing/mislabeled.

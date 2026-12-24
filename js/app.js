@@ -3640,7 +3640,7 @@ html += '<div class="card peng-r"><div class="card-head"><h2>卡位提醒・僅�
 '<div class="note">虛擬提醒・非投資建議' + alertIndustryMissingNote() + '</div>' +
 '<div class="note">' + esc(alertStatusText()) + '</div></div>';
 html += '<div class="card peng-r heavy-card" id="heavy-alerts-card"><div class="card-head"><h2>🔔 加重提醒・攻擊量突破（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button></div><div id="heavy-alerts-box"></div>' +
-'<div class="note">科技股＋開口多＋連續攻擊量突破＋預估量≥昨日0.9倍（量縮逾10%／ETF／金融股不推）才加重推播・虛擬提醒・非投資建議</div></div>';
+'<div class="note">科技股＋開口多＋連續攻擊量突破（ETF／金融股不推）才加重推播・虛擬提醒・非投資建議</div></div>';
 html += '<div class="card peng-r"><div class="card-head"><h2>盤中訊號通知・僅科技股（電子八大類）（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button>' +
 '<button class="mini-btn" id="signal-toggle">通知：' + (signalNotifyOn() ? '開' : '關') + '</button></div><div id="signal-alerts-box"></div>' +
 '<div class="note">虛擬提醒・非投資建議</div></div>';
@@ -5456,7 +5456,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.133（2026-12-25）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.134（2026-12-25）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
