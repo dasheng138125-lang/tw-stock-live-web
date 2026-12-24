@@ -24,10 +24,10 @@
      0.7
     ]
    },
-   "actualClose": null,
-   "actualRet": null,
-   "hit": null,
-   "verifiedAt": null
+   "actualClose": 2120,
+   "actualRet": 2.66,
+   "hit": false,
+   "verifiedAt": "2026-12-24"
   },
   {
    "id": "2026-12-23|3023",
@@ -52,10 +52,10 @@
      0.7
     ]
    },
-   "actualClose": null,
-   "actualRet": null,
-   "hit": null,
-   "verifiedAt": null
+   "actualClose": 309.5,
+   "actualRet": -1.75,
+   "hit": true,
+   "verifiedAt": "2026-12-24"
   },
   {
    "id": "2026-12-23|TAIEX",
@@ -80,30 +80,75 @@
      0.7
     ]
    },
-   "actualClose": null,
-   "actualRet": null,
-   "hit": null,
-   "verifiedAt": null
+   "actualClose": 38040.02,
+   "actualRet": 2.06,
+   "hit": true,
+   "verifiedAt": "2026-12-24"
   }
  ],
  "adjustments": [],
  "stats": {
   "updatedAt": "2026-12-24",
   "index": {
-   "last20": null,
-   "last60": null,
-   "all": null
+   "last20": {
+    "n": 1,
+    "hits": 1,
+    "hitRate": 100,
+    "baseRate": 100
+   },
+   "last60": {
+    "n": 1,
+    "hits": 1,
+    "hitRate": 100,
+    "baseRate": 100
+   },
+   "all": {
+    "n": 1,
+    "hits": 1,
+    "hitRate": 100,
+    "baseRate": 100
+   }
   },
   "stocks": {
-   "last20": null,
-   "last60": null,
-   "all": null
+   "last20": {
+    "n": 2,
+    "hits": 1,
+    "hitRate": 50,
+    "baseRate": 50
+   },
+   "last60": {
+    "n": 2,
+    "hits": 1,
+    "hitRate": 50,
+    "baseRate": 50
+   },
+   "all": {
+    "n": 2,
+    "hits": 1,
+    "hitRate": 50,
+    "baseRate": 50
+   }
   },
   "all": {
-   "last20": null,
-   "last60": null,
-   "all": null
+   "last20": {
+    "n": 3,
+    "hits": 2,
+    "hitRate": 66.67,
+    "baseRate": 66.67
+   },
+   "last60": {
+    "n": 3,
+    "hits": 2,
+    "hitRate": 66.67,
+    "baseRate": 66.67
+   },
+   "all": {
+    "n": 3,
+    "hits": 2,
+    "hitRate": 66.67,
+    "baseRate": 66.67
+   }
   },
-  "pending": 3
+  "pending": 0
  }
 }
