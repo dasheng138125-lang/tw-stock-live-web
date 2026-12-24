@@ -114,7 +114,15 @@ details.comp-detail summary { cursor: pointer; color: var(--accent); font-size: 
 .s-volchg { flex: 0 0 auto; min-width: 64px; text-align: right; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .s-volchg.up { color: #F85149; }
 .s-volchg.down { color: #3FB950; }
-@media (max-width: 1023px) { .s-volchg { display: none; } }
+/* Mobile: small 量增/量縮 % right of the code (user 2026-12-24 12:27);
+   desktop keeps the column above, so the inline label hides there. */
+.s-volchg-inline { display: none; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.s-volchg-inline.up { color: #F85149; }
+.s-volchg-inline.down { color: #3FB950; }
+@media (max-width: 1023px) {
+  .s-volchg { display: none; }
+  .s-volchg-inline:not(:empty) { display: inline; }
+}
 .s-day { flex: 0 0 auto; width: 22px; height: 44px; min-width: 0; }
 canvas.day-candle { display: block; width: 100%; height: 100%; }
 .s-mini { flex: 0 1 92px; width: 92px; height: 36px; min-width: 44px; }

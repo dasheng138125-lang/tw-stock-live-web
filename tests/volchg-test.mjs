@@ -20,5 +20,17 @@ ok(app.includes('volChgInFlight') && app.includes('prevvol_v1'), 'in-flight guar
 ok(app.includes('fetchPrevDayVolumeLots'), 'lightweight denominator fetch');
 ok(!/fillVolChgCells[\s\S]{0,2000}fetchBars/.test(app), 'fill never calls 13-month fetchBars');
 ok(data.includes('async function fetchPrevDayVolumeLots'), 'data.js exports light fetch');
+// Mobile inline label next to code (user 2026-12-24 12:27): 量增 red /
+// 量縮 green, ranking rows only, async fill no longer desktop-gated.
+const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
+ok(app.includes('function volChgInlineHtml'), 'inline vol label fn');
+ok(app.includes("(up ? '量增' : '量縮')"), 'inline 量增/量縮 wording');
+ok(app.includes('rank != null ? \' \' + volChgInlineHtml(code, q)'), 'inline next to code, ranking only');
+ok(!app.includes('if (window.innerWidth < 1024) return;\n    const now'), 'fill runs on mobile too');
+ok(app.includes("querySelectorAll('.stock-row[data-code=\"' + code + '\"] .s-volchg-inline')"), 'async paint updates inline');
+ok(css.includes('.s-volchg-inline.up { color: #F85149; }'), '量增 red');
+ok(css.includes('.s-volchg-inline.down { color: #3FB950; }'), '量縮 green');
+ok(css.includes('.s-volchg-inline { display: none;') &&
+   css.includes('.s-volchg-inline:not(:empty) { display: inline; }'), 'inline shown mobile only');
 console.log(`volchg ${pass}/${pass + fail} pass`);
 process.exit(fail ? 1 : 0);

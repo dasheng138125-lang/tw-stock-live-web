@@ -1413,18 +1413,23 @@
   // 量增/量減 % vs yesterday (user 2026-12-23 22:54, space left of
   // today candle): intraday uses projected full-day volume (same
   // pace curve as detail 預估量), post-close actual total.
-  function volChgHtml(code, q) {
-    if (!q || !(q.volumeLots > 0)) return '<div class="s-volchg"></div>';
+  function volChgInfo(code, q) {
+    if (!q || !(q.volumeLots > 0)) return null;
     const qIso = q.date && q.date.length === 8
       ? q.date.slice(0, 4) + '-' + q.date.slice(4, 6) + '-' + q.date.slice(6, 8) : D.todayIso();
     const yLots = prevDayVolumeLotsOf(code, qIso) || q._prevDayVolumeLots || prevVolCacheGet(code, qIso) || null;
-    if (!(yLots > 0)) return '<div class="s-volchg"></div>';
+    if (!(yLots > 0)) return null;
     let lots = q.volumeLots, proj = false;
     if (inSession() && window.LiveJudge && window.LiveJudge.paceFractionAtMinute) {
       const frac = window.LiveJudge.paceFractionAtMinute(taipeiNowMinutes());
       if (frac > 0 && frac < 1) { lots = q.volumeLots / frac; proj = true; }
     }
-    const pct = (lots - yLots) / yLots * 100;
+    return { pct: (lots - yLots) / yLots * 100, proj };
+  }
+  function volChgHtml(code, q) {
+    const info = volChgInfo(code, q);
+    if (!info) return '<div class="s-volchg"></div>';
+    const { pct, proj } = info;
     const up = pct >= 0;
     // Intraday label says 預估 (projected), post-close plain 量增/量減
     // vs yesterday total (user 2026-12-23 23:03).
@@ -1432,6 +1437,19 @@
     return '<div class="s-volchg ' + (up ? 'up' : 'down') + '" title="' +
       (proj ? '預估量較昨日' : '今日量較昨日') + '">' +
       label + pct.toFixed(0) + '%</div>';
+  }
+  // Mobile ranking (user 2026-12-24 12:27): rows are too tight for the
+  // desktop 量增 column, so a small 量增/量縮 % sits right of the code
+  // (e.g. 2466 量增10% red / 量縮10% green). Intraday value is the
+  // projected full-day volume vs yesterday (title says 預估), post-close
+  // the actual total. Shown on mobile only; desktop keeps its column.
+  function volChgInlineHtml(code, q) {
+    const info = volChgInfo(code, q);
+    if (!info) return '<span class="s-volchg-inline"></span>';
+    const up = info.pct >= 0;
+    return '<span class="s-volchg-inline ' + (up ? 'up' : 'down') + '" title="' +
+      (info.proj ? '預估量較昨日' : '今日量較昨日') + '">' +
+      (up ? '量增' : '量縮') + Math.abs(info.pct).toFixed(0) + '%</span>';
   }
   // Async fill for empty 量增 cells: yesterday volume from cached
   // daily bars (no network normally; bars were cached by scoring),
@@ -1457,12 +1475,17 @@
   const volChgInFlight = new Set();
   const volChgFailAt = new Map();
   function paintVolChgCell(code) {
-    const html = volChgHtml(code, quoteOf(code));
+    const q = quoteOf(code);
+    const html = volChgHtml(code, q);
     document.querySelectorAll('.stock-row[data-code="' + code + '"] .s-volchg')
       .forEach(el => { el.outerHTML = html; });
+    const inline = volChgInlineHtml(code, q);
+    document.querySelectorAll('.stock-row[data-code="' + code + '"] .s-volchg-inline')
+      .forEach(el => { el.outerHTML = inline; });
   }
   function fillVolChgCells() {
-    if (window.innerWidth < 1024) return;
+    // Mobile too since 2026-12-24: the inline 量增/量縮 label next to
+    // the code needs the same denominator fill as the desktop column.
     const now = Date.now();
     const items = [];
     document.querySelectorAll('#ranking-list .stock-row[data-code] .s-volchg').forEach(el => {
@@ -1513,7 +1536,7 @@
       (rank != null ? '<div class="s-rank">' + rank + '</div>' : '') +
       // Low-R:R 「低」 tag: ranking rows only (rank != null); detail
       // peer rows reuse stockRowHtml without a rank and stay clean.
-      '<div class="s-main"><div class="s-name">' + (rank != null ? '<span class="s-lowrr-slot">' + lowRRTagHtml(code) + '</span>' : '') + esc(name) + (opts.badgeHtml || '') + '</div><div class="s-code">' + esc(code) + (ex === 'otc' ? '・上櫃' : '') + '</div>' + (opts.subHtml || '') + trial + prevLabel + '</div>' +
+      '<div class="s-main"><div class="s-name">' + (rank != null ? '<span class="s-lowrr-slot">' + lowRRTagHtml(code) + '</span>' : '') + esc(name) + (opts.badgeHtml || '') + '</div><div class="s-code">' + esc(code) + (ex === 'otc' ? '・上櫃' : '') + (rank != null ? ' ' + volChgInlineHtml(code, q) : '') + '</div>' + (opts.subHtml || '') + trial + prevLabel + '</div>' +
       (rank != null ? volChgHtml(code, q) : '') +
       '<div class="s-day">' + dayCandleHtml(code) + '</div>' +
       '<div class="s-mini">' + miniCanvasHtml(code, ex) + '</div>' +
@@ -1642,6 +1665,8 @@
       }
       const vc = row.querySelector('.s-volchg');
       if (vc) vc.outerHTML = volChgHtml(r.code, q);
+      const vci = row.querySelector('.s-volchg-inline');
+      if (vci) vci.outerHTML = volChgInlineHtml(r.code, q);
       const sc = row.querySelector('.s-score');
       if (sc) sc.innerHTML = scoreBadgeHtml(r.code);
       const low = row.querySelector('.s-lowrr-slot');
@@ -5173,7 +5198,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.105（2026-12-24）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.106（2026-12-24）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
