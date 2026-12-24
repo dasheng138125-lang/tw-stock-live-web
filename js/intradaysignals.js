@@ -187,6 +187,7 @@
   const GAP_EXPAND_TYPE = '開口擴大・第二次買點';
   const GAP_EXIT_TYPE = '開口縮小・賣出提醒';
   const GAP_WATCH_TYPE = '開口收窄觀察';
+  const PULLBACK_TYPE = '回檔觀察'; // 縮賣降級 (user 2026-12-25: 突破回縮守均價線再上攻, 照縮賣賣飛)
   const GAP_WATCH_PEAK_FRAC = 0.7; // 開口縮到峰值 70% 以下先觀察 (list-only)
   const GAP_EXIT_PEAK_FRAC = 0.5; // 開口縮到峰值一半以下
   const GAP_EXIT_MAX_PCT = 0.8;   // 且開口 <0.8% 才算實質收縮
@@ -686,7 +687,7 @@
     // Second-buy reminders: one per expansion leg. Exit reminders:
     // one per leg when the gap contracts materially from its peak.
     let armed = true, legMax = -Infinity;
-    let legActive = false, legPeak = -Infinity, exitFired = false, watchFired = false;
+    let legActive = false, legPeak = -Infinity, exitFired = false, watchFired = false, pullbackFired = false;
     const extra = [];
     for (let i = 2; i < bars.length; i++) {
       if (gap[i] == null || gap[i - 1] == null || gap[i - 2] == null) continue;
@@ -698,8 +699,8 @@
       const lastBuy = [...sorted].reverse().find(m => m.buy && m.epochSec < barEnd);
       const sellSince = sorted.some(m => !m.buy && lastBuy && m.epochSec > lastBuy.epochSec && m.epochSec <= barEnd);
       // --- exit leg tracking ---
-      if (sellSince) { legActive = false; exitFired = false; watchFired = false; }
-      else if (!legActive && gap[i] >= GAP_EXPAND_PCT) { legActive = true; legPeak = gap[i]; exitFired = false; watchFired = false; }
+      if (sellSince) { legActive = false; exitFired = false; watchFired = false; pullbackFired = false; }
+      else if (!legActive && gap[i] >= GAP_EXPAND_PCT) { legActive = true; legPeak = gap[i]; exitFired = false; watchFired = false; pullbackFired = false; }
       if (legActive) {
         if (gap[i] > legPeak) legPeak = gap[i];
         const narrowing = (gap[i] < gap[i - 1] && gap[i - 1] <= gap[i - 2]) || gap[i] <= 0;
@@ -719,8 +720,26 @@
         }
         // Tier 2 confirmed exit: ≤50% of peak + <0.8% + narrowing +
         // price below MA5 (replay: 11% re-expand vs 18% immediate).
-        if (!exitFired && narrowing && gap[i] <= legPeak * GAP_EXIT_PEAK_FRAC && gap[i] < GAP_EXIT_MAX_PCT &&
-            (bars[i].close < bars[i].ma5 || gap[i] <= 0)) {
+        const exitCond = narrowing && gap[i] <= legPeak * GAP_EXIT_PEAK_FRAC && gap[i] < GAP_EXIT_MAX_PCT &&
+            (bars[i].close < bars[i].ma5 || gap[i] <= 0);
+        // 縮賣降級: still above VWAP with positive gap = pullback
+        // holding, not a sell (大聯大 2026-12-24). True sell only on
+        // VWAP break, or death-cross gap<=0 with volume. Leg stays
+        // active so a later real break still fires the exit.
+        const trueExit = exitCond && (bars[i].close <= bars[i].vwap ||
+          (gap[i] <= 0 && (bars[i].volMult || 0) >= CONFIRM_VOL_MULT));
+        if (!exitFired && exitCond && !trueExit && !pullbackFired) {
+          pullbackFired = true;
+          extra.push({
+            epochSec: barEnd, buy: false, type: PULLBACK_TYPE, gapWatch: true, pullback: true,
+            price: bars[i].close, volMult: bars[i].volMult, strength: 1.0,
+            notifyEligible: false, quality: 'pullback-watch',
+            ma5: bars[i].ma5, vwap: bars[i].vwap, gapPct: gap[i], gapPeakPct: legPeak,
+            reason: '開口自峰值 ' + legPeak.toFixed(2) + '% 收窄至 ' + gap[i].toFixed(2) +
+              '%，但價守均價線 ' + fmtPrice(bars[i].vwap) + ' 之上、開口仍正，回檔觀察不賣（跌破均價線或開口翻負放量才賣）'
+          });
+        }
+        if (!exitFired && trueExit) {
           exitFired = true;
           legActive = false;
           const note = '四分MA5與均價線開口自峰值 ' + legPeak.toFixed(2) + '% 縮小至 ' +
@@ -1320,7 +1339,7 @@
   }
 
   const api = { BUCKET_SEC, compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, applyGapLane, applyGapFlip, layoutMarkerChips, describe, fmtPrice, fmtMult, paceFractionAtMinute, EARLY_ATTACK_RATIO, EARLY_SELL_ENABLED,
-    WHIPSAW_SEC, WHIPSAW_VOL_MULT, WHIPSAW_VWAP_DIST, RANGE_PCT_MAX, RANGE_VWAP_DIST, BREAKOUT_BEYOND, UPGRADE_WINDOW_SEC, UPGRADE_MOVE, MA_CONFIRM_SEC, EARLY_END_SEC, EARLY_HANDOFF_SEC, EARLY_TYPES, GAP_EXPAND_PCT, GAP_REARM_PCT, GAP_FLAT_MIN_PCT, GAP_NEAR_HIGH_PP, GAP_EXPAND_TYPE, GAP_EXIT_TYPE, GAP_WATCH_TYPE, GAP_FLIP_TYPE, GAP_FLIP_NEG_PCT, GAP_FLIP_CONFIRM_PCT, GAP_WATCH_PEAK_FRAC, GAP_EXIT_PEAK_FRAC, GAP_EXIT_MAX_PCT, rangeThresholdPct, VWAP_CROSS_TYPES, PRICE_CROSS_TYPES, MA_CROSS_TYPES, BREAKOUT_TYPES };
+    WHIPSAW_SEC, WHIPSAW_VOL_MULT, WHIPSAW_VWAP_DIST, RANGE_PCT_MAX, RANGE_VWAP_DIST, BREAKOUT_BEYOND, UPGRADE_WINDOW_SEC, UPGRADE_MOVE, MA_CONFIRM_SEC, EARLY_END_SEC, EARLY_HANDOFF_SEC, EARLY_TYPES, GAP_EXPAND_PCT, GAP_REARM_PCT, GAP_FLAT_MIN_PCT, GAP_NEAR_HIGH_PP, GAP_EXPAND_TYPE, GAP_EXIT_TYPE, GAP_WATCH_TYPE, PULLBACK_TYPE, GAP_FLIP_TYPE, GAP_FLIP_NEG_PCT, GAP_FLIP_CONFIRM_PCT, GAP_WATCH_PEAK_FRAC, GAP_EXIT_PEAK_FRAC, GAP_EXIT_MAX_PCT, rangeThresholdPct, VWAP_CROSS_TYPES, PRICE_CROSS_TYPES, MA_CROSS_TYPES, BREAKOUT_TYPES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.IntradaySignals = api;
 })(typeof window !== 'undefined' ? window : globalThis);

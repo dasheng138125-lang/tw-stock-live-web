@@ -821,6 +821,18 @@
       ctx.font = '10px sans-serif';
       ctx.fillStyle = '#58a6ff'; ctx.fillText('均價線', padL + 4, padT + 10);
       ctx.fillStyle = '#f0883e'; ctx.fillText('四分MA5', padL + 4, padT + 22);
+      // 移動停利線 (user 2026-12-25): day high -2% dashed amber;
+      // hold while above it / MA5, break = exit reference.
+      const dayHi = Math.max(...points.map(p => p.high));
+      const trail = dayHi * 0.98;
+      if (trail > lo && trail < hi) {
+        ctx.strokeStyle = 'rgba(240,180,41,0.85)'; ctx.lineWidth = 1; ctx.setLineDash([6, 4]);
+        ctx.beginPath(); ctx.moveTo(padL, yOf(trail)); ctx.lineTo(w - padR, yOf(trail)); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#f0b429'; ctx.font = '10px sans-serif';
+        ctx.fillText('移動停利 ' + fmtP(trail), w - padR - 86, yOf(trail) - 3);
+        canvas.setAttribute('data-trailing-stop', String(trail));
+      }
     }
     // high/low labels (APK parity)
     let hiP = points[0], loP = points[0];
@@ -890,7 +902,7 @@
     if (markers.length && global.IntradaySignals) {
       ctx.font = 'bold 10px sans-serif';
       const anchors = markers.map(m => {
-        const label = opts.indexMode ? (m.buy ? '轉強' : '轉弱') : (m.gapFlip ? '翻多' : (m.gapExpand ? '加碼買' : (m.gapExit ? '縮賣' : (m.gapWatch ? '觀察' : (m.early ? '搶買' : (m.buy ? '買' : '賣'))))));
+        const label = opts.indexMode ? (m.buy ? '轉強' : '轉弱') : (m.gapFlip ? '翻多' : (m.gapExpand ? '加碼買' : (m.gapExit ? '縮賣' : (m.pullback ? '回檔' : (m.gapWatch ? '觀察' : (m.early ? '搶買' : (m.buy ? '買' : '賣')))))));
         return { m, label, x: xOf(m.epochSec) - padL, y: yOf(m.price) - padT, buy: m.buy, chipW: ctx.measureText(label).width + 10, chipH: 15 };
       });
       // Reserved label rects (plot coords): 均價線/四分MA5 legend

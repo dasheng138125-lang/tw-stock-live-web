@@ -95,9 +95,11 @@ const b3706 = barsOf([
 const m3706 = [marker(18, true, '開盤搶先・一分突破', 70.1), marker(195, false, '跌破均價線', 71.3)];
 m3706[0].early = true;
 const g3706 = IS.applyGapLane(m3706.map(m => ({ ...m })), b3706, START);
-const exit3706 = g3706.filter(m => m.gapExit);
-check('3706 exit reminder 12:10 @71.6 (before 12:15 sell)', exit3706.length === 1 && hm(exit3706[0].epochSec) === '12:10' && exit3706[0].price === 71.6, exit3706);
-check('3706 exit type/reason', exit3706[0] && exit3706[0].type === '開口縮小・賣出提醒' && exit3706[0].reason.includes('峰值 1.24%'), exit3706[0]);
+// 2026-12-25 縮賣降級: 3706 @71.6 still above VWAP 71.38, gap +0.53%
+// -> 回檔觀察, not a sell reminder (user: 照縮賣賣飛).
+const exit3706 = g3706.filter(m => m.pullback);
+check('3706 pullback watch 12:10 @71.6, no gapExit', exit3706.length === 1 && hm(exit3706[0].epochSec) === '12:10' && exit3706[0].price === 71.6 && !g3706.some(m => m.gapExit), exit3706);
+check('3706 pullback type/reason', exit3706[0] && exit3706[0].type === '回檔觀察' && exit3706[0].reason.includes('峰值 1.24%'), exit3706[0]);
 check('4979 exit reminder fires (gap 3.23% peak contracts)', (() => {
   const bars = b4979.concat(barsOf([[65,318.5,313.59,319.70],[70,316,313.62,318.90],[75,315,313.65,317.80],[80,311.5,313.62,315.70]])).sort((x,y)=>x.endEpoch-y.endEpoch);
   const g = IS.applyGapLane(m4979.map(m => ({ ...m })), bars, START);
@@ -113,8 +115,8 @@ const oldExit = IS.mergeSignals([], [{ id: 'x3', side: 'SELL', gapExit: true, te
 check('gapExit replay overlay labeled/no toast/no unread',
   oldExit.list[0].replay === true && oldExit.notify.length === 0 && oldExit.list[0].countsUnread === false, oldExit);
 
-check('3706 watch tier fires before exit, list-only', (() => {
-  const w = g3706.filter(m => m.gapWatch);
+check('3706 watch tier fires before pullback, list-only', (() => {
+  const w = g3706.filter(m => m.gapWatch && !m.pullback);
   return w.length === 1 && w[0].epochSec < exit3706[0].epochSec && w[0].notifyEligible === false;
 })(), g3706.filter(m => m.gapWatch));
 check('gapWatch never pushes', IS.notificationLevel({ side: 'SELL', gapWatch: true, tech: true, exitScope: true }) === 'lowRR');

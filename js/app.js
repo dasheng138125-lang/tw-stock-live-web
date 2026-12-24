@@ -303,7 +303,7 @@
           signals.map(s => {
             const flat = s.rangeBound || s.gapFlat;
             const chipCls = flat ? 'range' : s.gapFlip ? 'gap-flip' : s.gapExpand ? 'gap-up' : s.gapExit ? 'gap-down' : s.gapWatch ? 'range' : s.early ? (s.buy ? 'early-up' : 'early-down') : (s.buy ? 'up' : 'down');
-            const chipTxt = opts.indexMode ? (s.buy ? '轉強' : '轉弱') : s.gapFlip ? '翻多' : s.gapExpand ? '加碼買' : s.gapExit ? '賣出提醒' : s.gapWatch ? '觀察' : s.early ? '搶先買' : (s.buy ? '買點' : '賣點');
+            const chipTxt = opts.indexMode ? (s.buy ? '轉強' : '轉弱') : s.gapFlip ? '翻多' : s.gapExpand ? '加碼買' : s.gapExit ? '賣出提醒' : s.pullback ? '回檔觀察' : s.gapWatch ? '觀察' : s.early ? '搶先買' : (s.buy ? '買點' : '賣點');
             return '<div class="sig-row' + (flat ? ' range' : '') + '"><span class="sig-chip ' + chipCls + '">' + chipTxt + '</span>' +
               '<span class="sig-desc">' + esc(window.IntradaySignals.describe(s, !!opts.indexMode, hmOf(s.epochSec))) + '</span></div>';
           }).join('') +
@@ -1939,7 +1939,7 @@
       const lowRR = sigLowRR(a);
       return '<div class="trade-row ' + (lowRR ? 'notif-lowrr' : (acked ? 'notif-acked' : 'notif-unread')) + '" data-sig-code="' + esc(a.code) + '" data-notif-id="' + esc(nid) + '"><div class="t-head">' +
       (acked || lowRR ? '' : '<span class="unread-dot"></span>') +
-      '<span class="sig-chip ' + (a.indexRR ? 'down' : a.gapFlip ? 'gap-flip' : a.gapExpand ? 'gap-up' : a.gapExit ? 'gap-down' : a.gapWatch ? 'range' : a.early ? (a.side === 'BUY' ? 'early-up' : 'early-down') : (a.side === 'BUY' ? 'up' : 'down')) + '">' + (a.indexRR ? '大盤警示' : a.gapFlip ? '翻多' : a.gapExpand ? '加碼買' : a.gapExit ? '賣出提醒' : a.gapWatch ? '觀察' : a.early ? '搶買' : (a.side === 'BUY' ? '盤中轉強' : '盤中轉弱')) + '</span>' +
+      '<span class="sig-chip ' + (a.indexRR ? 'down' : a.gapFlip ? 'gap-flip' : a.gapExpand ? 'gap-up' : a.gapExit ? 'gap-down' : a.gapWatch ? 'range' : a.early ? (a.side === 'BUY' ? 'early-up' : 'early-down') : (a.side === 'BUY' ? 'up' : 'down')) + '">' + (a.indexRR ? '大盤警示' : a.gapFlip ? '翻多' : a.gapExpand ? '加碼買' : a.gapExit ? '賣出提醒' : a.pullback ? '回檔觀察' : a.gapWatch ? '觀察' : a.early ? '搶買' : (a.side === 'BUY' ? '盤中轉強' : '盤中轉弱')) + '</span>' +
       '<b>' + esc(a.name) + '（' + esc(a.code) + '）</b><span class="muted">' + esc(a.time) + '</span>' +
       (a.replay ? '<span class="lowrr-tag">回放</span>' : '') +
       (a.early && a.side === 'BUY' && !(a.projVolRatio >= 1.5) ? '<span class="lowrr-tag">量未達攻擊量</span>' : '') +
@@ -2783,7 +2783,7 @@ upgradedEpochSec: s.upgradedEpochSec != null ? s.upgradedEpochSec : null, upgrad
 maConfirmedEpochSec: s.maConfirmedEpochSec != null ? s.maConfirmedEpochSec : null, maConfirmedPrice: s.maConfirmedPrice != null ? s.maConfirmedPrice : null,
 confirmedEpochSec: s.confirmedEpochSec != null ? s.confirmedEpochSec : null,
 ma5: s.ma5 != null ? s.ma5 : null, vwap: s.vwap != null ? s.vwap : null, maVwapDistPct: s.maVwapDistPct != null ? s.maVwapDistPct : null,
-early: !!s.early, gapFlip: !!s.gapFlip, gapExpand: !!s.gapExpand, gapExit: !!s.gapExit, gapWatch: !!s.gapWatch, exitScope: !!(watchSet.has(code) || heldSet.has(code) || pickSet.has(code) || tightSet.has(code)), gapFlat: !!s.gapFlat, gapPct: s.gapPct != null ? s.gapPct : null, projVolRatio: s.projVolRatio != null ? s.projVolRatio : null, tech: true, fiveConfirmedEpochSec: s.fiveConfirmedEpochSec != null ? s.fiveConfirmedEpochSec : null, fiveConfirmedPrice: s.fiveConfirmedPrice != null ? s.fiveConfirmedPrice : null,
+early: !!s.early, gapFlip: !!s.gapFlip, gapExpand: !!s.gapExpand, gapExit: !!s.gapExit, gapWatch: !!s.gapWatch, pullback: !!s.pullback, exitScope: !!(watchSet.has(code) || heldSet.has(code) || pickSet.has(code) || tightSet.has(code)), gapFlat: !!s.gapFlat, gapPct: s.gapPct != null ? s.gapPct : null, projVolRatio: s.projVolRatio != null ? s.projVolRatio : null, tech: true, fiveConfirmedEpochSec: s.fiveConfirmedEpochSec != null ? s.fiveConfirmedEpochSec : null, fiveConfirmedPrice: s.fiveConfirmedPrice != null ? s.fiveConfirmedPrice : null,
 rangePct: s.rangePct != null ? s.rangePct : null, rangeThresholdPct: s.rangeThresholdPct != null ? s.rangeThresholdPct : null, vwapDistPct: s.vwapDistPct != null ? s.vwapDistPct : null };
 rec.id = sigNotifId(rec);
 replayed.push(rec);
@@ -5294,7 +5294,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.118（2026-12-24）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.119（2026-12-24）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
