@@ -834,7 +834,14 @@
       const consol = bars.slice(i - ATTACK_CONSOL_BARS, i);
       const hi = Math.max(...consol.map(x => x.high));
       const lo = Math.min(...consol.map(x => x.low));
-      if (!(hi > 0) || b.close <= hi * (1 + ATTACK_BREAK_BEYOND)) continue;
+      // Early trigger (盟立 2464 2026-12-24 12:45): gap just starts
+      // widening + attack volume, price pressing the consolidation
+      // high — alert at the start, not after the run.
+      const gapOf = x => (x.ma5 != null && x.vwap > 0) ? (x.ma5 / x.vwap - 1) * 100 : null;
+      const g0 = gapOf(b), g1 = gapOf(bars[i - 1]), g2 = gapOf(bars[i - 2]);
+      const gapStarting = g0 != null && g1 != null && g2 != null &&
+        g0 >= 0.4 && g0 > g1 && g1 >= g2 && b.close >= hi * 0.995;
+      if (!(hi > 0) || (b.close <= hi * (1 + ATTACK_BREAK_BEYOND) && !gapStarting)) continue;
       if ((hi - lo) / b.close > ATTACK_CONSOL_RANGE_MAX) continue;
       if (i - lastFireIdx < ATTACK_COOLDOWN_BARS) {
         // Attack volume continuing after the breakout bar upgrades
@@ -850,7 +857,7 @@
         continue;
       }
       const streak = [i - 2, i - 1, i, i + 1].filter(j => j >= 0 && j < bars.length && attack[j]).length;
-      const note = '攻擊量突破整理高點 ' + fmtPrice(hi) + '（近' + (ATTACK_CONSOL_BARS * 4) +
+      const note = (gapStarting && b.close <= hi * (1 + ATTACK_BREAK_BEYOND) ? '開口剛擴大＋攻擊量逼近整理高點 ' : '攻擊量突破整理高點 ') + fmtPrice(hi) + '（近' + (ATTACK_CONSOL_BARS * 4) +
         '分鐘整理 ' + fmtPrice(lo) + '–' + fmtPrice(hi) + '），' + fmtMult(b.volMult) +
         (streak >= 2 ? '，連續攻擊量' : '');
       const near = out.filter(m => m.buy && Math.abs(m.epochSec - b.endEpoch) <= BUCKET_SEC)
