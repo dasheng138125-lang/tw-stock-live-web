@@ -17,6 +17,35 @@
     return v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
+  // Prev-day limit warning arrow (user 2026-12-24 13:28: deep candle
+  // alone not obvious -> big yellow arrow on today's candle):
+  // prev limit-down = yellow ▼ above today, prev limit-up = ▲ below.
+  function drawPrevLimitArrow(ctx, x, y, dir, size) {
+    const s2 = size || 16;
+    ctx.save();
+    ctx.shadowColor = 'rgba(240,180,41,0.9)'; ctx.shadowBlur = 6;
+    ctx.fillStyle = '#FFD60A'; ctx.strokeStyle = '#111'; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    if (dir === 'down') { ctx.moveTo(x - s2/2, y - s2); ctx.lineTo(x + s2/2, y - s2); ctx.lineTo(x, y); }
+    else { ctx.moveTo(x - s2/2, y + s2); ctx.lineTo(x + s2/2, y + s2); ctx.lineTo(x, y); }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+  // Which bar carries the arrow + direction, from completed bars:
+  // last completed bar limit move -> arrow on next bar (today), else
+  // on that bar itself (pre-open). Returns {idx, dir} or null.
+  function prevLimitArrowOf(bars) {
+    let done = -1;
+    for (let i = bars.length - 1; i >= 0; i--) { if (!bars[i].isLive) { done = i; break; } }
+    if (done < 1) return null;
+    const prevB = bars[done - 1];
+    if (!(prevB.close > 0)) return null;
+    const pct = (bars[done].close / prevB.close - 1) * 100;
+    const dir = pct <= -9.5 ? 'down' : pct >= 9.5 ? 'up' : null;
+    if (!dir) return null;
+    return { idx: Math.min(done + 1, bars.length - 1), dir };
+  }
+
   // Broker-style crosshair (user 2026-12-23 15:51: 「別人的APP都是
   // 用十字線標，這樣比較好對價格，我只有一條直線」): vertical +
   // horizontal through the selected point, price badge on the right
@@ -229,6 +258,16 @@
         if (b.isLive) { ctx.strokeStyle = '#f0b429'; ctx.strokeRect(x - bodyW / 2 - 1, Math.min(yO, yC) - 1, bodyW + 2, Math.max(1, Math.abs(yC - yO)) + 2); }
         else if (b.isPostClose) { ctx.strokeStyle = '#f0b429'; ctx.setLineDash([3, 2]); ctx.strokeRect(x - bodyW / 2 - 1, Math.min(yO, yC) - 1, bodyW + 2, Math.max(1, Math.abs(yC - yO)) + 2); ctx.setLineDash([]); }
       });
+
+      // Yellow prev-limit warning arrow on today's candle (big, mobile-visible)
+      const pla = prevLimitArrowOf(bars);
+      if (pla && pla.idx >= m.start && pla.idx < m.end) {
+        const tb = bars[pla.idx];
+        const ax = xOf(pla.idx);
+        if (pla.dir === 'down') drawPrevLimitArrow(ctx, ax, Math.max(m.padT + 18, yOf(tb.high) - 4), 'down', 18);
+        else drawPrevLimitArrow(ctx, ax, Math.min(m.padT + m.mainH - 18, yOf(tb.low) + 4), 'up', 18);
+        canvas.setAttribute('data-prev-limit-arrow', pla.dir);
+      } else canvas.removeAttribute && canvas.removeAttribute('data-prev-limit-arrow');
 
       // MAs
       for (const [series, color] of [[ma5, MA_COLORS.ma5], [ma10, MA_COLORS.ma10], [ma20, MA_COLORS.ma20], [ma60, MA_COLORS.ma60]]) {
@@ -993,6 +1032,13 @@
       maPts++;
     }
     if (maPts >= 2) ctx.stroke();
+    const pla2 = prevLimitArrowOf(all);
+    if (pla2 && pla2.idx >= startIdx) {
+      const tb = all[pla2.idx], ax = Math.max(8, Math.min(w - 8, xOf(pla2.idx)));
+      if (pla2.dir === 'down') drawPrevLimitArrow(ctx, ax, Math.max(14, yOf(tb.high) - 2), 'down', 13);
+      else drawPrevLimitArrow(ctx, ax, Math.min(h - 14, yOf(tb.low) + 2), 'up', 13);
+      canvas.setAttribute('data-prev-limit-arrow', pla2.dir);
+    } else canvas.removeAttribute && canvas.removeAttribute('data-prev-limit-arrow');
     stamp(vis.length, vis[vis.length - 1].date || '', maPts >= 2);
     return vis.length;
   }
@@ -1001,7 +1047,7 @@
   // scaled within the day range padded to include prev close; faint amber
   // dashed tick marks prev close so the candle's position vs yesterday reads
   // at a glance. ohlc = {o,h,l,c}. Returns false when data is unusable.
-  function drawDayCandle(canvas, ohlc, prevClose) {
+  function drawDayCandle(canvas, ohlc, prevClose, opts) {
     const ctx = canvas.getContext('2d');
     const dpr = global.devicePixelRatio || 1;
     const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -1029,6 +1075,11 @@
     ctx.beginPath(); ctx.moveTo(x, yOf(hi0)); ctx.lineTo(x, yOf(lo0)); ctx.stroke();
     const yO = yOf(o), yC = yOf(c);
     ctx.fillRect(x - bodyW / 2, Math.min(yO, yC), bodyW, Math.max(1.6, Math.abs(yC - yO)));
+    // Yellow prev-limit warning arrow over today's candle (ranking rows)
+    const pl = opts && opts.prevLimit;
+    if (pl === 'down') { drawPrevLimitArrow(ctx, x, Math.max(13, yOf(hi0) - 2), 'down', 12); canvas.setAttribute('data-prev-limit-arrow', 'down'); }
+    else if (pl === 'up') { drawPrevLimitArrow(ctx, x, Math.min(h - 13, yOf(lo0) + 2), 'up', 12); canvas.setAttribute('data-prev-limit-arrow', 'up'); }
+    else canvas.removeAttribute && canvas.removeAttribute('data-prev-limit-arrow');
     return true;
   }
 
