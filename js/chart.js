@@ -21,14 +21,30 @@
   // today's candle; 13:45 color by direction, not both yellow):
   // prev limit-up = red ▲ below today, prev limit-down = green ▼ above.
   function drawPrevLimitArrow(ctx, x, y, dir, size) {
-    const s2 = size || 16;
+    // Thick shaft+head outline arrow pointing at today's candle
+    // (user 2026-12-24 13:51 標的不清楚要像我標的這樣；13:52
+    // 不用那麼誇張大，有標出來清楚就好 -> moderate size, clear
+    // white+black outline). Tip at (x, y); size = total height.
+    const s2 = size || 20;
+    const headH = s2 * 0.55, headHalf = s2 * 0.42, shaftHalf = s2 * 0.16;
+    const sgn = dir === 'down' ? -1 : 1; // tail extends away from tip
+    const yTail = y + sgn * s2, yHead = y + sgn * headH;
     ctx.save();
-    ctx.shadowColor = dir === 'down' ? 'rgba(0,200,83,0.95)' : 'rgba(255,45,32,0.95)'; ctx.shadowBlur = 7;
-    ctx.fillStyle = dir === 'down' ? '#00C853' : '#FF2D20'; ctx.strokeStyle = '#111'; ctx.lineWidth = 2;
+    ctx.shadowColor = dir === 'down' ? 'rgba(0,200,83,0.9)' : 'rgba(255,45,32,0.9)'; ctx.shadowBlur = 6;
+    ctx.lineJoin = 'round';
     ctx.beginPath();
-    if (dir === 'down') { ctx.moveTo(x - s2/2, y - s2); ctx.lineTo(x + s2/2, y - s2); ctx.lineTo(x, y); }
-    else { ctx.moveTo(x - s2/2, y + s2); ctx.lineTo(x + s2/2, y + s2); ctx.lineTo(x, y); }
-    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - headHalf, yHead);
+    ctx.lineTo(x - shaftHalf, yHead);
+    ctx.lineTo(x - shaftHalf, yTail);
+    ctx.lineTo(x + shaftHalf, yTail);
+    ctx.lineTo(x + shaftHalf, yHead);
+    ctx.lineTo(x + headHalf, yHead);
+    ctx.closePath();
+    ctx.fillStyle = dir === 'down' ? '#00C853' : '#FF2D20'; ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(3, s2 * 0.16); ctx.stroke();
+    ctx.strokeStyle = '#111'; ctx.lineWidth = Math.max(1.5, s2 * 0.07); ctx.stroke();
     ctx.restore();
   }
   // Which bar carries the arrow + direction, from completed bars:
@@ -347,14 +363,14 @@
       // Red/green prev-limit warning arrow on today's candle — drawn
       // LAST on the main pane (技術線型評比日K, user 2026-12-24 13:45:
       // must be clearly visible there) so MAs/Bollinger/labels never
-      // cover it; 24px, x clamped inside the plot (today sits at the
+      // cover it; 28px thick outline arrow, x clamped inside plot (today at
       // right edge), red ▲ = 昨漲停 below, green ▼ = 昨跌停 above.
       const pla = prevLimitArrowOf(bars);
       if (pla && pla.idx >= m.start && pla.idx < m.end) {
         const tb = bars[pla.idx];
-        const ax = Math.max(m.padL + 13, Math.min(w - m.padR - 13, xOf(pla.idx)));
-        if (pla.dir === 'down') drawPrevLimitArrow(ctx, ax, Math.max(m.padT + 25, yOf(tb.high) - 5), 'down', 24);
-        else drawPrevLimitArrow(ctx, ax, Math.min(m.padT + m.mainH - 25, yOf(tb.low) + 5), 'up', 24);
+        const ax = Math.max(m.padL + 15, Math.min(w - m.padR - 15, xOf(pla.idx)));
+        if (pla.dir === 'down') drawPrevLimitArrow(ctx, ax, Math.max(m.padT + 29, yOf(tb.high) - 4), 'down', 28);
+        else drawPrevLimitArrow(ctx, ax, Math.min(m.padT + m.mainH - 29, yOf(tb.low) + 4), 'up', 28);
         canvas.setAttribute('data-prev-limit-arrow', pla.dir);
       } else canvas.removeAttribute && canvas.removeAttribute('data-prev-limit-arrow');
 
@@ -1038,9 +1054,9 @@
     if (maPts >= 2) ctx.stroke();
     const pla2 = prevLimitArrowOf(all);
     if (pla2 && pla2.idx >= startIdx) {
-      const tb = all[pla2.idx], ax = Math.max(8, Math.min(w - 8, xOf(pla2.idx)));
-      if (pla2.dir === 'down') drawPrevLimitArrow(ctx, ax, Math.max(14, yOf(tb.high) - 2), 'down', 13);
-      else drawPrevLimitArrow(ctx, ax, Math.min(h - 14, yOf(tb.low) + 2), 'up', 13);
+      const tb = all[pla2.idx], ax = Math.max(10, Math.min(w - 10, xOf(pla2.idx)));
+      if (pla2.dir === 'down') drawPrevLimitArrow(ctx, ax, Math.max(21, yOf(tb.high) - 2), 'down', 20);
+      else drawPrevLimitArrow(ctx, ax, Math.min(h - 21, yOf(tb.low) + 2), 'up', 20);
       canvas.setAttribute('data-prev-limit-arrow', pla2.dir);
     } else canvas.removeAttribute && canvas.removeAttribute('data-prev-limit-arrow');
     stamp(vis.length, vis[vis.length - 1].date || '', maPts >= 2);
@@ -1081,8 +1097,8 @@
     ctx.fillRect(x - bodyW / 2, Math.min(yO, yC), bodyW, Math.max(1.6, Math.abs(yC - yO)));
     // Red/green prev-limit warning arrow over today's candle (ranking rows)
     const pl = opts && opts.prevLimit;
-    if (pl === 'down') { drawPrevLimitArrow(ctx, x, Math.max(13, yOf(hi0) - 2), 'down', 12); canvas.setAttribute('data-prev-limit-arrow', 'down'); }
-    else if (pl === 'up') { drawPrevLimitArrow(ctx, x, Math.min(h - 13, yOf(lo0) + 2), 'up', 12); canvas.setAttribute('data-prev-limit-arrow', 'up'); }
+    if (pl === 'down') { drawPrevLimitArrow(ctx, x, Math.max(19, yOf(hi0) - 2), 'down', 18); canvas.setAttribute('data-prev-limit-arrow', 'down'); }
+    else if (pl === 'up') { drawPrevLimitArrow(ctx, x, Math.min(h - 19, yOf(lo0) + 2), 'up', 18); canvas.setAttribute('data-prev-limit-arrow', 'up'); }
     else canvas.removeAttribute && canvas.removeAttribute('data-prev-limit-arrow');
     return true;
   }
