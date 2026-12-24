@@ -739,7 +739,12 @@
       const needChips = !series || series.length < 10 || (series.length && series[series.length - 1].date < (liveBars.length ? liveBars[liveBars.length - 1].date : ''));
       if (needChips && liveBars.length >= 25) {
         const dates = D.tradingDatesFromBars(liveBars, 20);
-        series = await D.fetchInstiSeries(code, ex, dates, { alsoCodes: opts.alsoCodes || [] });
+        // Time-boxed: chips must never stall the detail page
+        // (2026-12-25); on timeout keep the cached series.
+        try {
+          series = await Promise.race([D.fetchInstiSeries(code, ex, dates, { alsoCodes: opts.alsoCodes || [] }),
+            new Promise((_, rej) => setTimeout(() => rej(new Error('insti timeout')), 6000))]);
+        } catch (e) { /* keep cached series */ }
       }
       let chips = null;
       if (series && series.length) {
@@ -750,6 +755,7 @@
       const score = window.BullBear.score(liveBars, ind, chips);
       const verdict = window.PatternVerdict.analyze(liveBars, ind, score, series, false, false);
       const out = { code, ex, bars, liveBars, chartBars, ind, score, verdict, chips, series, quote,
+        barsStaleFallback: !!(bars && bars._staleFallback), barsFallbackDate: bars && bars._fallbackDate,
         dataDate: liveBars.length ? liveBars[liveBars.length - 1].date : null,
         _liveKey: liveMemoKey(liveBars, series, bars) };
       S.computed.set(key, out);
@@ -4523,7 +4529,23 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     renderDetailHead();
     await refreshDetailQuote(code, ex);
     renderDetailHead();
-    await ensureComputed(code, ex, { full: true });
+    try {
+      await Promise.race([ensureComputed(code, ex, { full: true }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('detail timeout')), 25000))]);
+    } catch (e) {
+      // Never an infinite 載入中: show retry; background fetch keeps
+      // filling the cache so the retry/next open paints from cache.
+      if (S.detail && S.detail.code === code) {
+        const body = $('detail-body');
+        if (body && !S.computed.has(code.toUpperCase())) {
+          body.innerHTML = '<div class="card"><div class="err">資料源逾時（證交所連線異常），暫時抓不到日K。報價仍可參考上方即時價。</div>' +
+            '<button class="mini-btn" id="detail-retry">重試</button></div>';
+          const rb = $('detail-retry');
+          if (rb) rb.addEventListener('click', () => openDetail(code, ex, list, returnView, sourceLabel));
+        }
+      }
+    }
+    if (!S.detail || S.detail.code !== code) return;
     renderDetailHead();
     renderDetailBody(true);
     // Ranking/watch are hidden behind the detail view: mark dirty
@@ -4562,6 +4584,10 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     // display:contents on mobile, so the mobile layout is unchanged).
     let mainHtml = '';
     let sideHtml = '';
+    if (c.barsStaleFallback) {
+      mainHtml += '<div class="card"><div class="err">資料源逾時，顯示快取日K（至 ' +
+        Fmt.dateSlash(c.barsFallbackDate || c.dataDate) + '）；背景更新中，下次開啟自動換新。</div></div>';
+    }
     // minutes
     mainHtml += '<div class="card"><div class="card-head"><h2>分時走勢</h2><span class="muted" id="minutes-note"></span>' +
       '<button class="mini-btn" id="graybuy-toggle">灰買：' + (showGrayBuyPref() ? '開' : '關') + '</button>' +
@@ -5294,7 +5320,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.119（2026-12-24）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.120（2026-12-25）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

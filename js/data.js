@@ -573,7 +573,7 @@
     let url = 'https://api.finmindtrade.com/api/v4/data?dataset=' + dataset + '&data_id=' + encodeURIComponent(dataId) + '&start_date=' + startDate;
     if (endDate) url += '&end_date=' + endDate;
     try {
-      const json = await fetchJson(url, { timeoutMs: 20000 });
+      const json = await fetchJson(url, { timeoutMs: 10000 });
       if (!json || json.status !== 200 || !Array.isArray(json.data)) throw new Error('FinMind status ' + (json && json.status));
       finmindUsable = true;
       finmindFailures = 0;
@@ -635,7 +635,7 @@
   // never a doomed direct probe.
   async function fetchMonthBars(code, ex, monthIso) {
     const url = 'https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=' + ymdOf(monthIso) + '&stockNo=' + code + '&response=json';
-    return parseTwseStockDay(await fetchJson(url));
+    return parseTwseStockDay(await fetchJson(url, { timeoutMs: 6000 }));
   }
 
   function mergeBars(lists) {
@@ -706,6 +706,18 @@
     if (cached && cached.bars && cached.bars.length >= minCached &&
       ((lastBarDate && lastBarDate >= expectedLastBarDate()) ||
         (cached.fetchedAtSec && nowSec() - cached.fetchedAtSec < 1800))) return cached.bars;
+    // Overall deadline (2026-12-25 高力 detail stuck 載入中): TWSE
+    // STOCK_DAY is fetched month by month; when 證交所 hangs or
+    // rate-limits, 13 months x 12s + sequential retries stalled the
+    // detail page for minutes. Now: usable cache (>=60 bars) serves
+    // after a 5s grace period while the refresh continues in the
+    // background and updates the cache for next time; with no cache
+    // the fetch is capped at 20s and returns partial bars (>=20)
+    // instead of loading forever. Fallback bars carry
+    // _staleFallback so the UI labels them 快取.
+    const cachedBars = cached && cached.bars && cached.bars.length >= 60 ? cached.bars : null;
+    let partialBars = cachedBars || [];
+    const network = (async () => {
     let bars = [];
     if (ex === 'otc') {
       const snap = await otcSnapshotBars(code);
@@ -744,19 +756,22 @@
           try { return await fetchMonthBars(code, ex, m); } catch (e) { return []; }
         }));
         results.forEach((r, j) => { if (r.length) have.set(chunk[j], r); });
+        const soFar = mergeBars(wanted.map(m => have.get(m) || []));
+        if (soFar.length > partialBars.length) partialBars = soFar;
         if (opts.onProgress) opts.onProgress(Math.min(i + 6, missing.length), missing.length);
         if (i + 6 < missing.length) await sleep(120);
       }
       // One retry pass for months that came back empty (transient TWSE
       // failures must not silently shift indicators/scores).
-      const stillMissing = missing.filter(m => !have.has(m));
-      for (const m of stillMissing) {
-        await sleep(250);
+      // Retry in parallel, recent months first, capped: a sequential
+      // retry of every missing month was the multi-minute stall.
+      const stillMissing = missing.filter(m => !have.has(m)).slice(0, 6);
+      await Promise.all(stillMissing.map(async m => {
         try {
           const r = await fetchMonthBars(code, ex, m);
           if (r.length) have.set(m, r);
         } catch (e) { /* keep gap; FinMind fallback below if too short */ }
-      }
+      }));
       bars = mergeBars(wanted.map(m => have.get(m) || []));
       if (bars.length < 60) {
         try {
@@ -768,6 +783,14 @@
     if (bars.length) { await IDB.set(cacheKey, { savedDate: today, fetchedAtSec: nowSec(), bars }); LS.remove(cacheKey); }
     else if (cached && cached.bars) bars = cached.bars;
     return bars;
+    })();
+    const deadlineMs = opts.deadlineMs || (cachedBars ? 5000 : 20000);
+    const timed = await Promise.race([network.then(b => ({ bars: b })),
+      new Promise(res => setTimeout(() => res(null), deadlineMs))]);
+    if (timed) return timed.bars;
+    const fb = cachedBars || (partialBars.length >= 20 ? partialBars : []);
+    if (fb.length) { fb._staleFallback = true; fb._fallbackDate = fb[fb.length - 1].date; }
+    return fb;
   }
 
   /** Cache-only daily bars (IDB/LS, no network): the mini daily chart
@@ -1094,7 +1117,7 @@
     if (t86NegHit(isoDate)) return null;
     const p = (async () => {
       const url = 'https://www.twse.com.tw/rwd/zh/fund/T86?date=' + ymdOf(isoDate) + '&selectType=ALLBUT0999&response=json';
-      return parseT86All(await fetchJson(url));
+      return parseT86All(await fetchJson(url, { timeoutMs: 6000 }));
     })();
     t86DayCache.set(isoDate, p);
     try {
