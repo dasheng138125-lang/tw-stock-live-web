@@ -236,6 +236,13 @@
   }
   function hmOf(epochSec) { return TT.hms(epochSec).slice(0, 5); }
   function showSignalsPref() { return LS.get('show_signals', true) !== false; }
+  // 灰色買點開關 (user 2026-12-24 21:49): gray buy markers
+  // (rangeBound/gapFlat/notifyEligible=false) can be hidden for a
+  // cleaner read; 觀察 (gapWatch) markers always stay.
+  function showGrayBuyPref() { return LS.get('show_gray_buy', true) !== false; }
+  function isGrayBuyMarker(m) {
+    return !!(m && m.buy && !m.gapWatch && (m.rangeBound || m.gapFlat || m.notifyEligible === false));
+  }
 
   // Honest failure state for minute charts: never a silent blank canvas.
   function minutesFail(el, retryFn) {
@@ -265,8 +272,10 @@
         ? opts.prevDayVolumeLotsOf(sess.dateIso) : opts.prevDayVolumeLots;
       signals = window.IntradaySignals.compute(sessPts, sess.start, { prevClose, earlyLane: true, gapLane: true, prevDayVolumeLots: pdv });
     }
+    const chartMarkers = (!opts.indexMode && !showGrayBuyPref())
+      ? signals.filter(m => !isGrayBuyMarker(m)) : signals;
     window.KChart.drawMinutes(canvas, sessPts, prevClose, {
-      markers: signals, indexMode: !!opts.indexMode, showMarkers: show, showMa5: show, sessionStart: sess.start, sessionMinutes: sess.sessionMinutes,
+      markers: chartMarkers, indexMode: !!opts.indexMode, showMarkers: show, showMa5: show, sessionStart: sess.start, sessionMinutes: sess.sessionMinutes,
       volUnit: opts.indexMode ? '' : '張',
       onMarkerTap: s => toast(window.IntradaySignals.describe(s, !!opts.indexMode, hmOf(s.epochSec)))
     });
@@ -4555,6 +4564,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     let sideHtml = '';
     // minutes
     mainHtml += '<div class="card"><div class="card-head"><h2>分時走勢</h2><span class="muted" id="minutes-note"></span>' +
+      '<button class="mini-btn" id="graybuy-toggle">灰買：' + (showGrayBuyPref() ? '開' : '關') + '</button>' +
       '<button class="mini-btn" id="sig-toggle">訊號：' + (showSignalsPref() ? '開' : '關') + '</button></div>' +
       '<canvas class="minutes" id="minutes-canvas"></canvas><div id="sig-list"></div></div>';
     // K chart
@@ -4702,6 +4712,13 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       const l0 = $('sig-list'); if (l0) l0.innerHTML = '<div class="note">分時資料載入中…</div>';
       window.KChart.drawMinutes($('minutes-canvas'), [], q ? q.prevClose : null, {});
     }
+    const grayBuyToggle = $('graybuy-toggle');
+    if (grayBuyToggle) grayBuyToggle.addEventListener('click', () => {
+      LS.set('show_gray_buy', !showGrayBuyPref());
+      grayBuyToggle.textContent = '灰買：' + (showGrayBuyPref() ? '開' : '關');
+      const cur = MinuteStore.latest(d.code);
+      if (cur) renderDetailMinutes(cur.points, cur.dateIso);
+    });
     const sigToggle = $('sig-toggle');
     if (sigToggle) sigToggle.addEventListener('click', () => {
       LS.set('show_signals', !showSignalsPref());
@@ -5277,7 +5294,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.117（2026-12-24）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.118（2026-12-24）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
