@@ -69,6 +69,7 @@ check('gray-buy toggle never hides attack', app.includes('!m.attackBreakout && !
 check('chart never grays attack', chart.includes('!a.m.attackBreakout && (a.m.rangeBound'));
 check('heavy section + bell UI', app.includes('heavy-alerts-card') && app.includes('heavy-bell') && app.includes('renderHeavyAlerts'));
 check('detail list chip 突破買・加重提醒', app.includes('🔔突破買・加重提醒'));
+const css2 = fs.readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
 // Penguin UI (user 2026-12-25): no card boxes, heavy latest-10+更多，
 // 每日精選/卡位提醒 sections removed
 check('penguin sections borderless', css2.includes('#penguin-root > .card { background: transparent; border: none;'));
