@@ -1972,7 +1972,55 @@
     });
   }
 
+  // 加重提醒 section + overview bell (user 2026-12-25): attack-
+  // breakout alerts chronological on penguin page; bell badge on
+  // overview shows unacked count, tap jumps to the section.
+  function heavyAlerts() {
+    return signalAlertsState().list.filter(a => a.attackBreakout)
+      .slice().sort((x, y) => (x.epochSec || 0) - (y.epochSec || 0));
+  }
+  function renderHeavyAlerts() {
+    const list = heavyAlerts();
+    const unacked = list.filter(a => a.attackStreak && !a.heavySuppress && !sigAcked(a)).length;
+    const bell = $('heavy-bell');
+    if (bell) {
+      if (list.length) {
+        bell.classList.remove('hidden');
+        bell.innerHTML = '🔔 加重提醒・攻擊量突破 ' + list.length + ' 則' +
+          (unacked ? '<span class="hb-badge">' + unacked + '</span>' : '');
+        bell.onclick = () => {
+          showView('penguin');
+          const sec = $('heavy-alerts-card');
+          if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        };
+      } else bell.classList.add('hidden');
+    }
+    const box = $('heavy-alerts-box');
+    if (!box) return;
+    if (!list.length) { box.innerHTML = '<div class="loading">今日尚無攻擊量突破提醒。</div>'; return; }
+    box.innerHTML = list.map(a => {
+      const nid = sigNotifId(a);
+      const acked = sigAcked(a);
+      return '<div class="trade-row heavy-row ' + (acked ? 'notif-acked' : 'notif-unread') +
+        '" data-heavy-code="' + esc(a.code) + '" data-notif-id="' + esc(nid) + '"><div class="t-head">' +
+        (acked ? '' : '<span class="unread-dot"></span>') +
+        '<span class="sig-chip up">' + (a.attackStreak ? '🔥連續突破買' : '突破買') + '</span>' +
+        '<b>' + esc(a.name) + '（' + esc(a.code) + '）</b><span class="muted">' + esc(a.time || '') + '</span>' +
+        (a.price != null ? '<span>價 ' + Fmt.price(a.price) + '</span>' : '') +
+        ackBtnHtml(nid, acked) + '</div>' +
+        '<div class="t-reason">' + esc(a.desc || a.type || '') + '</div></div>';
+    }).join('');
+    box.querySelectorAll('[data-heavy-code]').forEach(el => {
+      el.addEventListener('click', e => {
+        if (e.target.closest('[data-ack-btn]')) return;
+        ackNotif(el.getAttribute('data-notif-id'));
+        renderHeavyAlerts(); renderSignalAlerts();
+        openDetail(el.getAttribute('data-heavy-code'), metaOf(el.getAttribute('data-heavy-code')).ex);
+      });
+    });
+  }
   function renderSignalAlerts() {
+    renderHeavyAlerts();
     const box = $('signal-alerts-box');
     if (!box) return;
     const st = signalAlertsState();
@@ -3115,6 +3163,7 @@ if (e.target.closest('.ack-all-btn')) ackAllNotifs();
 }
 function updatePenguinBadge() {
 const unseen = unackedNotifCount();
+try { renderHeavyAlerts(); } catch (e) {}
 updateTitleBadge(unseen);
 document.querySelectorAll('.ack-all-btn').forEach(b => { b.style.display = unseen > 0 ? '' : 'none'; });
 const tab = document.querySelector('.tab-penguin');
@@ -3552,6 +3601,8 @@ html += '<div class="card peng-r"><div class="card-head"><h2>卡位提醒・僅�
 '<button class="mini-btn" id="btn-notify">開啟通知</button><button class="mini-btn" id="alert-toggle">提醒：' + (LS.get('alert_notify', true) !== false ? '開' : '關') + '</button></div><div id="alerts-box"></div>' +
 '<div class="note">虛擬提醒・非投資建議' + alertIndustryMissingNote() + '</div>' +
 '<div class="note">' + esc(alertStatusText()) + '</div></div>';
+html += '<div class="card peng-r heavy-card" id="heavy-alerts-card"><div class="card-head"><h2>🔔 加重提醒・攻擊量突破（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button></div><div id="heavy-alerts-box"></div>' +
+'<div class="note">連續攻擊量突破整理才加重推播・虛擬提醒・非投資建議</div></div>';
 html += '<div class="card peng-r"><div class="card-head"><h2>盤中訊號通知・僅科技股（電子八大類）（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button>' +
 '<button class="mini-btn" id="signal-toggle">通知：' + (signalNotifyOn() ? '開' : '關') + '</button></div><div id="signal-alerts-box"></div>' +
 '<div class="note">虛擬提醒・非投資建議</div></div>';
@@ -5367,7 +5418,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.124（2026-12-25）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.125（2026-12-25）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

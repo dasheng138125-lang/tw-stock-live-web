@@ -52,5 +52,6 @@ check('heavy only on streak', app.includes('a.attackBreakout && a.attackStreak &
 check('attack outranks wash/range', IS.notificationLevel({ attackBreakout: true, side: 'BUY', tech: true, rangeBound: true, gapFlat: true, quality: 'range' }) === 'normal');
 check('gray-buy toggle never hides attack', app.includes('!m.attackBreakout && !m.gapWatch'));
 check('chart never grays attack', chart.includes('!a.m.attackBreakout && (a.m.rangeBound'));
+check('heavy section + bell UI', app.includes('heavy-alerts-card') && app.includes('heavy-bell') && app.includes('renderHeavyAlerts'));
 console.log(pass + ' pass / ' + fail + ' fail');
 process.exit(fail ? 1 : 0);
