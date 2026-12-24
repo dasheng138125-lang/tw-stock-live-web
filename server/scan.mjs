@@ -520,11 +520,16 @@ async function buildSignalsByCode(st, candidatesByCode) {
     // Feed signals include the 09:00–09:25 1-min early lane （開盤搶先）;
     // paper validation markers below replay WITHOUT it (rules frozen).
     // 攻擊量 gate denominator: yesterday's actual total lots.
-    let prevDayVolumeLots = null;
+    let prevDayVolumeLots = null, prevDayPct = null;
     try {
       const cc = computedCache.get(String(code).toUpperCase()) || await ensureComputed(code, meta.ex);
-      const yBar = cc && cc.liveBars ? [...cc.liveBars].reverse().find(b => b.date < sess.dateIso) : null;
+      const done = cc && cc.liveBars ? cc.liveBars.filter(b => b.date < sess.dateIso && b.close > 0) : [];
+      const yBar = done.length ? done[done.length - 1] : null;
       if (yBar && yBar.volumeShares > 0) prevDayVolumeLots = yBar.volumeShares / 1000;
+      // Yesterday's % move for 昨漲停/昨跌停 badge (user 2026-12-24).
+      if (done.length >= 2 && done[done.length - 2].close > 0) {
+        prevDayPct = Math.round((yBar.close / done[done.length - 2].close - 1) * 10000) / 100;
+      }
     } catch (e) { /* gate inert without yesterday volume */ }
     const rawSignals = E.IntradaySignals.replay(sess.points, sess.start, { prevClose: q.prevClose, earlyLane: true, gapLane: true, prevDayVolumeLots });
     const rawSignalsC = E.IntradaySignals.replay(sess.points, sess.start, { prevClose: q.prevClose });
@@ -572,6 +577,7 @@ async function buildSignalsByCode(st, candidatesByCode) {
       // Desktop 量增% denominator/numerator (2026-12-23): yesterday
       // total lots + today lots so far; client projects intraday.
       prevDayVolumeLots: prevDayVolumeLots ? Math.round(prevDayVolumeLots) : null,
+      prevDayPct,
       todayVolumeLots: q.volumeLots != null ? Math.round(q.volumeLots) : null,
       ma10Price: ma10 == null ? null : Math.round(ma10 * 100) / 100, signals, bars5 };
   }

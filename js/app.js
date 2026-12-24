@@ -576,6 +576,36 @@
     const label = '風報比 ' + window.RiskReward.format(rr) + '（低於 2:1）';
     return '<span class="lowrr-mark" title="' + label + '" aria-label="' + label + '">低</span>';
   }
+  // Prev-day limit marker (user 2026-12-24 13:22: bought a stock that
+  // was limit-down yesterday without noticing): deep red 「昨漲停」 /
+  // deep green 「昨跌停」 badge when yesterday's close moved ~±10%
+  // (tick rounding -> 9.5% threshold). Source: computed daily bars,
+  // else server feed prevDayPct (paints on first load).
+  function prevDayPctOf(code) {
+    const q = quoteOf(code);
+    const qIso = q && q.date && q.date.length === 8
+      ? q.date.slice(0, 4) + '-' + q.date.slice(4, 6) + '-' + q.date.slice(6, 8) : D.todayIso();
+    const c = S.computed.get(String(code).toUpperCase());
+    if (c && c.liveBars && c.liveBars.length >= 2) {
+      const done = c.liveBars.filter(b => b.date < qIso && b.close > 0);
+      if (done.length >= 2) {
+        const y = done[done.length - 1], py = done[done.length - 2];
+        if (py.close > 0) return (y.close / py.close - 1) * 100;
+      }
+    }
+    if (feedDisplay() && S.feed.signalsByCode) {
+      const e = S.feed.signalsByCode[String(code).toUpperCase()];
+      if (e && e.prevDayPct != null && isFinite(e.prevDayPct)) return e.prevDayPct;
+    }
+    return null;
+  }
+  function prevLimitBadgeHtml(code) {
+    const pct = prevDayPctOf(code);
+    if (pct == null) return '';
+    if (pct >= 9.5) return '<span class="prev-limit-badge up" title="昨日漲停 ' + pct.toFixed(1) + '%">昨漲停</span>';
+    if (pct <= -9.5) return '<span class="prev-limit-badge down" title="昨日跌停 ' + pct.toFixed(1) + '%">昨跌停</span>';
+    return '';
+  }
   function rankingOrdered() {
     return D.sortRanking(S.ranking, S.rankMode, scoreValueOf,
       code => { const q = quoteOf(code); return q ? D.quoteChangePct(q) : null; });
@@ -614,6 +644,14 @@
       const tile = el.closest('.watch-tile');
       if (tile) el.innerHTML = lowRRTagHtml(tile.getAttribute('data-code'));
     });
+    document.querySelectorAll('.stock-row[data-code] .s-prevlimit-slot').forEach(el => {
+      const row = el.closest('.stock-row');
+      if (row) el.innerHTML = prevLimitBadgeHtml(row.getAttribute('data-code'));
+    });
+    document.querySelectorAll('.watch-tile[data-code] .wt-prevlimit-slot').forEach(el => {
+      const tile = el.closest('.watch-tile');
+      if (tile) el.innerHTML = prevLimitBadgeHtml(tile.getAttribute('data-code'));
+    });
   }
   let rankResortTimer = null;
   function updateScoreCell(code) {
@@ -626,6 +664,10 @@
       .forEach(el => { el.innerHTML = lowRRTagHtml(code); });
     document.querySelectorAll('.watch-tile[data-code="' + code + '"] .wt-lowrr-slot')
       .forEach(el => { el.innerHTML = lowRRTagHtml(code); });
+    document.querySelectorAll('.stock-row[data-code="' + code + '"] .s-prevlimit-slot')
+      .forEach(el => { el.innerHTML = prevLimitBadgeHtml(code); });
+    document.querySelectorAll('.watch-tile[data-code="' + code + '"] .wt-prevlimit-slot')
+      .forEach(el => { el.innerHTML = prevLimitBadgeHtml(code); });
     updateRankingProgress();
     // Score mode: newly resolved scores change the order — re-sort
     // debounced so progressive scoring doesn't thrash the list.
@@ -1671,6 +1713,8 @@
       if (sc) sc.innerHTML = scoreBadgeHtml(r.code);
       const low = row.querySelector('.s-lowrr-slot');
       if (low) low.innerHTML = lowRRTagHtml(r.code);
+      const pl = row.querySelector('.s-prevlimit-slot');
+      if (pl) pl.innerHTML = prevLimitBadgeHtml(r.code);
     });
     return true;
   }
@@ -4350,7 +4394,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       '<span class="dh-chg ' + chgClass(chg) + '">' + (chg != null ? (chg >= 0 ? '▲' : '▼') + ' ' + Fmt.price(Math.abs(chg)) + '（' + Fmt.pct(pct) + '）' : '') + '</span>' +
       (c && c.liveBars.length >= 25 ? '<span class="score-badge ' + scoreBadgeClass(c.score.total) + '">' + c.score.total + '</span><span class="muted">' + esc(c.score.label) + '</span>'
         : c ? '<span class="score-badge na">資料不足</span>' : '') +
-      detailVolumeBadgeHtml(d, q, c) +
+      detailVolumeBadgeHtml(d, q, c) + prevLimitBadgeHtml(d.code) +
       '<span class="spacer" style="flex:1"></span><button class="judge-btn" id="btn-judge">即時判斷</button></div>' +
       '<div class="dh-grid">' + grid + '</div>' +
       '<div class="dh-chips" id="dh-chips"></div><div class="dh-sector" id="dh-sector"></div>' + judgePanelHtml() + '</div>';
@@ -5198,7 +5242,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.106（2026-12-24）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.107（2026-12-24）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

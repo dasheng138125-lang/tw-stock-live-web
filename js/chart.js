@@ -5,6 +5,7 @@
 (function (global) {
   'use strict';
   const UP = '#F85149', DOWN = '#3FB950', FLAT = '#C9D1D9';
+  const LIMIT_UP = '#8B0000', LIMIT_DOWN = '#004D1A'; // prev-day limit candle (user 2026-12-24)
   const MA_COLORS = { ma5: '#F2CC60', ma10: '#58a6ff', ma20: '#bc8cff', ma60: '#8b949e' };
   const BOLL_COLOR = 'rgba(34,211,238,0.55)';
   const AMBER = '#E8C766';
@@ -213,7 +214,14 @@
         const gi = m.start + i;
         const x = xOf(gi);
         const up = b.close >= b.open;
-        const color = b.close === b.open ? FLAT : up ? UP : DOWN;
+        // Yesterday's limit candle deep-colored so it can't be missed
+        // next morning (last completed bar, ±9.5% vs prior close).
+        const prevB = gi > 0 ? bars[gi - 1] : null;
+        const isLastDone = !b.isLive && (gi === bars.length - 1 || (bars[gi + 1] && bars[gi + 1].isLive));
+        const dayPct = prevB && prevB.close > 0 ? (b.close / prevB.close - 1) * 100 : null;
+        const color = isLastDone && dayPct != null && dayPct >= 9.5 ? LIMIT_UP
+          : isLastDone && dayPct != null && dayPct <= -9.5 ? LIMIT_DOWN
+          : b.close === b.open ? FLAT : up ? UP : DOWN;
         ctx.strokeStyle = color; ctx.fillStyle = color;
         ctx.beginPath(); ctx.moveTo(x, yOf(b.high)); ctx.lineTo(x, yOf(b.low)); ctx.stroke();
         const yO = yOf(b.open), yC = yOf(b.close);
@@ -960,7 +968,12 @@
     vis.forEach((b, i) => {
       const gi = startIdx + i;
       const x = xOf(gi);
-      const col = b.close === b.open ? FLAT : b.close > b.open ? UP : DOWN;
+      const prevB = gi > 0 ? all[gi - 1] : null;
+      const isLastDone = !b.isLive && (gi === all.length - 1 || (all[gi + 1] && all[gi + 1].isLive));
+      const dayPct = prevB && prevB.close > 0 ? (b.close / prevB.close - 1) * 100 : null;
+      const col = isLastDone && dayPct != null && dayPct >= 9.5 ? LIMIT_UP
+        : isLastDone && dayPct != null && dayPct <= -9.5 ? LIMIT_DOWN
+        : b.close === b.open ? FLAT : b.close > b.open ? UP : DOWN;
       ctx.globalAlpha = b.isLive ? 0.85 : 1;
       ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(x, yOf(b.high)); ctx.lineTo(x, yOf(b.low)); ctx.stroke();
