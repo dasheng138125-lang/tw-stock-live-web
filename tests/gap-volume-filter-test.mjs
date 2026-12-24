@@ -39,7 +39,7 @@ check('volumeRatio carried on long entries',
 const app = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
 const css = fs.readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
 check('ranking passes projected-volume ratio into gapRankings',
-  app.includes('D.gapRankings(S.ranking, feedGapPctOf, feedProjectedVolumeRatioOf)'));
+  app.includes('D.gapRankings(S.ranking, feedGapPctOf, feedProjectedVolumeRatioOf, feedIndustryOf)'));
 check('ratio pace-projected at feed time, actual post-close',
   app.includes('paceFractionAtMinute(feedMin)') && app.includes('lots / e.prevDayVolumeLots'));
 check('header shows excluded count', app.includes('量縮逾30%已排除'));

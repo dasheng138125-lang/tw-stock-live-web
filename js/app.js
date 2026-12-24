@@ -1667,6 +1667,11 @@
     }
     return lots / e.prevDayVolumeLots;
   }
+  function feedIndustryOf(code) {
+    const e = feedDisplay() && S.feed.signalsByCode
+      ? S.feed.signalsByCode[String(code).toUpperCase()] : null;
+    return (e && e.industry) || S.industryMap[code] || null;
+  }
   // 開口翻多 / 強勢延續 (user 2026-12-24 11:28): flip signal from feed;
   // strong = flipped + gap>=1% + score>=70 + price>VWAP + 量增 (proj>=昨日,
   // stricter than the 開口多 0.7× floor, so the lists stay consistent).
@@ -1773,7 +1778,7 @@
         MiniDaily.refresh(el);
       }
     } else if (S.rankMode === 'gapLong' || S.rankMode === 'gapShort') {
-      const gr = D.gapRankings(S.ranking, feedGapPctOf, feedProjectedVolumeRatioOf);
+      const gr = D.gapRankings(S.ranking, feedGapPctOf, feedProjectedVolumeRatioOf, feedIndustryOf);
       const isLong = S.rankMode === 'gapLong';
       const list = isLong ? gr.long : gr.short;
       // Ascending |gap| top 50 by default; the rest (already-wide gaps,
@@ -1790,14 +1795,18 @@
       gapHeadHtml = '<div class="gap-section-head ' + (isLong ? 'up' : 'down') + '">' +
         (isLong ? '多方開口' : '空方開口') + '（' + list.length + ' 檔・開口由小到大' +
         (isLong && gr.excludedLongVolume
-          ? '・量縮逾30%已排除 ' + gr.excludedLongVolume + ' 檔' : '') + '）</div>';
+          ? '・量縮逾30%已排除 ' + gr.excludedLongVolume + ' 檔' : '') +
+        (isLong && gr.excludedLongFinancial
+          ? '・金融股已排除 ' + gr.excludedLongFinancial + ' 檔' : '') + '）</div>';
       if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, gapByCode))) {
         el.innerHTML = gapHeadHtml +
           (list.length
             ? list.slice(0, gapLimit).map((x, i) => stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, { gapPct: x.gap, badgeHtml: isLong && feedFlipOf(x.r.code) ? '<span class="flip-badge">翻多</span>' : '' })).join('') + gapMoreHtml
             : '<div class="loading">目前無符合（開口 ≥0.2%' +
               (isLong && gr.excludedLongVolume
-                ? '・量縮逾30%已排除 ' + gr.excludedLongVolume + ' 檔' : '') + '）的股票</div>');
+                ? '・量縮逾30%已排除 ' + gr.excludedLongVolume + ' 檔' : '') +
+              (isLong && gr.excludedLongFinancial
+                ? '・金融股已排除 ' + gr.excludedLongFinancial + ' 檔' : '') + '）的股票</div>');
         bindStockRows(el, ordered);
         paintDayCandles(el);
         MiniDaily.refresh(el);
@@ -1830,7 +1839,7 @@
       ? '開口翻多後延續・開口≥1%・分數≥70・價>均價線・量增・伺服器掃描'
       : S.rankMode.startsWith('gap')
       ? '開口由小到大・<0.2% 不列・0.4–1.5% 甜蜜帶' +
-        (S.rankMode === 'gapLong' ? '・預估量<昨日0.7倍不列' : '') + '・伺服器掃描' +
+        (S.rankMode === 'gapLong' ? '・預估量<昨日0.7倍不列・金融股不列' : '') + '・伺服器掃描' +
         (feedPrevSession()
           ? '（' + feedDateLabel() + ' ' + S.feed.generatedAtHm + '）'
           : S.feed && S.feed.date === D.todayIso()
@@ -5268,7 +5277,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.115（2026-12-24）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.116（2026-12-24）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

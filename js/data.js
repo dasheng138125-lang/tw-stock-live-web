@@ -437,6 +437,9 @@
   // rarely follows through — projected volume below 0.7× yesterday
   // （量縮逾30%) is not recommended and leaves the 開口多 list.
   const GAP_LONG_MIN_VOLUME_RATIO = 0.7;
+  // 開口多排除金融股 (user 2026-12-24 16:17 「多方開口刪除金融股」):
+  // official 產業別 金融保險 leaves 開口多; 開口空 unchanged.
+  const GAP_LONG_EXCLUDED_INDUSTRY = '金融保險';
   function gapPctOfBars(bars5, nowSec) {
     if (!Array.isArray(bars5)) return null;
     for (let i = bars5.length - 1; i >= 0; i--) {
@@ -473,13 +476,17 @@
     }
     return f;
   }
-  function gapRankings(rows, gapOf, volumeRatioOf) {
+  function gapRankings(rows, gapOf, volumeRatioOf, industryOf) {
     const long = [], short = [];
-    let excludedLongVolume = 0;
+    let excludedLongVolume = 0, excludedLongFinancial = 0;
     (rows || []).forEach((r, i) => {
       const g = gapOf ? gapOf(r.code) : null;
       if (g == null || !isFinite(g) || Math.abs(g) < GAP_RANK_MIN_PCT) return;
       if (g > 0) {
+        if (industryOf && industryOf(r.code) === GAP_LONG_EXCLUDED_INDUSTRY) {
+          excludedLongFinancial++;
+          return;
+        }
         const volumeRatio = volumeRatioOf ? volumeRatioOf(r.code) : null;
         // Unknown volume stays listed (never exclude on missing data);
         // known projected volume <0.7× yesterday is 量縮逾30%.
@@ -495,7 +502,7 @@
     });
     const asc = (a, b) => (Math.abs(a.gap) - Math.abs(b.gap)) || (a.i - b.i);
     long.sort(asc); short.sort(asc);
-    return { long, short, excludedLongVolume };
+    return { long, short, excludedLongVolume, excludedLongFinancial };
   }
 
   function buildTurnoverPool(listed, otc, size) {
@@ -2073,7 +2080,7 @@
     fetchText, fetchJson, finmindUsable: () => finmindUsable,
     fetchQuotes, fetchCnyesQuotes, quoteChangePct, intradayAvgPrice, turnoverKey,
     POOL_SIZE, buildTurnoverPool, sortRanking, gapPctOfBars, gapRankings, normalizeFeed,
-    GAP_RANK_MIN_PCT, GAP_SWEET_MIN_PCT, GAP_SWEET_MAX_PCT, GAP_LONG_MIN_VOLUME_RATIO,
+    GAP_RANK_MIN_PCT, GAP_SWEET_MIN_PCT, GAP_SWEET_MAX_PCT, GAP_LONG_MIN_VOLUME_RATIO, GAP_LONG_EXCLUDED_INDUSTRY,
     fetchNameIndex, fetchTurnoverPool, nameIndexAcceptable, nameIndexCoverage,
     parseFinmindBars, fetchT86Day, t86NegHit, loadOtcSnapIndex,
     loadSectors, sectorUniverse, loadIndustryMap,
