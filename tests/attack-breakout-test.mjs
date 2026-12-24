@@ -85,7 +85,7 @@ const g1 = IS.mergeSignals([], [{ id: 'g', side: 'BUY', attackBreakout: true, at
 check('pending heavy does not notify', g1.notify.length === 0);
 const g2 = IS.mergeSignals(g1.list, [{ id: 'g', side: 'BUY', attackBreakout: true, attackStreak: true, gapLong: true, gapLongEpochSec: 1240, epochSec: 1000, desc: 'd' }], 1300);
 check('entering 開口多 fires heavy', g2.notify.length === 1 && g2.list[0].gapLong === true);
-check('app heavy section gapLong only', app.includes('a.attackBreakout && a.gapLong === true'));
+check('app heavy section gapLong+streak, feed union replay', app.includes('a.attackBreakout && a.attackStreak && a.gapLong === true') && app.includes('rec.attackBreakout && rec.attackStreak && rec.gapLong === true'));
 check('detail list chip 突破買・加重提醒', app.includes('🔔突破買・加重提醒'));
 console.log(pass + ' pass / ' + fail + ' fail');
 process.exit(fail ? 1 : 0);

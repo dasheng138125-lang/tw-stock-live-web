@@ -1978,12 +1978,34 @@
   function heavyAlerts() {
     // 加重提醒 only inside 開口多 (user 2026-12-25): gapLong stamped
     // by feed/local scan; outside-list breakouts stay chart markers.
-    return signalAlertsState().list.filter(a => a.attackBreakout && a.gapLong === true)
-      .slice().sort((x, y) => (x.epochSec || 0) - (y.epochSec || 0));
+    // 連續攻擊量 only (attackStreak): single-bar 突破買 stays in the
+    // signal list. Source = merged local list UNION feed records:
+    // a device whose stored list predates gapLong/attackStreak stamps
+    // (merge updates in memory only) must still see the full replay
+    // list (user 2026-12-25 02:06 section empty despite 68 in feed).
+    const byId = new Map();
+    for (const a of signalAlertsState().list) {
+      if (a.attackBreakout && a.attackStreak && a.gapLong === true) byId.set(a.id || sigNotifId(a), a);
+    }
+    if (feedDisplay() && S.feed.signalsByCode) {
+      const replayDay = feedPrevSession();
+      for (const code of Object.keys(S.feed.signalsByCode)) {
+        const entry = S.feed.signalsByCode[code];
+        for (const rec of (entry.signals || [])) {
+          if (!(rec.attackBreakout && rec.attackStreak && rec.gapLong === true)) continue;
+          const id = rec.id || sigNotifId(rec);
+          if (byId.has(id)) continue;
+          byId.set(id, Object.assign({}, rec, {
+            replay: replayDay || (rec.epochSec != null && D.nowSec() - rec.epochSec > window.IntradaySignals.NOTIFY_WINDOW_SEC),
+          }));
+        }
+      }
+    }
+    return [...byId.values()].sort((x, y) => (x.epochSec || 0) - (y.epochSec || 0));
   }
   function renderHeavyAlerts() {
     const list = heavyAlerts();
-    const unacked = list.filter(a => a.attackStreak && !a.heavySuppress && !sigAcked(a)).length;
+    const unacked = list.filter(a => a.attackStreak && !a.heavySuppress && !a.replay && !sigAcked(a)).length;
     const bell = $('heavy-bell');
     if (bell) {
       if (list.length) {
@@ -2008,6 +2030,7 @@
         (acked ? '' : '<span class="unread-dot"></span>') +
         '<span class="sig-chip up">' + (a.attackStreak ? '🔥連續突破買' : '突破買') + '</span>' +
         '<b>' + esc(a.name) + '（' + esc(a.code) + '）</b><span class="muted">' + esc(a.time || '') + '</span>' +
+        (a.replay ? '<span class="lowrr-tag">回放</span>' : '') +
         (a.price != null ? '<span>價 ' + Fmt.price(a.price) + '</span>' : '') +
         ackBtnHtml(nid, acked) + '</div>' +
         '<div class="t-reason">' + esc(a.desc || a.type || '') + '</div></div>';
@@ -2805,8 +2828,8 @@ function signalsFromFeed() {
   const st = signalAlertsState();
   const merged = window.IntradaySignals.mergeSignals(st.list, replayed, D.nowSec());
   st.list = merged.list;
+  LS.set('signal_alerts', st); // field updates (gapLong/streak) persist too
   if (merged.fresh.length) {
-    LS.set('signal_alerts', st);
     for (const a of merged.notify) {
       const title = (a.attackBreakout ? (a.attackStreak ? '攻擊量連續突破：' : '攻擊量突破整理：') : a.gapFlip ? '開口翻多：' : a.gapExit ? '開口縮小賣出提醒：' : a.gapExpand ? '開口擴大第二次買點：' : a.early && a.side === 'BUY' ? '搶買：' : a.side === 'BUY' ? '盤中轉強：' : '盤中轉弱：') + a.name + '（' + a.code + '）';
       toast(title + '・' + a.desc + '（虛擬參考）');
@@ -5430,7 +5453,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.130（2026-12-25）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.131（2026-12-25）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
