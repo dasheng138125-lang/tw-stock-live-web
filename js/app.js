@@ -1919,7 +1919,7 @@
   // page stays short (user 2026-12-21). Hidden unacked items still count in
   // badge/title, and the 更多 label calls out hidden unread.
   const NOTIF_SHOW_N = 10;
-  const notifListExpanded = { sig: false, alert: false, tight: false };
+  const notifListExpanded = { sig: false, alert: false, tight: false, heavy: false };
   function notifMoreBtnHtml(kind, total, hiddenUnread, showN) {
     const n = showN || NOTIF_SHOW_N;
     if (total <= n) return '';
@@ -2022,9 +2022,17 @@
       } else bell.classList.add('hidden');
     }
     const box = $('heavy-alerts-box');
+    const moreBtn = $('heavy-more-btn');
+    if (moreBtn) {
+      moreBtn.style.display = list.length > NOTIF_SHOW_N ? '' : 'none';
+      moreBtn.textContent = notifListExpanded.heavy ? '收起' : '更多（還有 ' + (list.length - NOTIF_SHOW_N) + ' 則）';
+      moreBtn.onclick = () => { notifListExpanded.heavy = !notifListExpanded.heavy; renderHeavyAlerts(); };
+    }
     if (!box) return;
     if (!list.length) { box.innerHTML = '<div class="loading">今日尚無攻擊量突破提醒。</div>'; return; }
-    box.innerHTML = list.map(a => {
+    // Latest 10 only; 更多 (top-right) expands the rest (user 2026-12-25).
+    const shown = notifListExpanded.heavy ? list : list.slice(-NOTIF_SHOW_N);
+    box.innerHTML = shown.map(a => {
       const nid = sigNotifId(a);
       const acked = sigAcked(a);
       return '<div class="trade-row heavy-row ' + (acked ? 'notif-acked' : 'notif-unread') +
@@ -3632,14 +3640,9 @@ html += '<div class="trade-row" data-hold="' + esc(h.code) + '"><div class="t-he
 '<div class="t-reason amber" id="hold-ref-' + esc(h.code) + '">止損/停利參考計算中…</div></div>';
 }
 html += '</div>';
-// daily picks （每日精選五檔， APK 精選 parity)
-html += '<div class="card peng-l"><div class="card-head"><h2>每日精選五檔・科技股（虛擬）</h2></div><div id="picks-home"></div></div>';
-// alerts: 卡位提醒 + 盤中訊號通知 (in-page equivalents of APK notifications)
-html += '<div class="card peng-r"><div class="card-head"><h2>卡位提醒・僅科技股（電子八大類）（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button>' +
-'<button class="mini-btn" id="btn-notify">開啟通知</button><button class="mini-btn" id="alert-toggle">提醒：' + (LS.get('alert_notify', true) !== false ? '開' : '關') + '</button></div><div id="alerts-box"></div>' +
-'<div class="note">虛擬提醒・非投資建議' + alertIndustryMissingNote() + '</div>' +
-'<div class="note">' + esc(alertStatusText()) + '</div></div>';
-html += '<div class="card peng-r heavy-card" id="heavy-alerts-card"><div class="card-head"><h2>🔔 加重提醒・攻擊量突破（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button></div><div id="heavy-alerts-box"></div>' +
+// 每日精選 + 卡位提醒 sections removed from penguin page (user
+// 2026-12-25); engines/badge/notifications unchanged.
+html += '<div class="card peng-r heavy-card" id="heavy-alerts-card"><div class="card-head"><h2>🔔 加重提醒・攻擊量突破（虛擬）</h2><span class="card-head-right"><button class="mini-btn" id="heavy-more-btn" style="display:none">更多</button><button class="mini-btn ack-all-btn">全部知道了</button></span></div><div id="heavy-alerts-box"></div>' +
 '<div class="note">科技股＋開口多＋連續攻擊量突破（ETF／金融股不推）才加重推播・虛擬提醒・非投資建議</div></div>';
 html += '<div class="card peng-r"><div class="card-head"><h2>盤中訊號通知・僅科技股（電子八大類）（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button>' +
 '<button class="mini-btn" id="signal-toggle">通知：' + (signalNotifyOn() ? '開' : '關') + '</button></div><div id="signal-alerts-box"></div>' +
@@ -5456,7 +5459,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.134（2026-12-25）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.135（2026-12-25）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

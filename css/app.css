@@ -183,7 +183,9 @@ canvas.mini-kbars.drawn { opacity: 1; }
 .heavy-bell .hb-badge { margin-left: auto; background: #fff; color: #c92a2a; border-radius: 999px;
   min-width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center;
   font-size: 13px; padding: 0 7px; }
-.heavy-card { border: 1px solid rgba(201,42,42,.55); }
+.heavy-card { border: none; }
+/* Penguin page sections: no card boxes/borders (user 2026-12-25) */
+#penguin-root > .card { background: transparent; border: none; border-radius: 0; padding: 4px 2px; }
 .heavy-row { border-left: 3px solid #c92a2a; }
 .heavy-banner { position: fixed; top: calc(56px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
   background: #c92a2a; color: #fff; font-weight: 800; padding: 12px 18px; border-radius: 12px;
