@@ -47,19 +47,35 @@
     ctx.strokeStyle = '#111'; ctx.lineWidth = Math.max(1.5, s2 * 0.07); ctx.stroke();
     ctx.restore();
   }
-  // Which bar carries the arrow + direction, from completed bars:
-  // last completed bar limit move -> arrow on next bar (today), else
-  // on that bar itself (pre-open). Returns {idx, dir} or null.
+  // Which bar carries the arrow + direction. Must match the
+  // 昨漲停/昨跌停 badge (app.js prevDayPctOf: the bar BEFORE the
+  // quote day). Bug 2026-12-24 13:57 （光聖 6442, 昨跌停 -9.93%):
+  // post-close today's bridge bar is isPostClose, NOT isLive, so
+  // "last completed bar" was TODAY and yesterday's limit vanished
+  // exactly when the forecast candle appears. Cases:
+  //  - intraday: last bar isLive (today forming) -> yesterday is
+  //    the last completed bar, arrow on today.
+  //  - post-close / official today landed: last bar is today ->
+  //    yesterday is second-last; arrow stays on today. If only
+  //    today itself was limit (pre-open: last bar IS yesterday),
+  //    arrow on that bar.
+  // Returns {idx, dir, limitIdx} or null.
   function prevLimitArrowOf(bars) {
-    let done = -1;
-    for (let i = bars.length - 1; i >= 0; i--) { if (!bars[i].isLive) { done = i; break; } }
-    if (done < 1) return null;
-    const prevB = bars[done - 1];
-    if (!(prevB.close > 0)) return null;
-    const pct = (bars[done].close / prevB.close - 1) * 100;
-    const dir = pct <= -9.5 ? 'down' : pct >= 9.5 ? 'up' : null;
-    if (!dir) return null;
-    return { idx: Math.min(done + 1, bars.length - 1), dir };
+    if (!bars || bars.length < 2) return null;
+    const last = bars.length - 1;
+    const dirOf = i => {
+      if (i < 1 || !(bars[i - 1].close > 0)) return null;
+      const pct = (bars[i].close / bars[i - 1].close - 1) * 100;
+      return pct <= -9.5 ? 'down' : pct >= 9.5 ? 'up' : null;
+    };
+    if (bars[last].isLive) {
+      const dir = dirOf(last - 1);
+      return dir ? { idx: last, dir, limitIdx: last - 1 } : null;
+    }
+    const yDir = dirOf(last - 1);
+    if (yDir) return { idx: last, dir: yDir, limitIdx: last - 1 };
+    const tDir = dirOf(last);
+    return tDir ? { idx: last, dir: tDir, limitIdx: last } : null;
   }
 
   // Broker-style crosshair (user 2026-12-23 15:51: 「別人的APP都是
@@ -254,6 +270,7 @@
       }
 
       // candles
+      const plaMain = prevLimitArrowOf(bars);
       const bodyW = Math.max(1, Math.min(10, m.slot * 0.62));
       vis.forEach((b, i) => {
         const gi = m.start + i;
@@ -261,11 +278,9 @@
         const up = b.close >= b.open;
         // Yesterday's limit candle deep-colored so it can't be missed
         // next morning (last completed bar, ±9.5% vs prior close).
-        const prevB = gi > 0 ? bars[gi - 1] : null;
-        const isLastDone = !b.isLive && (gi === bars.length - 1 || (bars[gi + 1] && bars[gi + 1].isLive));
-        const dayPct = prevB && prevB.close > 0 ? (b.close / prevB.close - 1) * 100 : null;
-        const color = isLastDone && dayPct != null && dayPct >= 9.5 ? LIMIT_UP
-          : isLastDone && dayPct != null && dayPct <= -9.5 ? LIMIT_DOWN
+        const isLimitBar = plaMain && gi === plaMain.limitIdx;
+        const color = isLimitBar && plaMain.dir === 'up' ? LIMIT_UP
+          : isLimitBar && plaMain.dir === 'down' ? LIMIT_DOWN
           : b.close === b.open ? FLAT : up ? UP : DOWN;
         ctx.strokeStyle = color; ctx.fillStyle = color;
         ctx.beginPath(); ctx.moveTo(x, yOf(b.high)); ctx.lineTo(x, yOf(b.low)); ctx.stroke();
@@ -365,7 +380,7 @@
       // must be clearly visible there) so MAs/Bollinger/labels never
       // cover it; 28px thick outline arrow, x clamped inside plot (today at
       // right edge), red ▲ = 昨漲停 below, green ▼ = 昨跌停 above.
-      const pla = prevLimitArrowOf(bars);
+      const pla = plaMain;
       if (pla && pla.idx >= m.start && pla.idx < m.end) {
         const tb = bars[pla.idx];
         const ax = Math.max(m.padL + 15, Math.min(w - m.padR - 15, xOf(pla.idx)));
@@ -1024,14 +1039,13 @@
     const slotW = w / vis.length;
     const bodyW = Math.max(1, Math.min(6, slotW * 0.62));
     const xOf = i => (i - startIdx) * slotW + slotW / 2;
+    const plaMini = prevLimitArrowOf(all);
     vis.forEach((b, i) => {
       const gi = startIdx + i;
       const x = xOf(gi);
-      const prevB = gi > 0 ? all[gi - 1] : null;
-      const isLastDone = !b.isLive && (gi === all.length - 1 || (all[gi + 1] && all[gi + 1].isLive));
-      const dayPct = prevB && prevB.close > 0 ? (b.close / prevB.close - 1) * 100 : null;
-      const col = isLastDone && dayPct != null && dayPct >= 9.5 ? LIMIT_UP
-        : isLastDone && dayPct != null && dayPct <= -9.5 ? LIMIT_DOWN
+      const isLimitBar = plaMini && gi === plaMini.limitIdx;
+      const col = isLimitBar && plaMini.dir === 'up' ? LIMIT_UP
+        : isLimitBar && plaMini.dir === 'down' ? LIMIT_DOWN
         : b.close === b.open ? FLAT : b.close > b.open ? UP : DOWN;
       ctx.globalAlpha = b.isLive ? 0.85 : 1;
       ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1;
@@ -1052,7 +1066,7 @@
       maPts++;
     }
     if (maPts >= 2) ctx.stroke();
-    const pla2 = prevLimitArrowOf(all);
+    const pla2 = plaMini;
     if (pla2 && pla2.idx >= startIdx) {
       const tb = all[pla2.idx], ax = Math.max(10, Math.min(w - 10, xOf(pla2.idx)));
       if (pla2.dir === 'down') drawPrevLimitArrow(ctx, ax, Math.max(21, yOf(tb.high) - 2), 'down', 20);
