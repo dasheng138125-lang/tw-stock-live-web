@@ -216,7 +216,7 @@
   const ATTACK_CONSOL_BARS = 6;
   const ATTACK_BREAK_BEYOND = 0.0015;
   const ATTACK_CONSOL_RANGE_MAX = 0.04;
-  const ATTACK_COOLDOWN_BARS = 8;
+  const ATTACK_COOLDOWN_BARS = 4;
 
   function fmtPrice(v) {
     if (v == null || !isFinite(v)) return '—';
@@ -843,7 +843,28 @@
         g0 >= 0.4 && g0 > g1 && g1 >= g2 && b.close >= hi * 0.995;
       if (!(hi > 0) || (b.close <= hi * (1 + ATTACK_BREAK_BEYOND) && !gapStarting)) continue;
       if ((hi - lo) / b.close > ATTACK_CONSOL_RANGE_MAX) continue;
+      const streak = [i - 2, i - 1, i, i + 1].filter(j => j >= 0 && j < bars.length && attack[j]).length;
+      const note = (gapStarting && b.close <= hi * (1 + ATTACK_BREAK_BEYOND) ? '開口剛擴大＋攻擊量逼近整理高點 ' : '攻擊量突破整理高點 ') + fmtPrice(hi) + '（近' + (ATTACK_CONSOL_BARS * 4) +
+        '分鐘整理 ' + fmtPrice(lo) + '–' + fmtPrice(hi) + '），' + fmtMult(b.volMult) +
+        (streak >= 2 ? '，連續攻擊量' : '');
       if (i - lastFireIdx < ATTACK_COOLDOWN_BARS) {
+        // A gray buy on an attack-breakout bar inside cooldown still
+        // turns red 突破買 (欣興 3037 12:08) — color only, heavy
+        // notification already fired for this leg (heavySuppress).
+        const grayNear = out.filter(m => m.buy && !m.attackBreakout &&
+          Math.abs(m.epochSec - b.endEpoch) <= BUCKET_SEC &&
+          (m.rangeBound || m.gapFlat || m.notifyEligible === false))[0];
+        if (grayNear) {
+          grayNear.attackBreakout = true;
+          grayNear.attackStreak = true;
+          grayNear.heavySuppress = true;
+          grayNear.rangeBound = false;
+          grayNear.gapFlat = false;
+          grayNear.notifyEligible = true;
+          grayNear.quality = 'attack-breakout';
+          grayNear.reason = grayNear.reason.replace(/；盤整區間・參考性低$/, '')
+            .replace(/；開口未擴大・洗盤（[^）]*）$/, '') + '；' + note;
+        }
         // Attack volume continuing after the breakout bar upgrades
         // the fired marker to 連續攻擊量 (heavy alert).
         if (attack[i]) {
@@ -856,10 +877,6 @@
         }
         continue;
       }
-      const streak = [i - 2, i - 1, i, i + 1].filter(j => j >= 0 && j < bars.length && attack[j]).length;
-      const note = (gapStarting && b.close <= hi * (1 + ATTACK_BREAK_BEYOND) ? '開口剛擴大＋攻擊量逼近整理高點 ' : '攻擊量突破整理高點 ') + fmtPrice(hi) + '（近' + (ATTACK_CONSOL_BARS * 4) +
-        '分鐘整理 ' + fmtPrice(lo) + '–' + fmtPrice(hi) + '），' + fmtMult(b.volMult) +
-        (streak >= 2 ? '，連續攻擊量' : '');
       const near = out.filter(m => m.buy && Math.abs(m.epochSec - b.endEpoch) <= BUCKET_SEC)
         .sort((x, y) => Math.abs(x.epochSec - b.endEpoch) - Math.abs(y.epochSec - b.endEpoch))[0];
       lastFireIdx = i;
@@ -1335,7 +1352,7 @@
     if (!r) return 'normal';
     // Attack breakout outranks wash suppression (大聯大 10:52 量比5.2x
     // was gray 開口未擴大 — never again).
-    if (r.attackBreakout && r.side === 'BUY') return r.tech === false ? 'lowRR' : 'normal';
+    if (r.attackBreakout && r.side === 'BUY') return (r.tech === false || r.heavySuppress) ? 'lowRR' : 'normal';
     if (r.rangeBound || r.quality === 'range') return 'range';
     const rr = recordRR(r);
     // 開盤搶先 buys push with attack volume + tech ONLY. R:R gate

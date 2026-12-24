@@ -48,7 +48,7 @@ check('chart chip 突破買', chart.includes("m.attackBreakout ? '突破買'"));
 check('pool-wide inclusion', app.includes('rec.attackBreakout'));
 check('heavy banner+sound+vibrate+repeat', app.includes('heavy-banner') && app.includes('navigator.vibrate') &&
   app.includes('AudioContext') && app.includes('180000') && app.includes('攻擊量連續突破'));
-check('heavy only on streak', app.includes('a.attackBreakout && a.attackStreak) heavyAlert(a)'));
+check('heavy only on streak', app.includes('a.attackBreakout && a.attackStreak && !a.heavySuppress) heavyAlert(a)'));
 check('attack outranks wash/range', IS.notificationLevel({ attackBreakout: true, side: 'BUY', tech: true, rangeBound: true, gapFlat: true, quality: 'range' }) === 'normal');
 check('gray-buy toggle never hides attack', app.includes('!m.attackBreakout && !m.gapWatch'));
 check('chart never grays attack', chart.includes('!a.m.attackBreakout && (a.m.rangeBound'));

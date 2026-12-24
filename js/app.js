@@ -2760,7 +2760,7 @@ function signalsFromFeed() {
     for (const a of merged.notify) {
       const title = (a.attackBreakout ? (a.attackStreak ? '攻擊量連續突破：' : '攻擊量突破整理：') : a.gapFlip ? '開口翻多：' : a.gapExit ? '開口縮小賣出提醒：' : a.gapExpand ? '開口擴大第二次買點：' : a.early && a.side === 'BUY' ? '搶買：' : a.side === 'BUY' ? '盤中轉強：' : '盤中轉弱：') + a.name + '（' + a.code + '）';
       toast(title + '・' + a.desc + '（虛擬參考）');
-      if (a.attackBreakout && a.attackStreak) heavyAlert(a);
+      if (a.attackBreakout && a.attackStreak && !a.heavySuppress) heavyAlert(a);
       if ('Notification' in window && Notification.permission === 'granted') {
         try { new Notification(title, { body: a.desc + (a.rr != null ? '・風險報酬比 約 ' + a.rr.toFixed(1) + ':1' : '') + '・虛擬參考，非投資建議' }); } catch (e) {}
       }
@@ -2849,7 +2849,7 @@ LS.set('signal_alerts', st);
 for (const a of merged.notify) {
 const title = (a.attackBreakout ? (a.attackStreak ? '攻擊量連續突破：' : '攻擊量突破整理：') : a.gapFlip ? '開口翻多：' : a.gapExit ? '開口縮小賣出提醒：' : a.gapExpand ? '開口擴大第二次買點：' : a.early && a.side === 'BUY' ? '搶買：' : a.side === 'BUY' ? '盤中轉強：' : '盤中轉弱：') + a.name + '（' + a.code + '）';
 toast(title + '・' + a.desc + '（虛擬參考）');
-      if (a.attackBreakout && a.attackStreak) heavyAlert(a);
+      if (a.attackBreakout && a.attackStreak && !a.heavySuppress) heavyAlert(a);
 if ('Notification' in window && Notification.permission === 'granted') {
 try { new Notification(title, { body: a.desc + (a.rr != null ? '・風險報酬比 約 ' + a.rr.toFixed(1) + ':1' : '') + '・虛擬參考，非投資建議' }); } catch (e) {}
 }
@@ -2979,7 +2979,7 @@ function applyTightSnapshot(code, snap) {
       if (ev && ev.epochSec != null && nowSec - ev.epochSec > window.IntradaySignals.NOTIFY_WINDOW_SEC) continue;
       const title = (a.side === 'UP' ? '緊盯轉強：' : '緊盯轉弱：') + a.name + '（' + a.code + '）';
       toast(title + '・' + a.desc + '（虛擬參考）');
-      if (a.attackBreakout && a.attackStreak) heavyAlert(a);
+      if (a.attackBreakout && a.attackStreak && !a.heavySuppress) heavyAlert(a);
       if ('Notification' in window && Notification.permission === 'granted') {
         try { new Notification(title, { body: a.desc + '・虛擬參考，非投資建議' }); } catch (e) {}
       }
@@ -5367,7 +5367,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.123（2026-12-25）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.124（2026-12-25）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
