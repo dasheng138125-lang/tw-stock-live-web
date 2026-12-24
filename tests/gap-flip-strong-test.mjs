@@ -52,6 +52,6 @@ check('strong toggle in index', idx.includes('data-rank-mode="strong">強勢'));
 check('strongList gates', app.includes('gap < 1') && app.includes('score < 70') && app.includes('price <= last.vwap') && app.includes('volRatio < 1'));
 check('strong chronological + flip info', app.includes('翻多時間序') && app.includes('翻多後'));
 check('gapLong flip badge', app.includes("feedFlipOf(x.r.code) ? '<span class=\"flip-badge\">翻多</span>'"));
-check('pool-wide flip join + title', app.includes('rec.gapFlip)) continue') && app.includes("'開口翻多：'"));
+check('pool-wide flip join + title', app.includes('rec.gapFlip || rec.attackBreakout)) continue') && app.includes("'開口翻多：'"));
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

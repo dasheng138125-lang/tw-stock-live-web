@@ -200,6 +200,23 @@
   const GAP_FLIP_TYPE = '開口翻多';
   const GAP_FLIP_NEG_PCT = -0.1;
   const GAP_FLIP_CONFIRM_PCT = 0.2;
+  // 攻擊量突破整理 (user 2026-12-25 01:27, 文曄/正新/大聯大/穩懋/所羅門
+  // 12/24: gray buy where he drew arrows — attack-volume bars below +
+  // breakout of the consolidation high is THE entry, must notify hard,
+  // not gray wash): attack bar = chart 黃▼ definition (bucket vol
+  // >=2.5x median of prior up-to-12 buckets, opening bucket excluded,
+  // >=4 priors); breakout = close > prior-6-bar (24min) consolidation
+  // high by >=0.15%, consolidation range <=4%, close above VWAP.
+  // Upgrades a same/adjacent-bar buy marker (clears gray) or creates
+  // one. Push tech-only, R:R exempt like 搶買/翻多 (fleeting entry).
+  // 連續攻擊量 (user 01:28): >=2 attack bars within last 3 bars =
+  // attackStreak -> extra-heavy alert (sound/vibrate/red banner/repeat).
+  const ATTACK_BREAKOUT_TYPE = '攻擊量突破整理';
+  const ATTACK_VOL_RATIO = 2.5;
+  const ATTACK_CONSOL_BARS = 6;
+  const ATTACK_BREAK_BEYOND = 0.0015;
+  const ATTACK_CONSOL_RANGE_MAX = 0.04;
+  const ATTACK_COOLDOWN_BARS = 8;
 
   function fmtPrice(v) {
     if (v == null || !isFinite(v)) return '—';
@@ -788,6 +805,83 @@
     return sorted.concat(extra).sort((a, b) => a.epochSec - b.epochSec);
   }
 
+  function attackBarFlags(bars) {
+    return bars.map((b, i) => {
+      if (i < 5 || !(b.volume > 0)) return false;
+      const prior = bars.slice(Math.max(1, i - 12), i).map(x => x.volume).filter(v => v > 0);
+      if (prior.length < 4) return false;
+      const sorted = prior.slice().sort((a, c) => a - c);
+      const med = sorted[Math.floor(sorted.length / 2)];
+      return med > 0 && b.volume >= ATTACK_VOL_RATIO * med;
+    });
+  }
+  function applyAttackBreakout(markers, bars) {
+    const attack = attackBarFlags(bars);
+    const out = (markers || []).slice();
+    let lastFireIdx = -Infinity;
+    for (let i = ATTACK_CONSOL_BARS; i < bars.length; i++) {
+      const b = bars[i];
+      if (attack[i] && i - lastFireIdx > 0 && i - lastFireIdx < ATTACK_COOLDOWN_BARS) {
+        const prev = out.filter(m => m.attackBreakout).pop();
+        if (prev && !prev.attackStreak && b.close > (prev.consolHigh || 0)) {
+          prev.attackStreak = true;
+          prev.attackBars = (prev.attackBars || 1) + 1;
+          if (!prev.reason.includes('連續攻擊量')) prev.reason += '，連續攻擊量';
+        }
+      }
+      if (!(b.close > 0) || b.vwap == null || b.close <= b.vwap) continue;
+      if (!attack[i] && !attack[i - 1]) continue;
+      const consol = bars.slice(i - ATTACK_CONSOL_BARS, i);
+      const hi = Math.max(...consol.map(x => x.high));
+      const lo = Math.min(...consol.map(x => x.low));
+      if (!(hi > 0) || b.close <= hi * (1 + ATTACK_BREAK_BEYOND)) continue;
+      if ((hi - lo) / b.close > ATTACK_CONSOL_RANGE_MAX) continue;
+      if (i - lastFireIdx < ATTACK_COOLDOWN_BARS) {
+        // Attack volume continuing after the breakout bar upgrades
+        // the fired marker to 連續攻擊量 (heavy alert).
+        if (attack[i]) {
+          const prev = out.filter(m => m.attackBreakout).pop();
+          if (prev && !prev.attackStreak) {
+            prev.attackStreak = true;
+            prev.attackBars = (prev.attackBars || 1) + 1;
+            if (!prev.reason.includes('連續攻擊量')) prev.reason += '，連續攻擊量';
+          }
+        }
+        continue;
+      }
+      const streak = [i - 2, i - 1, i, i + 1].filter(j => j >= 0 && j < bars.length && attack[j]).length;
+      const note = '攻擊量突破整理高點 ' + fmtPrice(hi) + '（近' + (ATTACK_CONSOL_BARS * 4) +
+        '分鐘整理 ' + fmtPrice(lo) + '–' + fmtPrice(hi) + '），' + fmtMult(b.volMult) +
+        (streak >= 2 ? '，連續攻擊量' : '');
+      const near = out.filter(m => m.buy && Math.abs(m.epochSec - b.endEpoch) <= BUCKET_SEC)
+        .sort((x, y) => Math.abs(x.epochSec - b.endEpoch) - Math.abs(y.epochSec - b.endEpoch))[0];
+      lastFireIdx = i;
+      if (near) {
+        near.attackBreakout = true;
+        near.attackStreak = streak >= 2;
+        near.attackBars = streak;
+        near.consolHigh = hi;
+        near.rangeBound = false;
+        near.gapFlat = false;
+        near.notifyEligible = true;
+        near.quality = 'attack-breakout';
+        near.strength = Math.max(near.strength || 0, 3.0);
+        near.reason = near.reason.replace(/；盤整區間・參考性低$/, '')
+          .replace(/；開口未擴大・洗盤（[^）]*）$/, '');
+        if (!near.reason.includes('攻擊量突破整理')) near.reason += '；' + note;
+      } else {
+        out.push({
+          epochSec: b.endEpoch, buy: true, type: ATTACK_BREAKOUT_TYPE,
+          attackBreakout: true, attackStreak: streak >= 2, attackBars: streak,
+          consolHigh: hi, price: b.close, volMult: b.volMult, strength: 3.0,
+          notifyEligible: true, quality: 'attack-breakout',
+          ma5: b.ma5, vwap: b.vwap, reason: note
+        });
+      }
+    }
+    return out.sort((a, b) => a.epochSec - b.epochSec);
+  }
+
   function compute(points, sessionStartEpoch, opts) {
     const prevClose = opts == null ? null
       : (typeof opts === 'number' ? opts : (opts.prevClose != null ? opts.prevClose : null));
@@ -1054,7 +1148,7 @@
       mergeMaConfirmations(accepted, sessionStartEpoch), bars, sessionStartEpoch));
     const combined = !earlyLane ? fiveMin : mergeEarlyHandoff(
       earlyMarkers(points, sessionStartEpoch, prevClose, opts && opts.prevDayVolumeLots, opts && opts.attackRatio).concat(fiveMin), sessionStartEpoch);
-    return gapLane ? applyGapLane(applyGapFlip(combined, bars), bars, sessionStartEpoch) : combined;
+    return gapLane ? applyAttackBreakout(applyGapLane(applyGapFlip(combined, bars), bars, sessionStartEpoch), bars) : combined;
   }
 
   // Marker chip layout (user 2026-12-23 「標記都擠在一起，不知道哪邊
@@ -1148,6 +1242,7 @@
             (m.quality === 'breakout-confirmed' && old.quality !== 'breakout-confirmed') ||
             (m.quality === 'ma-confirmed' && old.quality !== 'ma-confirmed') ||
             (m.gapFlat && !old.gapFlat) || (m.gapExpand && !old.gapExpand) || (m.gapFlip && !old.gapFlip) ||
+            (m.attackBreakout && !old.attackBreakout) || (m.attackStreak && !old.attackStreak) ||
             (m.maConfirmedEpochSec != null && old.maConfirmedEpochSec == null)) {
           byKey.set(key, m);
         }
@@ -1172,7 +1267,20 @@
       }
       merged = mergeEarlyHandoff(merged, sessionStartEpoch);
     }
-    return merged;
+    // Attack-breakout cooldown across prefix union: keep first only.
+    let keptAttack = null;
+    return merged.filter(m => {
+      if (!m.attackBreakout) return true;
+      if (keptAttack && m.epochSec - keptAttack.epochSec < ATTACK_COOLDOWN_BARS * BUCKET_SEC) {
+        if (m.attackStreak && !keptAttack.attackStreak) {
+          keptAttack.attackStreak = true;
+          if (!keptAttack.reason.includes('連續攻擊量')) keptAttack.reason += '，連續攻擊量';
+        }
+        return false;
+      }
+      keptAttack = m;
+      return true;
+    });
   }
 
   // Merge replayed signal records into the stored list by signal id
@@ -1239,6 +1347,8 @@
     if (r.early && r.side === 'SELL' && !EARLY_SELL_ENABLED) return 'range';
     // Gap lane: 開口未擴大 repeat buys are list-only （洗盤）; 開口擴大
     // second buys push only with R:R ≥2:1 (tech scope is upstream).
+    // 攻擊量突破整理 pushes tech-only, R:R exempt (entry fleeting).
+    if (r.attackBreakout && r.side === 'BUY') return r.tech === false ? 'lowRR' : 'normal';
     if (r.gapFlat) return 'lowRR';
     // 開口翻多 pushes tech-only, R:R exempt like 搶買 (flip is an early
     // chance; 風報比低 label still shown in list).
@@ -1279,7 +1389,7 @@
         // Early-lane replay overlay: an early marker first seen long
         // after its bar (e.g. tonight reviewing this morning) is for
         // inspection only — no toast, no unread count, labeled 回放.
-        if ((r.early || r.gapExpand || r.gapExit || r.gapFlip) && r.epochSec != null && nowSec - r.epochSec > win) {
+        if ((r.early || r.gapExpand || r.gapExit || r.gapFlip || r.attackBreakout) && r.epochSec != null && nowSec - r.epochSec > win) {
           r.replay = true;
           r.countsUnread = false;
           if (r.desc && !r.desc.includes('回放')) r.desc += '・回放標記（非即時通知）';
@@ -1303,6 +1413,7 @@
         if (r.gapExit) prev.gapExit = true;
         if (r.gapWatch) prev.gapWatch = true;
         if (r.gapFlip) prev.gapFlip = true;
+        if (r.attackBreakout) { prev.attackBreakout = true; prev.gapFlat = false; }
         if (r.exitScope != null) prev.exitScope = r.exitScope;
         if (r.gapFlat) prev.gapFlat = true;
         if (r.gapPct != null) prev.gapPct = r.gapPct;
@@ -1311,6 +1422,8 @@
         if (r.fiveConfirmedEpochSec != null) prev.fiveConfirmedEpochSec = r.fiveConfirmedEpochSec;
         if (r.fiveConfirmedPrice != null) prev.fiveConfirmedPrice = r.fiveConfirmedPrice;
         if (prev.epochSec == null && r.epochSec != null) prev.epochSec = r.epochSec;
+        const newlyStreak = r.attackStreak && !prev.attackStreak;
+        if (r.attackStreak) prev.attackStreak = true;
         const newlyUpgraded = r.upgradedEpochSec != null && prev.upgradedEpochSec == null;
         if (r.upgradedEpochSec != null) prev.upgradedEpochSec = r.upgradedEpochSec;
         if (r.upgradedPrice != null) prev.upgradedPrice = r.upgradedPrice;
@@ -1323,6 +1436,9 @@
         if (r.maVwapDistPct != null) prev.maVwapDistPct = r.maVwapDistPct;
         if (r.confirmedEpochSec != null) prev.confirmedEpochSec = r.confirmedEpochSec;
         if (newlyUpgraded && level === 'normal' && nowSec - r.upgradedEpochSec <= win) {
+          fresh.push(prev);
+          notify.push(prev);
+        } else if (newlyStreak && level === 'normal' && nowSec - (r.epochSec || 0) <= win + BUCKET_SEC) {
           fresh.push(prev);
           notify.push(prev);
         }
@@ -1338,8 +1454,8 @@
     return hm + ' ' + side + '・' + m.type + '・價 ' + fmtPrice(m.price) + '・' + m.reason;
   }
 
-  const api = { BUCKET_SEC, compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, applyGapLane, applyGapFlip, layoutMarkerChips, describe, fmtPrice, fmtMult, paceFractionAtMinute, EARLY_ATTACK_RATIO, EARLY_SELL_ENABLED,
-    WHIPSAW_SEC, WHIPSAW_VOL_MULT, WHIPSAW_VWAP_DIST, RANGE_PCT_MAX, RANGE_VWAP_DIST, BREAKOUT_BEYOND, UPGRADE_WINDOW_SEC, UPGRADE_MOVE, MA_CONFIRM_SEC, EARLY_END_SEC, EARLY_HANDOFF_SEC, EARLY_TYPES, GAP_EXPAND_PCT, GAP_REARM_PCT, GAP_FLAT_MIN_PCT, GAP_NEAR_HIGH_PP, GAP_EXPAND_TYPE, GAP_EXIT_TYPE, GAP_WATCH_TYPE, PULLBACK_TYPE, GAP_FLIP_TYPE, GAP_FLIP_NEG_PCT, GAP_FLIP_CONFIRM_PCT, GAP_WATCH_PEAK_FRAC, GAP_EXIT_PEAK_FRAC, GAP_EXIT_MAX_PCT, rangeThresholdPct, VWAP_CROSS_TYPES, PRICE_CROSS_TYPES, MA_CROSS_TYPES, BREAKOUT_TYPES };
+  const api = { BUCKET_SEC, compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, applyGapLane, applyGapFlip, applyAttackBreakout, attackBarFlags, layoutMarkerChips, describe, fmtPrice, fmtMult, paceFractionAtMinute, EARLY_ATTACK_RATIO, EARLY_SELL_ENABLED,
+    WHIPSAW_SEC, WHIPSAW_VOL_MULT, WHIPSAW_VWAP_DIST, RANGE_PCT_MAX, RANGE_VWAP_DIST, BREAKOUT_BEYOND, UPGRADE_WINDOW_SEC, UPGRADE_MOVE, MA_CONFIRM_SEC, EARLY_END_SEC, EARLY_HANDOFF_SEC, EARLY_TYPES, GAP_EXPAND_PCT, GAP_REARM_PCT, GAP_FLAT_MIN_PCT, GAP_NEAR_HIGH_PP, GAP_EXPAND_TYPE, GAP_EXIT_TYPE, GAP_WATCH_TYPE, PULLBACK_TYPE, GAP_FLIP_TYPE, GAP_FLIP_NEG_PCT, GAP_FLIP_CONFIRM_PCT, ATTACK_BREAKOUT_TYPE, ATTACK_VOL_RATIO, ATTACK_CONSOL_BARS, GAP_WATCH_PEAK_FRAC, GAP_EXIT_PEAK_FRAC, GAP_EXIT_MAX_PCT, rangeThresholdPct, VWAP_CROSS_TYPES, PRICE_CROSS_TYPES, MA_CROSS_TYPES, BREAKOUT_TYPES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.IntradaySignals = api;
 })(typeof window !== 'undefined' ? window : globalThis);

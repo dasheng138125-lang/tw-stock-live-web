@@ -1,0 +1,53 @@
+// 攻擊量突破整理 + 連續攻擊量加重提醒 (user 2026-12-25 01:27-01:28)
+// Run: node tests/attack-breakout-test.mjs
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const IS = require('../js/intradaysignals.js');
+const app = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+const chart = fs.readFileSync(new URL('../js/chart.js', import.meta.url), 'utf8');
+let pass = 0, fail = 0;
+const check = (n, c) => { c ? pass++ : fail++; console.log(c ? 'PASS' : 'FAIL', n); };
+
+const start = Date.UTC(2026, 11, 24, 1, 0, 0) / 1000;
+// Synthetic: flat base 100, attack-volume breakout to 102, attack continues.
+function pts(breakVol, nextVol) {
+  const out = [];
+  for (let m = 0; m < 80; m++) {
+    let close = 100, vol = 10;
+    if (m >= 60) close = 102;
+    if (m >= 60 && m < 64) vol = breakVol;
+    if (m >= 64 && m < 68) vol = nextVol;
+    out.push({ epochSec: start + m * 60, open: close, high: close + 0.1, low: close - 0.1, close, volume: vol });
+  }
+  return out;
+}
+const sig = IS.replay(pts(100, 100), start, { prevClose: 100, earlyLane: true, gapLane: true });
+const ab = sig.filter(m => m.attackBreakout);
+check('attack breakout fires', ab.length >= 1);
+check('not gray / notify eligible', ab.length && !ab[0].rangeBound && !ab[0].gapFlat && ab[0].notifyEligible !== false);
+check('consecutive attack = streak', ab.length && ab[0].attackStreak === true);
+check('reason mentions 連續攻擊量', ab.length && ab[0].reason.includes('連續攻擊量'));
+
+const sig2 = IS.replay(pts(10, 10), start, { prevClose: 100, earlyLane: true, gapLane: true });
+check('no attack volume = no 突破買', !sig2.some(m => m.attackBreakout));
+
+// notification gates: tech-only, R:R exempt
+check('tech push normal despite low RR', IS.notificationLevel({ attackBreakout: true, side: 'BUY', tech: true, rr: 0.5 }) === 'normal');
+check('non-tech list-only', IS.notificationLevel({ attackBreakout: true, side: 'BUY', tech: false, rr: 3 }) === 'lowRR');
+
+// merge: streak upgrade re-notifies
+const rec = { id: 'x', side: 'BUY', attackBreakout: true, attackStreak: false, epochSec: 1000, desc: 'd' };
+const m1 = IS.mergeSignals([], [rec], 1100);
+const rec2 = { ...rec, attackStreak: true };
+const m2 = IS.mergeSignals(m1.list, [rec2], 1300);
+check('streak upgrade re-notifies', m2.notify.length === 1 && m2.list[0].attackStreak === true);
+
+// wiring: chart chip, pool-wide inclusion, heavy alert
+check('chart chip 突破買', chart.includes("m.attackBreakout ? '突破買'"));
+check('pool-wide inclusion', app.includes('rec.attackBreakout'));
+check('heavy banner+sound+vibrate+repeat', app.includes('heavy-banner') && app.includes('navigator.vibrate') &&
+  app.includes('AudioContext') && app.includes('180000') && app.includes('攻擊量連續突破'));
+check('heavy only on streak', app.includes('a.attackBreakout && a.attackStreak) heavyAlert(a)'));
+console.log(pass + ' pass / ' + fail + ' fail');
+process.exit(fail ? 1 : 0);

@@ -902,7 +902,7 @@
     if (markers.length && global.IntradaySignals) {
       ctx.font = 'bold 10px sans-serif';
       const anchors = markers.map(m => {
-        const label = opts.indexMode ? (m.buy ? '轉強' : '轉弱') : (m.gapFlip ? '翻多' : (m.gapExpand ? '加碼買' : (m.gapExit ? '縮賣' : (m.pullback ? '回檔' : (m.gapWatch ? '觀察' : (m.early ? '搶買' : (m.buy ? '買' : '賣')))))));
+        const label = opts.indexMode ? (m.buy ? '轉強' : '轉弱') : (m.attackBreakout ? '突破買' : (m.gapFlip ? '翻多' : (m.gapExpand ? '加碼買' : (m.gapExit ? '縮賣' : (m.pullback ? '回檔' : (m.gapWatch ? '觀察' : (m.early ? '搶買' : (m.buy ? '買' : '賣'))))))));
         return { m, label, x: xOf(m.epochSec) - padL, y: yOf(m.price) - padT, buy: m.buy, chipW: ctx.measureText(label).width + 10, chipH: 15 };
       });
       // Reserved label rects (plot coords): 均價線/四分MA5 legend
