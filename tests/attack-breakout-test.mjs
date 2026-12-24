@@ -93,11 +93,11 @@ const g2 = IS.mergeSignals(g1.list, [{ id: 'g', side: 'BUY', attackBreakout: tru
 check('entering 開口多 fires heavy', g2.notify.length === 1 && g2.list[0].gapLong === true);
 check('app heavy section gapLong+streak, feed union replay', app.includes('a.attackBreakout && a.attackStreak && a.gapLong === true') && app.includes('rec.attackBreakout && rec.attackStreak && rec.gapLong === true'));
 check('detail list chip 突破買・加重提醒', app.includes('🔔突破買・加重提醒'));
-// 加重提醒量縮門檻 removed (user 2026-12-25 02:37): only ETF/金融
-// excluded; floor = 開口多 ranking 0.7x （大聯大/文曄 must be in)
-check('heavy vol floor = 開口多 0.7 exported', IS.HEAVY_MIN_VOL_RATIO === 0.7);
-check('量縮逾30% list-only', IS.notificationLevel({ attackBreakout: true, side: 'BUY', tech: true, gapLong: true, heavyVolRatio: 0.69 }) === 'lowRR');
-check('量縮10-30% pushes （大聯大 case)', IS.notificationLevel({ attackBreakout: true, side: 'BUY', tech: true, gapLong: true, heavyVolRatio: 0.8 }) === 'normal');
+// 加重提醒量縮門檻 restored (user 2026-12-25 02:44 愛普 -22% must
+// be out): proj >= 0.9x, with 30-min catch-up recheck （大聯大 case)
+check('heavy vol floor 0.9 exported', IS.HEAVY_MIN_VOL_RATIO === 0.9);
+check('量縮逾10% list-only （愛普 case)', IS.notificationLevel({ attackBreakout: true, side: 'BUY', tech: true, gapLong: true, heavyVolRatio: 0.78 }) === 'lowRR');
+check('量縮10%內 pushes', IS.notificationLevel({ attackBreakout: true, side: 'BUY', tech: true, gapLong: true, heavyVolRatio: 0.91 }) === 'normal');
 check('量增 pushes', IS.notificationLevel({ attackBreakout: true, side: 'BUY', tech: true, gapLong: true, heavyVolRatio: 1.4 }) === 'normal');
 // entry gate: bars at 10:00 Taipei (02:00 UTC), pace frac known via engine;
 // prevDayVolume tuned so proj ratio lands below/above 0.9
@@ -106,11 +106,19 @@ const volBars = [0,1,2].map(i => ({ endEpoch: t0 + i * 240, vwap: 100, ma5: 100.
 const frac = IS.paceFractionAtMinute(600);
 const prevFor = ratio => (1000 / frac) / ratio; // first bar cumVol=1000
 check('entry blocked proj 0.6', IS.gapLongEntry(volBars.slice(0, 1), t0, { prevDayVolumeLots: prevFor(0.6) }) === null);
-check('entry allowed proj 0.8 （量縮門檻已移除）', IS.gapLongEntry(volBars.slice(0, 1), t0, { prevDayVolumeLots: prevFor(0.8) }) != null);
+check('entry blocked proj 0.8 single bar', IS.gapLongEntry(volBars.slice(0, 1), t0, { prevDayVolumeLots: prevFor(0.8) }) === null);
+// catch-up within 30min: first bar proj 0.8, later bars volume surges
+const catchBars = [0,1,2,3].map(i => ({ endEpoch: t0 + i * 240, vwap: 100, ma5: 100.5, volume: i === 0 ? 1000 : 3000 }));
+const catchInfo = IS.gapLongEntryInfo(catchBars, t0, { prevDayVolumeLots: prevFor(0.8) });
+check('catch-up >=0.9 within 30m fires delayed', !!catchInfo && catchInfo.epochSec > t0 && catchInfo.projVolRatio >= 0.9);
+// never catches up （愛普-type): proj stays <0.9 whole window
+const flatBars = [0,1,2,3,4,5,6,7].map(i => ({ endEpoch: t0 + i * 240, vwap: 100, ma5: 100.5, volume: 100 }));
+check('never catches up stays out', IS.gapLongEntry(flatBars, t0, { prevDayVolumeLots: prevFor(0.8) }) === null);
 const okInfo = IS.gapLongEntryInfo(volBars, t0, { prevDayVolumeLots: prevFor(0.95) });
 check('entry allowed proj 0.95 + ratio stamped', !!okInfo && Math.abs(okInfo.projVolRatio - 0.95) < 0.02);
 check('ranking floor untouched in app note', app.includes('預估量<昨日0.7倍不列'));
-check('heavy note states ETF/金融 only', app.includes('（ETF／金融股不推）才加重推播') && !app.includes('0.9倍'));
+check('heavy note states 0.9 gate + catch-up', app.includes('預估量≥昨日0.9倍（量縮逾10%不推，30分鐘內追上補推；ETF／金融股不推）'));
+check('heavy row name/time/price only, no desc line', !app.includes("esc(a.desc || a.type || '')"));
 check('tech8 heavy ok', IS.isHeavyTech('半導體業', '2330') === true);
 check('financial never heavy', IS.isHeavyTech('金融保險', '2881') === false &&
   IS.notificationLevel({ attackBreakout: true, side: 'BUY', tech: true, gapLong: true, heavyVolRatio: 1.2, industry: '金融保險', code: '2881' }) === 'lowRR');

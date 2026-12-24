@@ -1435,18 +1435,16 @@
     }
     return null;
   }
-  // 加重提醒 scope (user 2026-12-25 01:57; 02:37 volume gate
-  // REMOVED — 大聯大/文曄 were excluded by the 0.9x floor despite
-  // good structure; only ETF + 金融股 excluded, tech-only): heavy
-  // alert ONLY for stocks in the 開口多 list, whose own floor is
-  // projected volume >= 0.7x yesterday (data.js gapRankings) — no
-  // extra volume-shrink gate on top. gapLong = heavy-eligible.
-  // 金融保險 excluded. The breakout bar often precedes entry by
-  // minutes, so membership = in list at trigger OR enters
-  // (gap>=0.2% AND proj>=0.7x) within 30 min after;
-  // the heavy alert fires at entry time. Unknown prev-day volume
-  // cannot prove 量縮， kept (same as ranking filter).
-  const GAP_LONG_MIN_PCT = 0.2, HEAVY_MIN_VOL_RATIO = 0.7, GAP_LONG_ENTRY_WINDOW_SEC = 1800;
+  // 加重提醒 scope (user 2026-12-25): heavy alert ONLY for tech
+  // stocks in the 開口多 list (ETF + 金融股 excluded) AND projected
+  // volume >= 0.9x yesterday （量縮逾10%排除； 愛普 6531 -22% must
+  // stay out). Recheck: entry scan covers trigger+30min, so a stock
+  // whose projected volume catches up to >=0.9x within 30 min
+  // （大聯大 case: 09:32 breakout, volume pace catches up minutes
+  // later) fires the heavy alert at catch-up time, not before.
+  // gapLong = heavy-eligible. Unknown prev-day volume cannot prove
+  // 量縮， kept (same as ranking filter).
+  const GAP_LONG_MIN_PCT = 0.2, HEAVY_MIN_VOL_RATIO = 0.9, GAP_LONG_ENTRY_WINDOW_SEC = 1800;
   // 加重提醒 tech-only (user 2026-12-25): 電子八大類 only; ETF
   // (00xxxx codes) and 金融保險 never heavy, even if industry data
   // is missing/mislabeled.
@@ -1472,7 +1470,16 @@
       if (opts.prevDayVolumeLots > 0) {
         const minute = Math.floor(((b.endEpoch + 8 * 3600) % 86400) / 60);
         const frac = paceFractionAtMinute(minute);
-        proj = frac > 0 ? (cumVol * (opts.cumVolScale || 1) / frac) / opts.prevDayVolumeLots : null;
+        // Minute bars miss lots vs the quote total (auction/odd-lot):
+        // caller passes cumVolMissingLots accrued as of
+        // cumVolMissingFrac (pace fraction then); missing lots are
+        // spread by pace, so proj at the as-of bar equals the detail
+        // 預估量 formula q.volumeLots/frac/prev exactly. (Uniform
+        // cumVolScale understated early pace — 大聯大 09:48 proj
+        // 0.887 vs pace-spread 0.913, wrongly excluded.)
+        const missing = Math.max(0, opts.cumVolMissingLots || 0);
+        const missingFrac = opts.cumVolMissingFrac > 0 ? opts.cumVolMissingFrac : 1;
+        proj = frac > 0 ? ((cumVol + missing * frac / missingFrac) / frac) / opts.prevDayVolumeLots : null;
         if (proj != null && proj < minVol) continue;
       }
       return { epochSec: b.endEpoch, projVolRatio: proj };

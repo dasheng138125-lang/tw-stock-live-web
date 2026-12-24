@@ -569,14 +569,16 @@ async function buildSignalsByCode(st, candidatesByCode) {
     const fullBars5 = E.IntradaySignals.aggregate(sess.points, sess.start);
     // 加重提醒 scope (user 2026-12-25): stamp 開口多 membership on
     // attack-breakout signals; heavy push only inside 開口多.
-    // cumVolScale maps bar-volume sum to quote lots (bars miss the
-    // opening auction share) for the projected-volume filter.
+    // Bars miss lots vs quote total (auction/odd-lot): pass missing
+    // lots + pace fraction as of last bar; engine spreads by pace.
     const cumBarVol = fullBars5.reduce((s, b) => s + (b.volume || 0), 0);
-    const cumVolScale = cumBarVol > 0 && q.volumeLots > 0 ? q.volumeLots / cumBarVol : 1;
+    const cumVolMissingLots = q.volumeLots > 0 ? Math.max(0, q.volumeLots - cumBarVol) : 0;
+    const lastBar = fullBars5[fullBars5.length - 1];
+    const cumVolMissingFrac = lastBar ? E.IntradaySignals.paceFractionAtMinute(Math.floor(((lastBar.endEpoch + 8 * 3600) % 86400) / 60)) : 1;
     for (const rec of signals) {
       if (!rec.attackBreakout) continue;
       const info = E.IntradaySignals.gapLongEntryInfo(fullBars5, rec.epochSec,
-        { industry: industryMap[code] || null, prevDayVolumeLots, cumVolScale });
+        { industry: industryMap[code] || null, prevDayVolumeLots, cumVolMissingLots, cumVolMissingFrac });
       rec.gapLong = info != null && E.IntradaySignals.isHeavyTech(industryMap[code] || null, code);
       rec.gapLongEpochSec = info ? info.epochSec : null;
       rec.heavyVolRatio = info && info.projVolRatio != null ? Math.round(info.projVolRatio * 1000) / 1000 : null;

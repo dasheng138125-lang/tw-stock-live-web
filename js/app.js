@@ -2042,8 +2042,7 @@
         '<b>' + esc(a.name) + '（' + esc(a.code) + '）</b><span class="muted">' + esc(a.time || '') + '</span>' +
         (a.replay ? '<span class="lowrr-tag">回放</span>' : '') +
         (a.price != null ? '<span>價 ' + Fmt.price(a.price) + '</span>' : '') +
-        ackBtnHtml(nid, acked) + '</div>' +
-        '<div class="t-reason">' + esc(a.desc || a.type || '') + '</div></div>';
+        ackBtnHtml(nid, acked) + '</div></div>';
     }).join('');
     box.querySelectorAll('[data-heavy-code]').forEach(el => {
       el.addEventListener('click', e => {
@@ -2905,11 +2904,13 @@ if (sess.points.length < 6 || sess.dateIso !== D.todayIso()) continue;
 const signals = window.IntradaySignals.replay(sess.points, sess.start, { prevClose: q.prevClose, earlyLane: true, gapLane: true, prevDayVolumeLots: prevDayVolumeLotsOf(code, sess.dateIso) });
 const localBars5 = window.IntradaySignals.aggregate(sess.points, sess.start);
 const cumBarVol = localBars5.reduce((sum, b) => sum + (b.volume || 0), 0);
-const cumVolScale = cumBarVol > 0 && q.volumeLots > 0 ? q.volumeLots / cumBarVol : 1;
+const cumVolMissingLots = q.volumeLots > 0 ? Math.max(0, q.volumeLots - cumBarVol) : 0;
+const lastLocalBar = localBars5[localBars5.length - 1];
+const cumVolMissingFrac = lastLocalBar ? window.IntradaySignals.paceFractionAtMinute(Math.floor(((lastLocalBar.endEpoch + 8 * 3600) % 86400) / 60)) : 1;
 for (const s of signals) {
   if (!s.attackBreakout) continue;
   const info = window.IntradaySignals.gapLongEntryInfo(localBars5, s.epochSec,
-    { industry: S.industryMap[code] || null, prevDayVolumeLots: prevDayVolumeLotsOf(code, sess.dateIso), cumVolScale });
+    { industry: S.industryMap[code] || null, prevDayVolumeLots: prevDayVolumeLotsOf(code, sess.dateIso), cumVolMissingLots, cumVolMissingFrac });
   s.gapLong = info != null && window.IntradaySignals.isHeavyTech(S.industryMap[code] || null, code);
   s.gapLongEpochSec = info ? info.epochSec : null;
   s.heavyVolRatio = info ? info.projVolRatio : null;
@@ -3643,7 +3644,7 @@ html += '</div>';
 // 每日精選 + 卡位提醒 sections removed from penguin page (user
 // 2026-12-25); engines/badge/notifications unchanged.
 html += '<div class="card peng-r heavy-card" id="heavy-alerts-card"><div class="card-head"><h2>🔔 加重提醒・攻擊量突破（虛擬）</h2><span class="card-head-right"><button class="mini-btn" id="heavy-more-btn" style="display:none">更多</button><button class="mini-btn ack-all-btn">全部知道了</button></span></div><div id="heavy-alerts-box"></div>' +
-'<div class="note">科技股＋開口多＋連續攻擊量突破（ETF／金融股不推）才加重推播・虛擬提醒・非投資建議</div></div>';
+'<div class="note">科技股＋開口多＋連續攻擊量突破＋預估量≥昨日0.9倍（量縮逾10%不推，30分鐘內追上補推；ETF／金融股不推）才加重推播・虛擬提醒・非投資建議</div></div>';
 html += '<div class="card peng-r"><div class="card-head"><h2>盤中訊號通知・僅科技股（電子八大類）（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button>' +
 '<button class="mini-btn" id="signal-toggle">通知：' + (signalNotifyOn() ? '開' : '關') + '</button></div><div id="signal-alerts-box"></div>' +
 '<div class="note">虛擬提醒・非投資建議</div></div>';
@@ -5459,7 +5460,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.135（2026-12-25）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.136（2026-12-25）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
