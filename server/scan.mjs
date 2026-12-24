@@ -575,10 +575,11 @@ async function buildSignalsByCode(st, candidatesByCode) {
     const cumVolScale = cumBarVol > 0 && q.volumeLots > 0 ? q.volumeLots / cumBarVol : 1;
     for (const rec of signals) {
       if (!rec.attackBreakout) continue;
-      const entry = E.IntradaySignals.gapLongEntry(fullBars5, rec.epochSec,
+      const info = E.IntradaySignals.gapLongEntryInfo(fullBars5, rec.epochSec,
         { industry: industryMap[code] || null, prevDayVolumeLots, cumVolScale });
-      rec.gapLong = entry != null;
-      rec.gapLongEpochSec = entry;
+      rec.gapLong = info != null && E.IntradaySignals.isHeavyTech(industryMap[code] || null, code);
+      rec.gapLongEpochSec = info ? info.epochSec : null;
+      rec.heavyVolRatio = info && info.projVolRatio != null ? Math.round(info.projVolRatio * 1000) / 1000 : null;
     }
     // Compact array bars [close, vwap, ma5, endEpoch, vol]; client
     // TwData.normalizeFeed restores objects (old feeds pass through).

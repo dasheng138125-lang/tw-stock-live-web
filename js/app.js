@@ -1984,15 +1984,13 @@
     // (merge updates in memory only) must still see the full replay
     // list (user 2026-12-25 02:06 section empty despite 68 in feed).
     const byId = new Map();
-    for (const a of signalAlertsState().list) {
-      if (a.attackBreakout && a.attackStreak && a.gapLong === true) byId.set(a.id || sigNotifId(a), a);
-    }
+    const volOk = a => (a.heavyVolRatio == null || a.heavyVolRatio >= window.IntradaySignals.HEAVY_MIN_VOL_RATIO) && window.IntradaySignals.isHeavyTech(a.industry || (S.feed.signalsByCode[a.code] || {}).industry || S.industryMap[a.code] || null, a.code);
     if (feedDisplay() && S.feed.signalsByCode) {
       const replayDay = feedPrevSession();
       for (const code of Object.keys(S.feed.signalsByCode)) {
         const entry = S.feed.signalsByCode[code];
         for (const rec of (entry.signals || [])) {
-          if (!(rec.attackBreakout && rec.attackStreak && rec.gapLong === true)) continue;
+          if (!(rec.attackBreakout && rec.attackStreak && rec.gapLong === true && volOk(rec))) continue;
           const id = rec.id || sigNotifId(rec);
           if (byId.has(id)) continue;
           byId.set(id, Object.assign({}, rec, {
@@ -2000,6 +1998,10 @@
           }));
         }
       }
+    }
+    for (const a of signalAlertsState().list) {
+      const id = a.id || sigNotifId(a);
+      if (!byId.has(id) && a.attackBreakout && a.attackStreak && a.gapLong === true && volOk(a)) byId.set(id, a);
     }
     return [...byId.values()].sort((x, y) => (x.epochSec || 0) - (y.epochSec || 0));
   }
@@ -2898,10 +2900,11 @@ const cumBarVol = localBars5.reduce((sum, b) => sum + (b.volume || 0), 0);
 const cumVolScale = cumBarVol > 0 && q.volumeLots > 0 ? q.volumeLots / cumBarVol : 1;
 for (const s of signals) {
   if (!s.attackBreakout) continue;
-  const entry = window.IntradaySignals.gapLongEntry(localBars5, s.epochSec,
+  const info = window.IntradaySignals.gapLongEntryInfo(localBars5, s.epochSec,
     { industry: S.industryMap[code] || null, prevDayVolumeLots: prevDayVolumeLotsOf(code, sess.dateIso), cumVolScale });
-  s.gapLong = entry != null;
-  s.gapLongEpochSec = entry;
+  s.gapLong = info != null && window.IntradaySignals.isHeavyTech(S.industryMap[code] || null, code);
+  s.gapLongEpochSec = info ? info.epochSec : null;
+  s.heavyVolRatio = info ? info.projVolRatio : null;
 }
 for (const s of signals) {
 const side = s.buy ? 'BUY' : 'SELL';
@@ -2917,7 +2920,7 @@ upgradedEpochSec: s.upgradedEpochSec != null ? s.upgradedEpochSec : null, upgrad
 maConfirmedEpochSec: s.maConfirmedEpochSec != null ? s.maConfirmedEpochSec : null, maConfirmedPrice: s.maConfirmedPrice != null ? s.maConfirmedPrice : null,
 confirmedEpochSec: s.confirmedEpochSec != null ? s.confirmedEpochSec : null,
 ma5: s.ma5 != null ? s.ma5 : null, vwap: s.vwap != null ? s.vwap : null, maVwapDistPct: s.maVwapDistPct != null ? s.maVwapDistPct : null,
-early: !!s.early, attackBreakout: !!s.attackBreakout, attackStreak: !!s.attackStreak, gapLong: s.gapLong != null ? s.gapLong : null, gapLongEpochSec: s.gapLongEpochSec != null ? s.gapLongEpochSec : null, gapFlip: !!s.gapFlip, gapExpand: !!s.gapExpand, gapExit: !!s.gapExit, gapWatch: !!s.gapWatch, pullback: !!s.pullback, exitScope: !!(watchSet.has(code) || heldSet.has(code) || pickSet.has(code) || tightSet.has(code)), gapFlat: !!s.gapFlat, gapPct: s.gapPct != null ? s.gapPct : null, projVolRatio: s.projVolRatio != null ? s.projVolRatio : null, tech: true, fiveConfirmedEpochSec: s.fiveConfirmedEpochSec != null ? s.fiveConfirmedEpochSec : null, fiveConfirmedPrice: s.fiveConfirmedPrice != null ? s.fiveConfirmedPrice : null,
+early: !!s.early, attackBreakout: !!s.attackBreakout, attackStreak: !!s.attackStreak, gapLong: s.gapLong != null ? s.gapLong : null, gapLongEpochSec: s.gapLongEpochSec != null ? s.gapLongEpochSec : null, heavyVolRatio: s.heavyVolRatio != null ? s.heavyVolRatio : null, gapFlip: !!s.gapFlip, gapExpand: !!s.gapExpand, gapExit: !!s.gapExit, gapWatch: !!s.gapWatch, pullback: !!s.pullback, exitScope: !!(watchSet.has(code) || heldSet.has(code) || pickSet.has(code) || tightSet.has(code)), gapFlat: !!s.gapFlat, gapPct: s.gapPct != null ? s.gapPct : null, projVolRatio: s.projVolRatio != null ? s.projVolRatio : null, tech: true, fiveConfirmedEpochSec: s.fiveConfirmedEpochSec != null ? s.fiveConfirmedEpochSec : null, fiveConfirmedPrice: s.fiveConfirmedPrice != null ? s.fiveConfirmedPrice : null,
 rangePct: s.rangePct != null ? s.rangePct : null, rangeThresholdPct: s.rangeThresholdPct != null ? s.rangeThresholdPct : null, vwapDistPct: s.vwapDistPct != null ? s.vwapDistPct : null };
 rec.id = sigNotifId(rec);
 replayed.push(rec);
@@ -3637,7 +3640,7 @@ html += '<div class="card peng-r"><div class="card-head"><h2>卡位提醒・僅�
 '<div class="note">虛擬提醒・非投資建議' + alertIndustryMissingNote() + '</div>' +
 '<div class="note">' + esc(alertStatusText()) + '</div></div>';
 html += '<div class="card peng-r heavy-card" id="heavy-alerts-card"><div class="card-head"><h2>🔔 加重提醒・攻擊量突破（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button></div><div id="heavy-alerts-box"></div>' +
-'<div class="note">連續攻擊量突破整理才加重推播・虛擬提醒・非投資建議</div></div>';
+'<div class="note">科技股＋開口多＋連續攻擊量突破＋預估量≥昨日0.9倍（量縮逾10%／ETF／金融股不推）才加重推播・虛擬提醒・非投資建議</div></div>';
 html += '<div class="card peng-r"><div class="card-head"><h2>盤中訊號通知・僅科技股（電子八大類）（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button>' +
 '<button class="mini-btn" id="signal-toggle">通知：' + (signalNotifyOn() ? '開' : '關') + '</button></div><div id="signal-alerts-box"></div>' +
 '<div class="note">虛擬提醒・非投資建議</div></div>';
@@ -5453,7 +5456,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.132（2026-12-25）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.133（2026-12-25）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
