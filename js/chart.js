@@ -565,7 +565,7 @@
     const buckets = [];
     for (const p of points || []) {
       if (!(p.volume > 0) || p.epochSec < start) continue;
-      const i = Math.floor((p.epochSec - start) / 300);
+      const i = Math.floor((p.epochSec - start) / 240);
       while (buckets.length <= i) buckets.push({ vol: 0, maxEpoch: null, maxVol: 0 });
       const b = buckets[i];
       b.vol += p.volume;
@@ -658,7 +658,7 @@
       if (p.volume > 0) { pv += ((p.high + p.low + p.close) / 3) * p.volume; vol += p.volume; }
       vwapPts.push(vol > 0 ? pv / vol : null);
     }
-    // 五分MA5 overlay (user 2026-12-21 MA5×VWAP signal): MA5 of the
+    // 四分MA5 overlay (user 2026-12-21 MA5×VWAP signal): MA5 of the
     // 5-min closes, drawn only when the signal toggle is on
     // (opts.showMa5 from renderMinutesWithSignals).
     let ma5Pts = [];
@@ -720,7 +720,7 @@
       ctx.stroke();
       ctx.font = '10px sans-serif';
       ctx.fillStyle = '#58a6ff'; ctx.fillText('均價線', padL + 4, padT + 10);
-      ctx.fillStyle = '#f0883e'; ctx.fillText('五分MA5', padL + 4, padT + 22);
+      ctx.fillStyle = '#f0883e'; ctx.fillText('四分MA5', padL + 4, padT + 22);
     }
     // high/low labels (APK parity)
     let hiP = points[0], loP = points[0];
@@ -793,7 +793,7 @@
         const label = opts.indexMode ? (m.buy ? '轉強' : '轉弱') : (m.gapExpand ? '加碼買' : (m.gapExit ? '縮賣' : (m.gapWatch ? '觀察' : (m.early ? '搶買' : (m.buy ? '買' : '賣')))));
         return { m, label, x: xOf(m.epochSec) - padL, y: yOf(m.price) - padT, buy: m.buy, chipW: ctx.measureText(label).width + 10, chipH: 15 };
       });
-      // Reserved label rects (plot coords): 均價線/五分MA5 legend
+      // Reserved label rects (plot coords): 均價線/四分MA5 legend
       // top-left, 高/低 labels — chips must not cover them.
       const reserved = [];
       if (ma5Pts.length) reserved.push({ left: 0, top: 0, width: 72, height: 36 });

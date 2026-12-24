@@ -290,8 +290,8 @@
     for (const p of pts) if (p.epochSec < start + 900) openingRangeHigh = openingRangeHigh == null ? p.high : Math.max(openingRangeHigh, p.high);
     const bucketLows = new Map();
     for (const p of pts) {
-      const idx = Math.floor((p.epochSec - start) / 300);
-      const bucketEnd = start + (idx + 1) * 300;
+      const idx = Math.floor((p.epochSec - start) / 240);
+      const bucketEnd = start + (idx + 1) * 240;
       if (bucketEnd > scanEpochSec) continue;
       if (!bucketLows.has(idx) || p.low < bucketLows.get(idx)) bucketLows.set(idx, p.low);
     }

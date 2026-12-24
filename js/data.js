@@ -426,7 +426,7 @@
       .map(x => x.r);
   }
 
-  // 開口排行 (user 2026-12-23): gap% = (五分MA5−VWAP)/VWAP from the
+  // 開口排行 (user 2026-12-23): gap% = (四分MA5−VWAP)/VWAP from the
   // last completed 5-min bar. Ranked ASCENDING by |gap| — a huge gap
   // already ran and can't be bought; the point is finding gaps just
   // opening. |gap| < 0.2% is not-yet-opening noise, excluded.

@@ -42,7 +42,7 @@ const b2313 = barsOf([
   [85,182.5,185.17,185.30],[115,186,185.11,185.20],[135,185.5,185.12,185.40],[165,183.5,185.09,184.40]]);
 const m2313 = [marker(15, true, '站上均價線', 183.5), marker(20, true, '開盤區間突破', 185),
   marker(50, true, '回測均價線守住', 186), marker(85, false, '跌破均價線', 182.5),
-  marker(115, true, '五分MA站上均價線', 186), marker(135, true, '回測均價線守住', 185.5),
+  marker(115, true, '四分MA站上均價線', 186), marker(135, true, '回測均價線守住', 185.5),
   marker(165, false, '跌破均價線', 183.5)];
 const g2313 = IS.applyGapLane(m2313.map(m => ({ ...m })), b2313, START);
 check('2313 no second buy (gap max 0.98% < 1.0%)', !g2313.some(m => m.gapExpand), g2313);

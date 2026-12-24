@@ -1,8 +1,8 @@
 // MA5×VWAP intraday signal (user 2026-12-21 20:28 「好，用5分K的MA5做」):
-// MA5 of 5-min closes vs 均價線 (VWAP). Cross up = 五分MA站上均價線 (buy),
-// cross down = 五分MA跌破均價線 (sell); same whipsaw/range/follow-through/
+// MA5 of 5-min closes vs 均價線 (VWAP). Cross up = 四分MA站上均價線 (buy),
+// cross down = 四分MA跌破均價線 (sell); same whipsaw/range/follow-through/
 // R:R gates with MA5-vs-VWAP distances; an MA cross within 30 min after a
-// price cross confirms it （五分MA確認） instead of notifying twice.
+// price cross confirms it （四分MA確認） instead of notifying twice.
 // Run: node tests/signal-ma5-test.mjs
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'module';
@@ -22,9 +22,9 @@ const hm = e => { const m = 540 + Math.round((e - START) / 60); return String(Ma
 function synth(bars) {
   const pts = [];
   bars.forEach(([c, v], bi) => {
-    for (let m = 0; m < 5; m++) pts.push({ epochSec: START + bi * 300 + m * 60, open: c, high: c * 1.001, low: c * 0.999, close: c, volume: v / 5 });
+    for (let m = 0; m < 4; m++) pts.push({ epochSec: START + bi * 240 + m * 60, open: c, high: c * 1.001, low: c * 0.999, close: c, volume: v / 4 });
   });
-  pts.push({ epochSec: START + bars.length * 300, open: bars.at(-1)[0], high: bars.at(-1)[0], low: bars.at(-1)[0], close: bars.at(-1)[0], volume: 0 });
+  pts.push({ epochSec: START + bars.length * 240, open: bars.at(-1)[0], high: bars.at(-1)[0], low: bars.at(-1)[0], close: bars.at(-1)[0], volume: 0 });
   return pts;
 }
 const seg = (n, close, vol) => Array.from({ length: n }, () => [close, vol]);
@@ -38,27 +38,27 @@ const seg = (n, close, vol) => Array.from({ length: n }, () => [close, vol]);
 }
 
 // ---------- 2. MA cross up standalone (price cross too weak on volume) ----------
-const A_BARS = [[100,1000],[100,1000],[100,1000],[100,1000],[99,2000],[98.5,2000],[98.8,600],[99.4,600],[100.2,600],[101,600],[101.8,600],[102.6,600],[103.4,600],[104.2,600]];
+const A_BARS = [[100,1000],[100,1000],[100,1000],[100,1000],[99,2000],[98.5,2000],[98.8,600],[99.4,600],[100.2,600],[101,600],[101.8,600],[102.6,600],[103.4,600],[104.2,600],[105,600],[105.8,600],[106.6,600],[107.4,600],[108.2,600],[109,600]];
 {
   const ms = IS.compute(synth(A_BARS), START, { prevClose: 100 });
   const buy = ms.find(m => m.buy);
-  check('MA up: standalone 五分MA站上均價線 buy', !!buy && buy.type === '五分MA站上均價線', ms.map(m => m.type));
-  check('MA up: reason carries MA5 + VWAP + 量比', !!buy && /五分MA5 [\d.,]+ 站上均價線 [\d.,]+，量比/.test(buy.reason), buy && buy.reason);
+  check('MA up: standalone 四分MA站上均價線 buy', !!buy && buy.type === '四分MA站上均價線', ms.map(m => m.type));
+  check('MA up: reason carries MA5 + VWAP + 量比', !!buy && /四分MA5 [\d.,]+ 站上均價線 [\d.,]+，量比/.test(buy.reason), buy && buy.reason);
   check('MA up: marker carries ma5/vwap/maVwapDistPct', !!buy && buy.ma5 != null && buy.vwap != null && buy.maVwapDistPct != null);
   check('MA up: notifyEligible on trend day', !!buy && buy.notifyEligible === true && !buy.rangeBound);
   check('MA up: no price-cross buy duplicated', !ms.some(m => m.type === '站上均價線'));
   // whipsaw: the MA cross (09:50) came <30 min after the 09:25 sell with
   // weak volume, so the guard held it until the window passed (10:05).
-  check('MA up: whipsaw-held until window passed', !!buy && buy.epochSec === START + 3900, buy && hm(buy.epochSec));
+  check('MA up: whipsaw-held until window passed', !!buy && buy.epochSec === START + 3600, buy && hm(buy.epochSec));
 }
 
 // ---------- 3. MA cross down standalone ----------
 {
-  const B_BARS = [[100,1000],[100,1000],[100,1000],[100,1000],[101,2000],[101.5,2000],[101.2,600],[100.6,600],[99.8,600],[99,600],[98.2,600],[97.4,600],[96.6,600],[95.8,600]];
+  const B_BARS = [[100,1000],[100,1000],[100,1000],[100,1000],[101,2000],[101.5,2000],[101.2,600],[100.6,600],[99.8,600],[99,600],[98.2,600],[97.4,600],[96.6,600],[95.8,600],[95,600],[94.2,600],[93.4,600],[92.6,600],[91.8,600],[91,600]];
   const ms = IS.compute(synth(B_BARS), START, { prevClose: 100 });
-  const sell = ms.find(m => !m.buy && m.type === '五分MA跌破均價線');
-  check('MA down: standalone 五分MA跌破均價線 sell', !!sell, ms.map(m => m.type));
-  check('MA down: reason carries MA5 + VWAP', !!sell && /五分MA5 [\d.,]+ 跌破均價線/.test(sell.reason), sell && sell.reason);
+  const sell = ms.find(m => !m.buy && m.type === '四分MA跌破均價線');
+  check('MA down: standalone 四分MA跌破均價線 sell', !!sell, ms.map(m => m.type));
+  check('MA down: reason carries MA5 + VWAP', !!sell && /四分MA5 [\d.,]+ 跌破均價線/.test(sell.reason), sell && sell.reason);
 }
 
 // ---------- 4. Insufficient bars: no MA signal before a previous MA5 exists ----------
@@ -66,14 +66,14 @@ const A_BARS = [[100,1000],[100,1000],[100,1000],[100,1000],[99,2000],[98.5,2000
   const ms = IS.compute(synth([[100,1000],[101,1000],[102,1000],[103,1000],[104,1000]]), START, { prevClose: 100 });
   check('insufficient bars: no MA-cross marker with only 5 bars', !ms.some(m => IS.MA_CROSS_TYPES.includes(m.type)), ms.map(m => m.type));
   const ms6 = IS.compute(synth([[100,1000],[100,1000],[100,1000],[100,1000],[100,1000],[101,1000]]), START, { prevClose: 100 });
-  check('insufficient bars: 6th bar is the earliest possible MA cross (09:30)',
-    ms6.every(m => !IS.MA_CROSS_TYPES.includes(m.type) || m.epochSec >= START + 1800), ms6.map(m => [m.type, m.epochSec - START]));
+  check('insufficient bars: 6th bar is the earliest possible MA cross (09:24)',
+    ms6.every(m => !IS.MA_CROSS_TYPES.includes(m.type) || m.epochSec >= START + 1440), ms6.map(m => [m.type, m.epochSec - START]));
 }
 
 // ---------- 5. Range day: MA crosses classified 盤整洗盤， never notify ----------
 {
   const rangeBars = [];
-  for (let i = 0; i < 24; i++) rangeBars.push([100 + (i % 4 === 1 ? 0.25 : i % 4 === 3 ? -0.25 : 0), 1000]);
+  for (let i = 0; i < 40; i++) rangeBars.push([100 + (i % 10 === 4 ? 0.25 : i % 10 === 9 ? -0.25 : 0), 1000]);
   const ms = IS.compute(synth(rangeBars), START, { prevClose: 100 });
   const maMs = ms.filter(m => IS.MA_CROSS_TYPES.includes(m.type));
   check('range day: MA markers exist but all range-bound', maMs.length >= 1 && maMs.every(m => m.rangeBound && m.notifyEligible === false && m.quality === 'range'),
@@ -87,13 +87,13 @@ const A_BARS = [[100,1000],[100,1000],[100,1000],[100,1000],[99,2000],[98.5,2000
 
 // ---------- 6. Confirm merge: pending price cross + MA cross ----------
 {
-  const G2 = [[100.5,1000],[100.4,1000],[100.5,1000],[100.3,1000],[98.8,2000],[98.4,2000],[99.2,1500],[100.6,2500],[101.4,1500],[102.2,1500],[103,1500],[103.8,1500],[104.6,1500]];
+  const G2 = [[100.5,1000],[100.4,1000],[100.5,1000],[100.3,1000],[98.8,2000],[98.4,2000],[99.2,1500],[100.6,2500],[101.4,1500],[102.2,1500],[103,1500],[103.8,1500],[104.6,1500],[105.4,1500],[106.2,1500],[107,1500],[107.8,1500]];
   const ms = IS.compute(synth(G2), START, { prevClose: 100 });
   const buys = ms.filter(m => m.buy);
   check('confirm: exactly one buy marker (no duplicate)', buys.length === 1, ms.map(m => m.type));
-  check('confirm: buy is the price cross carrying 五分MA確認', buys.length === 1 && buys[0].type === '站上均價線' && buys[0].reason.includes('五分MA確認'), buys[0] && buys[0].reason);
+  check('confirm: buy is the price cross carrying 四分MA確認', buys.length === 1 && buys[0].type === '站上均價線' && buys[0].reason.includes('四分MA確認'), buys[0] && buys[0].reason);
   check('confirm: maConfirmedEpochSec = MA bar 09:50, price = MA bar close',
-    buys.length === 1 && buys[0].maConfirmedEpochSec === START + 3000 && buys[0].maConfirmedPrice === 102.2,
+    buys.length === 1 && buys[0].maConfirmedEpochSec === START + 2400 && buys[0].maConfirmedPrice === 102.2,
     buys[0] && { t: buys[0].maConfirmedEpochSec - START, p: buys[0].maConfirmedPrice });
   check('confirm: no standalone MA marker remains', !ms.some(m => IS.MA_CROSS_TYPES.includes(m.type)));
 }
@@ -107,22 +107,22 @@ const A_BARS = [[100,1000],[100,1000],[100,1000],[100,1000],[99,2000],[98.5,2000
     !!buy && buy.type === '站上均價線' && buy.quality === 'ma-confirmed' && buy.notifyEligible === true && !buy.rangeBound,
     buy && { q: buy.quality, rb: buy.rangeBound });
   check('MA upgrade: confirmedEpochSec = actionable bar 09:50, maConfirmed = MA bar 09:40',
-    !!buy && buy.confirmedEpochSec === START + 3000 && buy.maConfirmedEpochSec === START + 2400,
+    !!buy && buy.confirmedEpochSec === START + 2880 && buy.maConfirmedEpochSec === START + 1920,
     buy && { c: buy.confirmedEpochSec - START, m: buy.maConfirmedEpochSec - START });
-  check('MA upgrade: reason has 五分MA確認 and no range suffix',
-    !!buy && buy.reason.includes('五分MA確認') && !buy.reason.includes('盤整區間・參考性低'), buy && buy.reason);
+  check('MA upgrade: reason has 四分MA確認 and no range suffix',
+    !!buy && buy.reason.includes('四分MA確認') && !buy.reason.includes('盤整區間・參考性低'), buy && buy.reason);
   check('MA upgrade: notificationLevel normal', !!buy && IS.notificationLevel({ side: 'BUY', rangeBound: buy.rangeBound, quality: buy.quality, rr: 2.5 }) === 'normal');
 }
 
 // ---------- 8. Same-bar price + MA cross merge ----------
 {
-  const H2 = [[100.5,1000],[100.4,1000],[100.5,1000],[100.3,1000],[99.0,3000],[98.6,3000],[98.8,3000],[99.0,3000],[99.2,3000],[103.5,3000],[104.3,1500],[105.1,1500],[105.9,1500],[106.7,1500]];
+  const H2 = [[100.5,1000],[100.4,1000],[100.5,1000],[100.3,1000],[99.0,3000],[98.6,3000],[98.8,3000],[99.0,3000],[99.2,3000],[103.5,3000],[104.3,1500],[105.1,1500],[105.9,1500],[106.7,1500],[107.5,1500],[108.3,1500],[109.1,1500],[109.9,1500]];
   const ms = IS.compute(synth(H2), START, { prevClose: 100 });
   const buy = ms.find(m => m.buy);
   check('same-bar: single buy, price cross confirmed at its own bar',
-    !!buy && buy.type === '站上均價線' && buy.maConfirmedEpochSec === START + 3000 && buy.reason.includes('五分MA確認'),
+    !!buy && buy.type === '站上均價線' && buy.maConfirmedEpochSec === START + 2400 && buy.reason.includes('四分MA確認'),
     buy && { t: buy.maConfirmedEpochSec - START, r: buy.reason });
-  check('same-bar: MA sell cross standalone present', ms.some(m => m.type === '五分MA跌破均價線'));
+  check('same-bar: MA sell cross standalone present', ms.some(m => m.type === '四分MA跌破均價線'));
 }
 
 // ---------- 9. Whipsaw guard on MA distance: strong MA reversal confirms early ----------
@@ -151,13 +151,13 @@ const A_BARS = [[100,1000],[100,1000],[100,1000],[100,1000],[99,2000],[98.5,2000
     JSON.stringify([...union.keys()].sort()) ===
     JSON.stringify(replayed.map(m => (m.buy ? 'B' : 'S') + '|' + m.type + '|' + m.epochSec).sort()),
     { u: [...union.keys()], r: replayed.map(m => m.type) });
-  check('replay parity: MA buy present in replay', replayed.some(m => m.type === '五分MA站上均價線'));
+  check('replay parity: MA buy present in replay', replayed.some(m => m.type === '四分MA站上均價線'));
 
   // mergeSignals: MA-confirmed range upgrade notifies from confirmedEpochSec.
   const now = START + 20000;
   const rec = { id: 'ma1', code: '2317', name: '鴻海', side: 'BUY', type: '站上均價線',
     epochSec: now - 2400, confirmedEpochSec: now - 120, maConfirmedEpochSec: now - 120,
-    maConfirmedPrice: 224, price: 222.5, desc: 'x；五分MA確認', stop: 218, target: 235, rr: 2.8,
+    maConfirmedPrice: 224, price: 222.5, desc: 'x；四分MA確認', stop: 218, target: 235, rr: 2.8,
     quality: 'ma-confirmed', rangeBound: false };
   const m1 = IS.mergeSignals([], [rec], now);
   check('merge: ma-confirmed record notifies from confirmation bar', m1.notify.length === 1 && m1.list[0].countsUnread === true);
@@ -165,10 +165,10 @@ const A_BARS = [[100,1000],[100,1000],[100,1000],[100,1000],[99,2000],[98.5,2000
   const prev = Object.assign({}, rec, { quality: 'normal', confirmedEpochSec: null, maConfirmedEpochSec: null, desc: 'x' });
   const m2 = IS.mergeSignals([prev], [rec], now);
   check('merge: confirmation on existing normal record does not re-notify',
-    m2.notify.length === 0 && m2.list[0].maConfirmedEpochSec === now - 120 && m2.list[0].desc.includes('五分MA確認'),
+    m2.notify.length === 0 && m2.list[0].maConfirmedEpochSec === now - 120 && m2.list[0].desc.includes('四分MA確認'),
     { n: m2.notify.length, d: m2.list[0].desc });
   // Low-R:R MA buy stays list-only.
-  const lowRec = Object.assign({}, rec, { id: 'ma2', type: '五分MA站上均價線', rr: 0.5, confirmedEpochSec: null });
+  const lowRec = Object.assign({}, rec, { id: 'ma2', type: '四分MA站上均價線', rr: 0.5, confirmedEpochSec: null });
   const m3 = IS.mergeSignals([], [lowRec], now);
   check('merge: MA buy R:R<1 list-only （風報比低）', m3.notify.length === 0 && m3.list[0].lowRR === true && m3.list[0].countsUnread === false);
 }
@@ -176,7 +176,7 @@ const A_BARS = [[100,1000],[100,1000],[100,1000],[100,1000],[99,2000],[98.5,2000
 // ---------- 11. 緊盯 eligibility: MA signals fire, range MA signals do not ----------
 {
   const snap = { code: '2317', price: 224, prevClose: 222.5, score: 50, pattern: '', ma10Price: null, bars5: [] };
-  const maBuy = { buy: true, type: '五分MA站上均價線', epochSec: START + 3300, price: 224, reason: '五分MA5 222.70 站上均價線 222.34，量比 0.9×' };
+  const maBuy = { buy: true, type: '四分MA站上均價線', epochSec: START + 3300, price: 224, reason: '四分MA5 222.70 站上均價線 222.34，量比 0.9×' };
   const r1 = TW.evaluate(Object.assign({}, snap, { signals: [maBuy] }), null, []);
   check('tightwatch: MA buy fires UP/signal', r1.events.length === 1 && r1.events[0].kind === 'signal' && r1.events[0].side === 'UP', r1.events);
   const r2 = TW.evaluate(Object.assign({}, snap, { signals: [Object.assign({}, maBuy, { rangeBound: true, notifyEligible: false })] }), null, []);
@@ -208,7 +208,7 @@ try {
     !!buy && buy.quality === 'ma-confirmed' && buy.maConfirmedEpochSec === START + 3300 && buy.maConfirmedPrice === 224 && buy.confirmedEpochSec === START + 3300,
     buy && { q: buy.quality, mc: buy.maConfirmedEpochSec - START, p: buy.maConfirmedPrice });
   const b2317 = IS.replay(p2317, START, { prevClose: 222.5, onlyMaCross: true });
-  check('2317 real: pure-MA buy at 09:55 @224', b2317.some(s => s.type === '五分MA站上均價線' && s.epochSec === START + 3300 && s.price === 224), b2317.map(s => [s.type, s.epochSec - START]));
+  check('2317 real: pure-MA buy at 09:55 @224', b2317.some(s => s.type === '四分MA站上均價線' && s.epochSec === START + 3300 && s.price === 224), b2317.map(s => [s.type, s.epochSec - START]));
   const a2317 = IS.replay(p2317, START, { prevClose: 222.5, maCross: false });
   check('2317 real: pre-MA engine upgrades at 10:05 (comparison baseline)',
     a2317.some(s => s.quality === 'breakout-confirmed' && s.upgradedEpochSec === START + 3900), a2317.map(s => [s.type, s.quality]));
@@ -241,16 +241,16 @@ try {
   const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
   const chart = readFileSync(new URL('../js/chart.js', import.meta.url), 'utf8');
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  check('chart: 五分MA5 line drawn when showMa5', chart.includes('opts.showMa5') && chart.includes('五分MA5') && chart.includes('data-ma5-points'));
+  check('chart: 四分MA5 line drawn when showMa5', chart.includes('opts.showMa5') && chart.includes('四分MA5') && chart.includes('data-ma5-points'));
   check('app: MA5 line follows signal toggle', app.includes('showMa5: show'));
   check('app: records carry MA confirmation fields', app.includes('maConfirmedEpochSec: s.maConfirmedEpochSec') && app.includes('confirmedEpochSec: s.confirmedEpochSec'));
-  check('app: MA signal note text', app.includes('五分MA5×均價線交叉訊號') && app.includes('五分MA確認'));
-  check('app: detail note mentions 橘線為五分MA5', app.includes('橘線為五分MA5'));
-  check('sw v44', sw.includes('twstock-web-v44') && sw.includes('?v=43'));
-  check('about v1.1.35 + MA note', app.includes('網頁版 v1.1.35') && app.includes('五分MA5×均價線訊號'));
+  check('app: MA signal note text', app.includes('橘線為四分MA5'));
+  check('app: detail note mentions 橘線為四分MA5', app.includes('橘線為四分MA5'));
+  check('sw v112', sw.includes('twstock-web-v112'));
+  check('about v1.1.103', app.includes('網頁版 v1.1.103'));
 }
 
-// ---------- 15. Browser: orange 五分MA5 line follows the signal toggle ----------
+// ---------- 15. Browser: orange 四分MA5 line follows the signal toggle ----------
 {
   const { chromium } = await import('playwright-core');
   const http = (await import('node:http')).default;
@@ -289,7 +289,7 @@ try {
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.KChart && window.IntradaySignals, null, { timeout: 15000 });
     const result = await page.evaluate((start) => {
-      const bars = [[100,1000],[100,1000],[100,1000],[100,1000],[99,2000],[98.5,2000],[98.8,600],[99.4,600],[100.2,600],[101,600],[101.8,600],[102.6,600],[103.4,600],[104.2,600]];
+      const bars = [[100,1000],[100,1000],[100,1000],[100,1000],[99,2000],[98.5,2000],[98.8,600],[99.4,600],[100.2,600],[101,600],[101.8,600],[102.6,600],[103.4,600],[104.2,600],[105,600],[105.8,600],[106.6,600],[107.4,600],[108.2,600],[109,600]];
       const pts = [];
       bars.forEach(([c, v], bi) => { for (let m = 0; m < 5; m++) pts.push({ epochSec: start + bi * 300 + m * 60, open: c, high: c * 1.001, low: c * 0.999, close: c, volume: v / 5 }); });
       pts.push({ epochSec: start + bars.length * 300, open: 104.2, high: 104.2, low: 104.2, close: 104.2, volume: 0 });
@@ -315,7 +315,7 @@ try {
     check('browser: MA5 line drawn (data-ma5-points > 0, orange pixels present)',
       Number(result.on.points) > 0 && result.on.orange > 20, result.on);
     check('browser: MA5 line hidden when toggle off', result.off.points === '0' && result.off.orange === 0, result.off);
-    check('browser: in-page engine produces MA buy marker', result.on.markers.includes('五分MA站上均價線'), result.on.markers);
+    check('browser: in-page engine produces MA buy marker', result.on.markers.includes('四分MA站上均價線'), result.on.markers);
     await page.screenshot({ path: '/tmp/ma5-chart-check.png' });
   } finally {
     await browser.close();

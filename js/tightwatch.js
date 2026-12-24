@@ -82,7 +82,7 @@
           (snap.prevClose != null && snap.prevClose >= snap.ma10Price);
         if (!wasAbove) continue;
         push('DOWN', 'ma10', '跌破十日線',
-          '跌破十日線 ' + fmtPrice(snap.ma10Price) + '（連續兩根5分K收在十日線下，價 ' + fmtPrice(bars[i].close) + '）',
+          '跌破十日線 ' + fmtPrice(snap.ma10Price) + '（連續兩根4分K收在十日線下，價 ' + fmtPrice(bars[i].close) + '）',
           bars[i].close, bars[i].endEpoch);
         break;
       }

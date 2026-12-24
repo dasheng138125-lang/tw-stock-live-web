@@ -274,7 +274,7 @@
       if (!show) {
         opts.listEl.innerHTML = '<div class="note">盤中訊號標記已關閉（虛擬參考・非投資建議）</div>';
       } else if (!signals.length) {
-        opts.listEl.innerHTML = '<div class="note">今日盤中訊號：尚無確認訊號（09:00–09:25 一分K開盤搶先、09:25後五分K確認、不重繪・虛擬參考）</div>';
+        opts.listEl.innerHTML = '<div class="note">今日盤中訊號：尚無確認訊號（09:00–09:25 一分K開盤搶先、09:25後四分K確認、不重繪・虛擬參考）</div>';
       } else {
         // Range-bound washout summary: ≥4 direction alternations inside a
         // <1.5% day range means the crosses are noise, not setups — say so
@@ -1558,7 +1558,7 @@
   }
   function gapCellHtml(gap) {
     const sweet = Math.abs(gap) >= D.GAP_SWEET_MIN_PCT && Math.abs(gap) <= D.GAP_SWEET_MAX_PCT;
-    return '<div class="s-gap' + (sweet ? ' sweet' : '') + '" title="五分MA5與均價線開口' +
+    return '<div class="s-gap' + (sweet ? ' sweet' : '') + '" title="四分MA5與均價線開口' +
       (sweet ? '（0.4–1.5% 剛打開甜蜜帶）' : '') + '"><div class="g ' + (gap > 0 ? 'up' : 'down') + '">' +
       (gap > 0 ? '+' : '') + gap.toFixed(2) + '%</div><div class="gl">開口' + (sweet ? '・甜蜜帶' : '') + '</div></div>';
   }
@@ -4472,7 +4472,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       if (note) {
         note.textContent = points && points.length
           ? (dateIso === D.todayIso() ? '今日盤中走勢' : Fmt.mmdd(dateIso) + ' 盤中走勢' +
-              (inSession() ? '（今日分時資料更新中）' : '')) + '・藍線為均價線（VWAP）・橘線為五分MA5（訊號開啟時）・下方為每分鐘成交量・黃▼=攻擊量'
+              (inSession() ? '（今日分時資料更新中）' : '')) + '・藍線為均價線（VWAP）・橘線為四分MA5（訊號開啟時）・下方為每分鐘成交量・黃▼=攻擊量'
           : '尚無分時資料';
       }
     };
@@ -5058,7 +5058,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.102（2026-12-24）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.103（2026-12-24）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

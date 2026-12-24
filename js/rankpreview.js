@@ -3,7 +3,7 @@
    replaces the sticky hover preview panel. ≥1024px only, mobile
    unchanged. Left side of each row unchanged （名稱/當日K棒/近3月/開口/
    價格/評分）; right side of EACH ranking row gets a mini 今日走勢 box
-   (price line + VWAP + 五分MA5) with buy/sell markers as colored dots
+   (price line + VWAP + 四分MA5) with buy/sell markers as colored dots
    (user: text labels too small — 紅買點/淺紅搶買/橘加碼買/綠賣點/
    淺綠縮賣/灰洗盤・觀察）, legend once above the list. 22:39 resize:
    chart ~half width (cap 290px), freed right space lists today's
@@ -244,7 +244,7 @@
       }
     }
     line(b => b.vwap, '#4da3ff', 1.2);   // 均價線
-    line(b => b.ma5, '#f0883e', 1.2);    // 五分MA5
+    line(b => b.ma5, '#f0883e', 1.2);    // 四分MA5
     ctx.lineWidth = 1.8;
     for (let i = 1; i < bars.length; i++) {
       ctx.strokeStyle = bars[i].close >= prev ? '#F85149' : '#3FB950'; ctx.beginPath();
@@ -320,7 +320,7 @@
       lg.innerHTML = '<span>今日走勢</span>' + DOTS.map(d =>
         '<span><i style="background:' + d[1] + '"></i>' + d[0] + '</span>').join('') +
         '<span><i style="background:#4da3ff;border-radius:2px;height:3px"></i>均價線</span>' +
-        '<span><i style="background:#f0883e;border-radius:2px;height:3px"></i>五分MA5</span>' +
+        '<span><i style="background:#f0883e;border-radius:2px;height:3px"></i>四分MA5</span>' +
         '<span><i style="background:rgba(77,163,255,.75);border-radius:1px;width:3px;height:9px"></i>量</span>' +
         '<span><i style="background:rgba(248,81,73,.95);border-radius:1px;width:3px;height:9px"></i>紅量=攻擊量</span>';
       list.parentNode.insertBefore(lg, list);

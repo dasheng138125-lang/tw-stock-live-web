@@ -50,12 +50,12 @@
 //     original signal time/price stay on the marker. Non-upgraded range
 //     signals stay dimmed/silent (2317's 09:20 sell had no follow-through).
 //
-// MA5×VWAP cross (user 2026-12-21 20:28 「用5分K的MA5做」 — compare the
+// MA5×VWAP cross (user 2026-12-21 20:28 「用4分K的MA5做」 — compare the
 // 5-min MA5 with 均價線 to find today's buy points):
 // (i) MA5_5m = mean of the last 5 completed 5-min closes (aggregate
-//     carries ma5 per bar). 五分MA站上均價線 fires when MA5 crosses from
+//     carries ma5 per bar). 四分MA站上均價線 fires when MA5 crosses from
 //     ≤VWAP to >VWAP on a completed bar (needs a previous MA5, so the
-//     earliest cross is the 09:30 bar); 五分MA跌破均價線 mirrors it. The
+//     earliest cross is the 09:30 bar); 四分MA跌破均價線 mirrors it. The
 //     current close must also sit on the signal's side of VWAP (a buy
 //     whose price already fell back below the average cost is not a buy).
 // (j) same gates as the price crosses, with distances measured on MA5 vs
@@ -66,7 +66,7 @@
 //     signal's upgrade watch), tech-only notifications, buy R:R<1
 //     list-only downgrade, replay convergence, 緊盯 eligibility.
 // Early lane 開盤搶先 (user 2026-12-22: 「前面的空窗期用一分K，後面
-// 25分用五分K，這樣來輔佐」 — 4979 spiked 09:18–09:24, first 5-min
+// 25分用四分K，這樣來輔佐」 — 4979 spiked 09:18–09:24, first 5-min
 // buy only 09:25 @322 near the top): 1-min bars cover ONLY 09:00–09:25,
 // then the 5-min engine takes over unchanged. Opt-in via
 // {earlyLane:true} so paper validation A/C keep their exact rules.
@@ -83,7 +83,7 @@
 // Top200 replay (n=78, win 33%, avg +0.36% net, entry 0.60% cheaper
 // than first 5-min buy; 4979 09:19 @304.5 vs 09:25 @322).
 // Handoff: a same-side 5-min signal within 35 min after an early
-// marker merges into it as 五分確認 (no double notify); opposite
+// marker merges into it as 四分確認 (no double notify); opposite
 // 5-min signals still stand (exit logic). Notification: attack
 // volume + tech-only (mergeSignals; R:R gate removed 2026-12-23 —
 // morning chances fleeting, R:R shown not gating), once/stock/day;
@@ -135,7 +135,7 @@
 // (k) confirmation merge: an MA cross within 30 min after a same-side
 //     price cross （站上/跌破均價線、回測均價線守住） confirms that marker
 //     instead of notifying twice — the price-cross marker gains
-//     maConfirmedEpochSec/maConfirmedPrice and a 「五分MA確認」 reason
+//     maConfirmedEpochSec/maConfirmedPrice and a 「四分MA確認」 reason
 //     note; if the price cross was range-classified and the MA cross is
 //     not, the marker upgrades to quality='ma-confirmed' and notifies
 //     from the MA bar. With no recent price cross, the MA cross notifies
@@ -144,7 +144,7 @@
 //     generates MA candidates only (pure MA strategy backtest).
 (function (global) {
   'use strict';
-  const BUCKET_SEC = 300;
+  const BUCKET_SEC = 240; // 4-min K trial (user 2026-12-24 「直接改四分K試試」; was 300)
   const MAX_PER_SIDE = 6;
   const DEDUPE_SEC = 900;
   const HYSTERESIS_SEC = 1200;
@@ -172,7 +172,7 @@
     return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
   }
   const PRICE_CROSS_TYPES = ['站上均價線', '跌破均價線', '回測均價線守住'];
-  const MA_CROSS_TYPES = ['五分MA站上均價線', '五分MA跌破均價線'];
+  const MA_CROSS_TYPES = ['四分MA站上均價線', '四分MA跌破均價線'];
   const VWAP_CROSS_TYPES = PRICE_CROSS_TYPES.concat(MA_CROSS_TYPES);
   const BREAKOUT_TYPES = ['開盤區間突破', '爆量突破', '跌破開盤低點'];
   const MA_CONFIRM_SEC = 1800;
@@ -272,8 +272,8 @@
     return pendingBuy ? (p.close < p.vwap && b.close < b.vwap) : (p.close > p.vwap && b.close > b.vwap);
   }
   function confirmNote(buy, mult) {
-    return buy ? '；加強確認：連續兩根5分K站上均價線，' + fmtMult(mult)
-               : '；加強確認：連續兩根5分K跌破均價線，' + fmtMult(mult);
+    return buy ? '；加強確認：連續兩根4分K站上均價線，' + fmtMult(mult)
+               : '；加強確認：連續兩根4分K跌破均價線，' + fmtMult(mult);
   }
   // Directional distance beyond VWAP (fraction): positive = close is on
   // the signal's side of VWAP by that much.
@@ -446,8 +446,8 @@
       marker.notifyEligible = true;
       marker.confirmedEpochSec = ma.epochSec;
     }
-    if (!marker.reason.includes('五分MA確認')) {
-      marker.reason += '；五分MA確認（' + hmOf(ma.epochSec, sessionStartEpoch) +
+    if (!marker.reason.includes('四分MA確認')) {
+      marker.reason += '；四分MA確認（' + hmOf(ma.epochSec, sessionStartEpoch) +
         ' MA5 ' + fmtPrice(ma.ma5) + '、均價線 ' + fmtPrice(ma.vwap) + '）';
     }
     if (finalized && marker.rangeBound) marker.reason += suffix;
@@ -575,7 +575,7 @@
             '，均價線 ' + fmtPrice(vw[i]) + '，3分鐘動能 ' + (mom * 100).toFixed(1) +
             '%，量比 ' + volMult.toFixed(1) + '×' +
             (projVolRatio != null ? '，預估量約昨日 ' + projVolRatio.toFixed(1) + ' 倍（攻擊量）' : '') +
-            '（開盤搶先・1分K，09:25後以五分K確認）'
+            '（開盤搶先・1分K，09:25後以四分K確認）'
         });
         break; // first per side per day
       }
@@ -585,7 +585,7 @@
 
   // Handoff at 09:25: a same-side 5-min signal within 35 min after an
   // early marker is its confirmation, not a second signal — merge it
-  // into the early marker （五分確認 note, no double notify). Opposite
+  // into the early marker （四分確認 note, no double notify). Opposite
   // signals and later same-side signals stand on their own.
   function mergeEarlyHandoff(markers, sessionStartEpoch) {
     const sorted = (markers || []).slice().sort((a, b) => a.epochSec - b.epochSec);
@@ -601,8 +601,8 @@
         if (target && !flipped) {
           target.fiveConfirmedEpochSec = m.epochSec;
           target.fiveConfirmedPrice = m.price;
-          if (!target.reason.includes('五分確認')) {
-            target.reason += '；五分確認（' + hmOf(m.epochSec, sessionStartEpoch) +
+          if (!target.reason.includes('四分確認')) {
+            target.reason += '；四分確認（' + hmOf(m.epochSec, sessionStartEpoch) +
               ' ' + m.type + ' 價 ' + fmtPrice(m.price) + '）';
           }
           continue;
@@ -639,7 +639,7 @@
         m.quality = 'gap-flat';
         m.notifyEligible = false;
         if (!m.reason.includes('開口未擴大')) {
-          m.reason += '；開口未擴大・洗盤（五分MA5與均價線開口 ' + gap[i].toFixed(2) + '%，重複買點效率低）';
+          m.reason += '；開口未擴大・洗盤（四分MA5與均價線開口 ' + gap[i].toFixed(2) + '%，重複買點效率低）';
         }
       }
     }
@@ -673,7 +673,7 @@
             price: bars[i].close, volMult: bars[i].volMult, strength: 1.0,
             notifyEligible: false, quality: 'gap-watch',
             ma5: bars[i].ma5, vwap: bars[i].vwap, gapPct: gap[i], gapPeakPct: legPeak,
-            reason: '五分MA5與均價線開口自峰值 ' + legPeak.toFixed(2) + '% 收窄至 ' +
+            reason: '四分MA5與均價線開口自峰值 ' + legPeak.toFixed(2) + '% 收窄至 ' +
               gap[i].toFixed(2) + '%，先觀察是否續縮（未確認賣出）'
           });
         }
@@ -683,7 +683,7 @@
             (bars[i].close < bars[i].ma5 || gap[i] <= 0)) {
           exitFired = true;
           legActive = false;
-          const note = '五分MA5與均價線開口自峰值 ' + legPeak.toFixed(2) + '% 縮小至 ' +
+          const note = '四分MA5與均價線開口自峰值 ' + legPeak.toFixed(2) + '% 縮小至 ' +
             gap[i].toFixed(2) + '%（MA5 ' + fmtPrice(bars[i].ma5) + '、均價線 ' +
             fmtPrice(bars[i].vwap) + '），趨勢轉弱賣出參考';
           const sameBarSell = sorted.find(m => !m.buy && m.epochSec === barEnd);
@@ -707,7 +707,7 @@
       if (gap[i] >= GAP_EXPAND_PCT && gap[i] > gap[i - 1] && gap[i - 1] > gap[i - 2] &&
           gap[i] >= legMax - 1e-9 && bars[i].close > bars[i].vwap) {
         armed = false;
-        const note = '五分MA5與均價線開口擴大至 ' + gap[i].toFixed(2) + '%（MA5 ' +
+        const note = '四分MA5與均價線開口擴大至 ' + gap[i].toFixed(2) + '%（MA5 ' +
           fmtPrice(bars[i].ma5) + '、均價線 ' + fmtPrice(bars[i].vwap) + '），趨勢轉強加碼參考';
         // Same-bar ordinary buy: annotate it instead of a duplicate marker.
         const sameBar = sorted.find(m => m.buy && !m.early && m.epochSec === barEnd);
@@ -783,7 +783,7 @@
         if (!prevPathA && b2.vwap != null && b2.close <= b2.vwap &&
             prev.close > prevVwap && b.close > vwap && vwap > prevVwap && (mult || 0) >= 0.8) {
           cands.push(M(true, '站上均價線',
-            '站上均價線 ' + fmtPrice(vwap) + ' 後連續兩根5分K守住且均價線上揚，' + fmtMult(mult),
+            '站上均價線 ' + fmtPrice(vwap) + ' 後連續兩根4分K守住且均價線上揚，' + fmtMult(mult),
             (mult || 0.8) + 0.5, true));
         }
       }
@@ -823,7 +823,7 @@
         if (!prevPathA && b2.vwap != null && b2.close >= b2.vwap &&
             prev.close < prevVwap && b.close < vwap && (mult || 0) >= 0.8) {
           cands.push(M(false, '跌破均價線',
-            '跌破均價線 ' + fmtPrice(vwap) + ' 後連續兩根5分K未收回，' + fmtMult(mult),
+            '跌破均價線 ' + fmtPrice(vwap) + ' 後連續兩根4分K未收回，' + fmtMult(mult),
             (mult || 0.8) + 0.5, true));
         }
       }
@@ -832,22 +832,22 @@
       }
       } // !onlyMaCross
 
-      // ---- 五分MA5 × 均價線交叉 (i) ----
+      // ---- 四分MA5 × 均價線交叉 (i) ----
       // Cross needs a previous MA5, so the earliest MA signal is the
       // 09:30 bar (6th bar). The close must also be on the signal side.
       if (maCrossEnabled && i >= 5 && prev && b.ma5 != null && prev.ma5 != null &&
           vwap != null && prevVwap != null) {
         if (prev.ma5 <= prevVwap && b.ma5 > vwap && b.close > vwap) {
-          const mc = M(true, '五分MA站上均價線',
-            '五分MA5 ' + fmtPrice(b.ma5) + ' 站上均價線 ' + fmtPrice(vwap) + '，' + fmtMult(mult),
+          const mc = M(true, '四分MA站上均價線',
+            '四分MA5 ' + fmtPrice(b.ma5) + ' 站上均價線 ' + fmtPrice(vwap) + '，' + fmtMult(mult),
             1.0 + Math.min(2, Math.abs(maDist(b, true) || 0) * 100) + (mult || 0) * 0.2);
           mc.ma5 = b.ma5; mc.vwap = vwap;
           mc.maVwapDistPct = (maDist(b, true) || 0) * 100;
           cands.push(mc);
         }
         if (prev.ma5 >= prevVwap && b.ma5 < vwap && b.close < vwap) {
-          const mc = M(false, '五分MA跌破均價線',
-            '五分MA5 ' + fmtPrice(b.ma5) + ' 跌破均價線 ' + fmtPrice(vwap) + '，' + fmtMult(mult),
+          const mc = M(false, '四分MA跌破均價線',
+            '四分MA5 ' + fmtPrice(b.ma5) + ' 跌破均價線 ' + fmtPrice(vwap) + '，' + fmtMult(mult),
             1.0 + Math.min(2, Math.abs(maDist(b, false) || 0) * 100) + (mult || 0) * 0.2);
           mc.ma5 = b.ma5; mc.vwap = vwap;
           mc.maVwapDistPct = (maDist(b, false) || 0) * 100;
@@ -963,8 +963,8 @@
           // by the time the guard clears).
           const baseCand = MA_CROSS_TYPES.includes(p.cand.type)
             ? Object.assign({}, p.cand, { reason: p.buy
-                ? '五分MA5 ' + fmtPrice(b.ma5) + ' 站上均價線 ' + fmtPrice(b.vwap) + '，' + fmtMult(b.volMult)
-                : '五分MA5 ' + fmtPrice(b.ma5) + ' 跌破均價線 ' + fmtPrice(b.vwap) + '，' + fmtMult(b.volMult) })
+                ? '四分MA5 ' + fmtPrice(b.ma5) + ' 站上均價線 ' + fmtPrice(b.vwap) + '，' + fmtMult(b.volMult)
+                : '四分MA5 ' + fmtPrice(b.ma5) + ' 跌破均價線 ' + fmtPrice(b.vwap) + '，' + fmtMult(b.volMult) })
             : p.cand;
           const pushed = Object.assign({}, p.cand, {
             epochSec: b.endEpoch, price: b.close, volMult: b.volMult,
@@ -1005,7 +1005,7 @@
   // lanes away from the point × horizontal shifts, plus a beside-
   // the-point fallback for points at the plot edge) are scored:
   // chip overlap and wrong-side placement are near-forbidden,
-  // reserved label rects （均價線/五分MA5 legend, 高/低 labels) are
+  // reserved label rects （均價線/四分MA5 legend, 高/低 labels) are
   // avoided, then nearest to the anchor wins. Anchors/reserved are
   // in plot coordinates. Mirror: MinuteMath.layoutMarkerChips.
   function layoutMarkerChips(anchors, plotW, priceH, anchorGap, gap, reserved) {
@@ -1106,7 +1106,7 @@
         opts.prevClose != null ? opts.prevClose : null,
         opts.prevDayVolumeLots, opts.attackRatio);
       // Prefer the prefix-computed early marker when present (it may
-      // already carry the 五分確認 note); add any the prefixes missed
+      // already carry the 四分確認 note); add any the prefixes missed
       // (early bars before the first 4-bar prefix closes).
       for (const e of early) {
         if (!merged.some(m => m.early && m.buy === e.buy)) merged.push(e);
@@ -1252,7 +1252,7 @@
         if (r.upgradedEpochSec != null) prev.upgradedEpochSec = r.upgradedEpochSec;
         if (r.upgradedPrice != null) prev.upgradedPrice = r.upgradedPrice;
         // MA confirmation fields ride along silently: an already-listed
-        // normal price cross gaining 五分MA確認 must not toast twice.
+        // normal price cross gaining 四分MA確認 must not toast twice.
         if (r.maConfirmedEpochSec != null) prev.maConfirmedEpochSec = r.maConfirmedEpochSec;
         if (r.maConfirmedPrice != null) prev.maConfirmedPrice = r.maConfirmedPrice;
         if (r.ma5 != null) prev.ma5 = r.ma5;
@@ -1275,7 +1275,7 @@
     return hm + ' ' + side + '・' + m.type + '・價 ' + fmtPrice(m.price) + '・' + m.reason;
   }
 
-  const api = { compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, applyGapLane, layoutMarkerChips, describe, fmtPrice, fmtMult, paceFractionAtMinute, EARLY_ATTACK_RATIO, EARLY_SELL_ENABLED,
+  const api = { BUCKET_SEC, compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, applyGapLane, layoutMarkerChips, describe, fmtPrice, fmtMult, paceFractionAtMinute, EARLY_ATTACK_RATIO, EARLY_SELL_ENABLED,
     WHIPSAW_SEC, WHIPSAW_VOL_MULT, WHIPSAW_VWAP_DIST, RANGE_PCT_MAX, RANGE_VWAP_DIST, BREAKOUT_BEYOND, UPGRADE_WINDOW_SEC, UPGRADE_MOVE, MA_CONFIRM_SEC, EARLY_END_SEC, EARLY_HANDOFF_SEC, EARLY_TYPES, GAP_EXPAND_PCT, GAP_REARM_PCT, GAP_FLAT_MIN_PCT, GAP_NEAR_HIGH_PP, GAP_EXPAND_TYPE, GAP_EXIT_TYPE, GAP_WATCH_TYPE, GAP_WATCH_PEAK_FRAC, GAP_EXIT_PEAK_FRAC, GAP_EXIT_MAX_PCT, rangeThresholdPct, VWAP_CROSS_TYPES, PRICE_CROSS_TYPES, MA_CROSS_TYPES, BREAKOUT_TYPES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.IntradaySignals = api;
