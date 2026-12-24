@@ -812,10 +812,40 @@
       if (prior.length < 4) return false;
       const sorted = prior.slice().sort((a, c) => a - c);
       const med = sorted[Math.floor(sorted.length / 2)];
-      return med > 0 && b.volume >= ATTACK_VOL_RATIO * med;
+      return med > 0 && (b.projVolume || b.volume) >= ATTACK_VOL_RATIO * med;
     });
   }
-  function applyAttackBreakout(markers, bars) {
+  function applyAttackBreakout(markers, barsIn, points, sessionStartEpoch) {
+    // Intrabar early trigger (user 2026-12-25 01:47, 盟立 at ceiling
+    // too late): don't wait for the 4-min bucket to close. Append a
+    // partial bar from the unclosed bucket (projected volume pace,
+    // estimated MA5/VWAP) so the FIRST attack-volume bar fires as
+    // soon as price approaches/breaks the range with gap positive+
+    // widening; heavy 連續 alert still confirms on the second bar.
+    let bars = barsIn;
+    const pts = (points || []).filter(p => p.close > 0).slice().sort((a, b) => a.epochSec - b.epochSec);
+    if (pts.length && barsIn.length && sessionStartEpoch != null) {
+      const lastBar = barsIn[barsIn.length - 1];
+      const partial = pts.filter(p => p.epochSec >= lastBar.endEpoch);
+      if (partial.length) {
+        const start = lastBar.endEpoch;
+        const elapsedMin = Math.min(4, Math.max(1, partial.length));
+        const cumVol = partial.reduce((sum, p) => sum + (p.volume || 0), 0);
+        let pv = 0, vv = 0;
+        for (const p of pts) if (p.volume > 0) { pv += ((p.high + p.low + p.close) / 3) * p.volume; vv += p.volume; }
+        const close = partial[partial.length - 1].close;
+        const prevCloses = barsIn.slice(-4).map(x => x.close);
+        bars = barsIn.concat([{
+          startEpoch: start, endEpoch: partial[partial.length - 1].epochSec,
+          open: partial[0].close, high: Math.max(...partial.map(p => p.high)),
+          low: Math.min(...partial.map(p => p.low)), close,
+          volume: cumVol, projVolume: cumVol * 4 / elapsedMin,
+          vwap: vv > 0 ? pv / vv : lastBar.vwap,
+          ma5: prevCloses.length === 4 ? (prevCloses.reduce((a, c) => a + c, 0) + close) / 5 : null,
+          volMult: null, partial: true
+        }]);
+      }
+    }
     const attack = attackBarFlags(bars);
     const out = (markers || []).slice();
     let lastFireIdx = -Infinity;
@@ -861,10 +891,10 @@
       // on attack-volume breakout (精誠 10:20 gap -1.33% blocked;
       // 定穎 3715 -0.15% at 11:56 delays to 12:00 +0.04% widening).
       if (!(g0 != null && g1 != null && g0 > 0 && g0 > g1)) continue;
-      if (!(hi > 0) || (b.close <= hi * (1 + ATTACK_BREAK_BEYOND) && !gapStarting)) continue;
+      if (!(hi > 0) || (b.close <= hi * (1 + ATTACK_BREAK_BEYOND) && !gapStarting && !(b.partial && b.close > hi))) continue;
       if ((hi - lo) / b.close > ATTACK_CONSOL_RANGE_MAX) continue;
       const streak = [i - 2, i - 1, i, i + 1].filter(j => j >= 0 && j < bars.length && attack[j]).length;
-      const note = (gapStarting && b.close <= hi * (1 + ATTACK_BREAK_BEYOND) ? '開口剛擴大＋攻擊量逼近整理高點 ' : '攻擊量突破整理高點 ') + fmtPrice(hi) + '（近' + (ATTACK_CONSOL_BARS * 4) +
+      const note = (b.close <= hi * (1 + ATTACK_BREAK_BEYOND) ? '開口擴大＋攻擊量逼近整理高點 ' : '攻擊量突破整理高點 ') + fmtPrice(hi) + '（近' + (ATTACK_CONSOL_BARS * 4) +
         '分鐘整理 ' + fmtPrice(lo) + '–' + fmtPrice(hi) + '），' + fmtMult(b.volMult) +
         (streak >= 2 ? '，連續攻擊量' : '');
       if (legFired) {
@@ -881,12 +911,28 @@
         }
         continue;
       }
+      // Intrabar refinement: marker at the FIRST minute inside the
+      // bucket where price reached the range high area on attack pace,
+      // not the bucket-close price (盟立 183 close vs ~181.5 cross).
+      let fireEpoch = b.endEpoch, firePrice = b.close;
+      const bucketPts = pts.filter(p => p.epochSec >= (b.startEpoch || b.endEpoch - BUCKET_SEC) && p.epochSec < (b.startEpoch || b.endEpoch - BUCKET_SEC) + BUCKET_SEC);
+      let cum = 0;
+      for (let k = 0; k < bucketPts.length; k++) {
+        cum += bucketPts[k].volume || 0;
+        const pace = cum * 4 / (k + 1);
+        const prior = bars.slice(Math.max(1, i - 12), i).map(x => x.volume).filter(v => v > 0).sort((a, c) => a - c);
+        const med = prior.length >= 4 ? prior[Math.floor(prior.length / 2)] : 0;
+        if (bucketPts[k].close >= hi * 0.995 && med > 0 && pace >= ATTACK_VOL_RATIO * med) {
+          fireEpoch = bucketPts[k].epochSec; firePrice = bucketPts[k].close; break;
+        }
+      }
       const near = out.filter(m => m.buy && Math.abs(m.epochSec - b.endEpoch) <= BUCKET_SEC)
         .sort((x, y) => Math.abs(x.epochSec - b.endEpoch) - Math.abs(y.epochSec - b.endEpoch))[0];
       lastFireIdx = i;
       legFired = true;
       belowVwapRun = 0;
       if (near) {
+        if (fireEpoch < near.epochSec) { near.epochSec = fireEpoch; near.price = firePrice; }
         near.attackBreakout = true;
         near.attackStreak = streak >= 2;
         near.attackBars = streak;
@@ -901,9 +947,9 @@
         if (!near.reason.includes('攻擊量突破整理')) near.reason += '；' + note;
       } else {
         out.push({
-          epochSec: b.endEpoch, buy: true, type: ATTACK_BREAKOUT_TYPE,
+          epochSec: fireEpoch, buy: true, type: ATTACK_BREAKOUT_TYPE,
           attackBreakout: true, attackStreak: streak >= 2, attackBars: streak,
-          consolHigh: hi, price: b.close, volMult: b.volMult, strength: 3.0,
+          consolHigh: hi, price: firePrice, volMult: b.volMult, strength: 3.0,
           notifyEligible: true, quality: 'attack-breakout',
           ma5: b.ma5, vwap: b.vwap, reason: note
         });
@@ -1178,7 +1224,7 @@
       mergeMaConfirmations(accepted, sessionStartEpoch), bars, sessionStartEpoch));
     const combined = !earlyLane ? fiveMin : mergeEarlyHandoff(
       earlyMarkers(points, sessionStartEpoch, prevClose, opts && opts.prevDayVolumeLots, opts && opts.attackRatio).concat(fiveMin), sessionStartEpoch);
-    return gapLane ? applyAttackBreakout(applyGapLane(applyGapFlip(combined, bars), bars, sessionStartEpoch), bars) : combined;
+    return gapLane ? applyAttackBreakout(applyGapLane(applyGapFlip(combined, bars), bars, sessionStartEpoch), bars, points, sessionStartEpoch) : combined;
   }
 
   // Marker chip layout (user 2026-12-23 「標記都擠在一起，不知道哪邊
