@@ -30,7 +30,8 @@ ok(chart.includes("data-prev-limit-arrow"), 'arrow stamp');
 ok(chart.includes("'down', 28)") && chart.includes("'up', 28)"), 'detail daily-K arrow moderate 28px');
 ok(chart.includes('shaftHalf') && chart.includes('headHalf'), 'thick shaft+head arrow shape');
 ok(chart.includes("ctx.strokeStyle = '#fff'") && chart.includes("ctx.strokeStyle = '#111'"), 'white+black outline');
-ok(chart.includes("'down', 20)") && chart.includes("'down', 18)"), 'ranking mini/day arrows enlarged');
+ok(chart.includes('drawPrevLimitTriangle'), 'ranking small triangle only');
+ok(!chart.includes("'down', 20)") && !chart.includes("'down', 18)"), 'no big arrow on ranking rows');
 ok(chart.indexOf('const pla = plaMain') > chart.indexOf('// period high/low markers'), 'detail arrow drawn last on main pane');
 // red/green warning arrow (2026-12-24 13:45)
 

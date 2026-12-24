@@ -47,6 +47,20 @@
     ctx.strokeStyle = '#111'; ctx.lineWidth = Math.max(1.5, s2 * 0.07); ctx.stroke();
     ctx.restore();
   }
+  // Ranking rows: small triangle only (user 2026-12-24 13:58:
+  // big arrow on ranking today-candle too much; detail chart keeps
+  // the arrow). Tip at (x,y), ~11px, red ▲ up / green ▼ down.
+  function drawPrevLimitTriangle(ctx, x, y, dir) {
+    const hgt = 11, half = 6;
+    const yBase = dir === 'down' ? y - hgt : y + hgt;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(x, y); ctx.lineTo(x - half, yBase); ctx.lineTo(x + half, yBase);
+    ctx.closePath();
+    ctx.fillStyle = dir === 'down' ? '#00C853' : '#FF2D20'; ctx.fill();
+    ctx.strokeStyle = '#111'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.restore();
+  }
   // Which bar carries the arrow + direction. Must match the
   // 昨漲停/昨跌停 badge (app.js prevDayPctOf: the bar BEFORE the
   // quote day). Bug 2026-12-24 13:57 （光聖 6442, 昨跌停 -9.93%):
@@ -1069,8 +1083,8 @@
     const pla2 = plaMini;
     if (pla2 && pla2.idx >= startIdx) {
       const tb = all[pla2.idx], ax = Math.max(10, Math.min(w - 10, xOf(pla2.idx)));
-      if (pla2.dir === 'down') drawPrevLimitArrow(ctx, ax, Math.max(21, yOf(tb.high) - 2), 'down', 20);
-      else drawPrevLimitArrow(ctx, ax, Math.min(h - 21, yOf(tb.low) + 2), 'up', 20);
+      if (pla2.dir === 'down') drawPrevLimitTriangle(ctx, ax, Math.max(12, yOf(tb.high) - 2), 'down');
+      else drawPrevLimitTriangle(ctx, ax, Math.min(h - 12, yOf(tb.low) + 2), 'up');
       canvas.setAttribute('data-prev-limit-arrow', pla2.dir);
     } else canvas.removeAttribute && canvas.removeAttribute('data-prev-limit-arrow');
     stamp(vis.length, vis[vis.length - 1].date || '', maPts >= 2);
@@ -1111,8 +1125,8 @@
     ctx.fillRect(x - bodyW / 2, Math.min(yO, yC), bodyW, Math.max(1.6, Math.abs(yC - yO)));
     // Red/green prev-limit warning arrow over today's candle (ranking rows)
     const pl = opts && opts.prevLimit;
-    if (pl === 'down') { drawPrevLimitArrow(ctx, x, Math.max(19, yOf(hi0) - 2), 'down', 18); canvas.setAttribute('data-prev-limit-arrow', 'down'); }
-    else if (pl === 'up') { drawPrevLimitArrow(ctx, x, Math.min(h - 19, yOf(lo0) + 2), 'up', 18); canvas.setAttribute('data-prev-limit-arrow', 'up'); }
+    if (pl === 'down') { drawPrevLimitTriangle(ctx, x, Math.max(12, yOf(hi0) - 2), 'down'); canvas.setAttribute('data-prev-limit-arrow', 'down'); }
+    else if (pl === 'up') { drawPrevLimitTriangle(ctx, x, Math.min(h - 12, yOf(lo0) + 2), 'up'); canvas.setAttribute('data-prev-limit-arrow', 'up'); }
     else canvas.removeAttribute && canvas.removeAttribute('data-prev-limit-arrow');
     return true;
   }
