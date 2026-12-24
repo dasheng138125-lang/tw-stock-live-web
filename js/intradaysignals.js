@@ -1333,6 +1333,9 @@
   }
   function notificationLevel(r) {
     if (!r) return 'normal';
+    // Attack breakout outranks wash suppression (大聯大 10:52 量比5.2x
+    // was gray 開口未擴大 — never again).
+    if (r.attackBreakout && r.side === 'BUY') return r.tech === false ? 'lowRR' : 'normal';
     if (r.rangeBound || r.quality === 'range') return 'range';
     const rr = recordRR(r);
     // 開盤搶先 buys push with attack volume + tech ONLY. R:R gate
@@ -1354,8 +1357,6 @@
     if (r.early && r.side === 'SELL' && !EARLY_SELL_ENABLED) return 'range';
     // Gap lane: 開口未擴大 repeat buys are list-only （洗盤）; 開口擴大
     // second buys push only with R:R ≥2:1 (tech scope is upstream).
-    // 攻擊量突破整理 pushes tech-only, R:R exempt (entry fleeting).
-    if (r.attackBreakout && r.side === 'BUY') return r.tech === false ? 'lowRR' : 'normal';
     if (r.gapFlat) return 'lowRR';
     // 開口翻多 pushes tech-only, R:R exempt like 搶買 (flip is an early
     // chance; 風報比低 label still shown in list).

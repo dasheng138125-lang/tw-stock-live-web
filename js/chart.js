@@ -925,7 +925,7 @@
         const isGap = !!(a.m && a.m.gapExpand) && !(a.m.rangeBound || a.m.notifyEligible === false);
         const isGapFlip = !!(a.m && a.m.gapFlip) && !(a.m.rangeBound || a.m.notifyEligible === false);
         const isGapExit = !!(a.m && a.m.gapExit) && !(a.m.rangeBound || a.m.notifyEligible === false);
-        const color = (a.m && (a.m.rangeBound || a.m.notifyEligible === false)) ? '#7d838d' : (isGapFlip ? '#d6336c' : (isGap ? '#e8590c' : (isGapExit ? '#69db7c' : (isEarly ? (a.buy ? '#f3b3ae' : '#a9dcb2') : (a.buy ? UP : DOWN)))));
+        const color = (a.m && !a.m.attackBreakout && (a.m.rangeBound || a.m.notifyEligible === false)) ? '#7d838d' : (isGapFlip ? '#d6336c' : (isGap ? '#e8590c' : (isGapExit ? '#69db7c' : (isEarly ? (a.buy ? '#f3b3ae' : '#a9dcb2') : (a.buy ? UP : DOWN)))));
         const ax = a.x + padL, ay = a.y + padT;
         // leader line when the chip was staggered away from its point
         const chipCx = c.left + c.width / 2;
