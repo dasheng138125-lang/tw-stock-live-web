@@ -68,8 +68,13 @@
     ['買點', '#d73a31'], ['搶買', '#f3b3ae'], ['加碼買', '#f0883e'], ['翻多', '#d6336c'],
     ['賣點', '#2ea043'], ['縮賣', '#7ee2a0'], ['洗盤/觀察', '#8b949e'], ['突破買', '#F85149'],
   ];
+  // Exact 突破買 only (user 2026-12-25, 矽力 6415): the attack-
+  // breakout flag is also merged onto a nearby buy marker (翻多/
+  // 站上均價線/爆量突破…) — those keep their own kind/dot, never
+  // the red ▲ triangle. Triangle = type 攻擊量突破整理 exactly.
+  const isBreakoutBuy = s => !!(s && s.attackBreakout && s.type === '攻擊量突破整理');
   function sigKind(s) {
-    if (s.attackBreakout) return '突破買';
+    if (isBreakoutBuy(s)) return '突破買';
     const t = s.type || '', r = s.reason || '';
     if (s.gapWatch || t.includes('開口收窄')) return '洗盤/觀察';
     if (s.rangeBound || s.gapFlat || s.quality === 'range' || s.quality === 'gap-flat' ||
@@ -292,7 +297,7 @@
       const x = X(s.epochSec);
       const lp = linePriceAt(bars, s.epochSec);
       const y = Math.min(Math.max(Y(lp != null ? lp : s.price), 5), H - padB + 2);
-      if (s.attackBreakout) { breakouts.push({ x, y }); continue; }
+      if (isBreakoutBuy(s)) { breakouts.push({ x, y }); continue; }
       ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2);
       ctx.fillStyle = dotColor(kind); ctx.fill();
       ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 1; ctx.stroke();

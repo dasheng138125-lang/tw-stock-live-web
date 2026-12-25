@@ -14,6 +14,7 @@
 // v31: scan pool expanded 成交值 Top100 -> Top200 (user 2026-12-21 12:42) — 卡位提醒/penguin/大戶/每日精選 pools, ranking Top 200, quote batches <=40 paced, pool cache size-guarded so a Top100 cache never poses as Top200; today's picks archive untouched (wider pool from next recompute).
 // v30: intraday signal quality gate (user 2026-12-21) — 30-min whipsaw guard (vol ≥2.5× + ≥0.3% beyond VWAP), range-bound （盤整洗盤） markers dimmed and excluded from notifications, buy R:R <1:1 list-only （風報比低， no badge/toast), range alternation summary on detail. (App wiring rode the v29 commit; v30 ships the engine/chart/css so caches refresh.)
 // v129: detail loading deadline + cache fallback labeled (user 2026-12-25 高力 stuck 載入中; TWSE month fetch 6s, retry parallel cap6, insti 6s, openDetail 25s guard).
+// v158: red ▲ triangle ONLY exact 突破買 type 攻擊量突破整理 (矽力6415 merged-flag flip no triangle).
 // v157: attack volume = red bars only; red ▲ triangle only at 突破買 price (ranking mini + detail) (user 2026-12-25 correction).
 // v156: mobile ranking remove 昨收 + compact rows (user 2026-12-25).
 // v155: ranking mini chart attack-volume red ▲ triangle under bar (user 2026-12-25, mini too small).
@@ -77,11 +78,11 @@
 // v35: range-signal breakout upgrade (user 2026-12-21 15:17, 2317 09:45 cross was the real 卡位 entry buried by the range gate) — time-scaled range threshold (1.0%/1.2%/1.5%) + follow-through upgrade (≥1% within 60 min without a VWAP give-back → breakout-confirmed, notifies from the upgrade bar).
 // v34: rebrand to 達達即時看盤 + SEO (user 2026-12-21) — title/meta/OG/JSON-LD, robots.txt + sitemap.xml, noscript intro; URL unchanged.
 // v32: post-close K-bar bridge + close-bar cache (user 2026-12-21 14:15) — after 13:30 today's candle no longer vanishes while STOCK_DAY lags: synthesized from the quote OHLC, persisted to localStorage, replaced by the official bar on arrival; bars cache no longer freezes on savedDate===today.
-const CACHE = 'twstock-web-v157';
+const CACHE = 'twstock-web-v158';
 const SHELL = [
   './', './index.html', './css/app.css?v=102',
   './js/indicators.js?v=62', './js/score.js?v=62', './js/verdict.js?v=62', './js/livejudge.js?v=63', './js/intradaysignals.js?v=77', './js/tightwatch.js?v=63',
-  './js/weeklypicks.js?v=62', './js/paper.js?v=63', './js/data.js?v=72', './js/forecast.js?v=3', './js/chart.js?v=106', './js/app.js?v=123', './js/rankpreview.js?v=17',
+  './js/weeklypicks.js?v=62', './js/paper.js?v=63', './js/data.js?v=72', './js/forecast.js?v=3', './js/chart.js?v=107', './js/app.js?v=124', './js/rankpreview.js?v=18',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
   './data/sector_map.json?v=55', './data/industry_map.json?v=55', './data/tdcc-snapshot.json?v=55', './data/index-bars.json?v=78', './manifest.webmanifest'
 ];

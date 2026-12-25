@@ -993,8 +993,11 @@
     if (markers.length && global.IntradaySignals) {
       ctx.font = 'bold 10px sans-serif';
       const anchors = markers.map(m => {
-        const label = opts.indexMode ? (m.buy ? '轉強' : '轉弱') : (m.attackBreakout ? '突破買' : (m.gapFlip ? '翻多' : (m.gapExpand ? '加碼買' : (m.gapExit ? '縮賣' : (m.pullback ? '回檔' : (m.gapWatch ? '觀察' : (m.early ? '搶買' : (m.buy ? '買' : '賣'))))))));
-        return { m, label, x: xOf(m.epochSec) - padL, y: yOf(m.price) - padT, buy: m.buy, chipW: ctx.measureText(label).width + 10, chipH: 15 };
+        // Exact 突破買 only (矽力 6415): merged-flag markers （翻多 etc.)
+        // keep their own label/dot; ▲ only for 攻擊量突破整理 type.
+        const isBreakoutBuy = !!(m.attackBreakout && m.type === '攻擊量突破整理');
+        const label = opts.indexMode ? (m.buy ? '轉強' : '轉弱') : (isBreakoutBuy ? '突破買' : (m.gapFlip ? '翻多' : (m.gapExpand ? '加碼買' : (m.gapExit ? '縮賣' : (m.pullback ? '回檔' : (m.gapWatch ? '觀察' : (m.early ? '搶買' : (m.buy ? '買' : '賣'))))))));
+        return { m, label, isBreakoutBuy, x: xOf(m.epochSec) - padL, y: yOf(m.price) - padT, buy: m.buy, chipW: ctx.measureText(label).width + 10, chipH: 15 };
       });
       // Reserved label rects (plot coords): 均價線/四分MA5 legend
       // top-left, 高/低 labels — chips must not cover them.
@@ -1031,7 +1034,7 @@
         // Red ▲ triangle ONLY at the 突破買 price point (user
         // 2026-12-25); other markers get a small dot at the anchor.
         ctx.fillStyle = color;
-        if (a.m && a.m.attackBreakout) {
+        if (a.isBreakoutBuy) {
           ctx.beginPath();
           ctx.moveTo(ax, ay + 3); ctx.lineTo(ax - 6, ay + 12); ctx.lineTo(ax + 6, ay + 12);
           ctx.closePath(); ctx.fill();

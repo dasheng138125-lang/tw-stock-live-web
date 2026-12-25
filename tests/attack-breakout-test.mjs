@@ -59,7 +59,7 @@ const m2 = IS.mergeSignals(m1.list, [rec2], 1300);
 check('streak upgrade re-notifies', m2.notify.length === 1 && m2.list[0].attackStreak === true);
 
 // wiring: chart chip, pool-wide inclusion, heavy alert
-check('chart chip 突破買', chart.includes("m.attackBreakout ? '突破買'"));
+check('chart chip 突破買', chart.includes("isBreakoutBuy ? '突破買'"));
 check('pool-wide inclusion', app.includes('rec.attackBreakout'));
 check('heavy banner+sound+vibrate+repeat', app.includes('heavy-banner') && app.includes('navigator.vibrate') &&
   app.includes('AudioContext') && app.includes('180000') && app.includes('攻擊量連續突破'));

@@ -32,6 +32,13 @@ check('red stroke in draw', src.includes("rgba(248,81,73,.98)"));
 check('legend 紅量=攻擊量', src.includes('紅量=攻擊量'));
 check('legend ▲突破買', src.includes('▲</span>突破買'));
 check('no triangle per attack bar', !src.includes('Attack-volume ▲'));
-check('triangle only at 突破買', src.includes('if (s.attackBreakout) { breakouts.push') && src.includes("ctx.fillStyle = '#F85149'"));
+check('triangle only exact 突破買 type', src.includes("s.type === '攻擊量突破整理'") && src.includes('if (isBreakoutBuy(s)) { breakouts.push') && src.includes("ctx.fillStyle = '#F85149'"));
+check('no triangle on merged flag', !src.includes('if (s.attackBreakout) { breakouts.push'));
+// 矽力 6415 regression: 12/24 feed flip marker carries merged
+// attackBreakout flag but type 開口翻多 -> no triangle; 大聯大 exact.
+const feed = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/live_feed.json'), 'utf8'));
+const exact = code => (feed.signalsByCode[code].signals || []).filter(x => x.attackBreakout && x.type === '攻擊量突破整理').length;
+check('矽力6415 no exact 突破買 (no triangle)', exact('6415') === 0 && feed.signalsByCode['6415'].signals.some(x => x.attackBreakout && x.type === '開口翻多'));
+check('大聯大3702 exact 突破買 kept', exact('3702') >= 1);
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

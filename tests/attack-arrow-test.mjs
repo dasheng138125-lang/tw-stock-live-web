@@ -29,7 +29,8 @@ check('zero-vol safe', fn([{ epochSec: start, volume: 0 }], start).every(x => !x
 const chart = fs.readFileSync(path.join(ROOT, 'js/chart.js'), 'utf8');
 check('no yellow arrow', !chart.includes("'#ffd60a'") && !chart.includes('data-attack-arrows'));
 check('attack bars solid red', chart.includes("isAtk ? 'rgba(248,81,73,0.98)'") && chart.includes('data-attack-bars'));
-check('triangle only 突破買', chart.includes('if (a.m && a.m.attackBreakout)') && chart.includes('data-breakout-triangles'));
+check('triangle only exact 突破買 type', chart.includes("m.type === '攻擊量突破整理'") && chart.includes('if (a.isBreakoutBuy)') && chart.includes('data-breakout-triangles'));
+check('no triangle on merged flag (detail)', !chart.includes('if (a.m && a.m.attackBreakout)'));
 const app = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
 check('legend 紅量=攻擊量・▲=突破買', app.includes('紅量=攻擊量・▲=突破買'));
 console.log(`\n${pass} pass, ${fail} fail`);
