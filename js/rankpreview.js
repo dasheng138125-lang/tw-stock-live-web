@@ -20,7 +20,18 @@
   let fetchActive = 0; const fetchQueue = [];
 
   const css = `
-  .rp-inline,.rp-legend{display:none}
+  /* Mobile (<1024px, user 2026-12-25): each ranking row wraps to two
+     rows — row 1 unchanged （名稱/當日K/近3月/開口/價格/評分）, row 2 a
+     compact full-width 今日走勢 mini chart (dots on chart; signal text
+     list hidden to stay compact). Visible-only IO render as desktop. */
+  #ranking-list .stock-row{flex-wrap:wrap}
+  .rp-legend{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--muted);padding:6px 4px 2px}
+  .rp-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:3px;vertical-align:-1px;border:1px solid rgba(255,255,255,.55)}
+  .rp-inline{display:flex;flex:1 1 100%;order:99;height:54px;margin-top:2px}
+  .rp-chart{flex:1 1 auto;min-width:0;border:1px solid var(--border);border-radius:8px;
+    background:rgba(139,148,158,.05);overflow:hidden}
+  .rp-chart canvas{display:block;width:100%;height:100%}
+  .rp-sigs{display:none}
   @media (min-width:1024px){
     #home-ranking-card #ranking-list{display:block}
     #ranking-list .s-main{flex:0 1 150px}
@@ -313,7 +324,6 @@
     }
   }
   function attach() {
-    if (!mq.matches) return;
     const list = document.getElementById('ranking-list');
     if (!list) return;
     if (!list.parentNode.querySelector('.rp-legend')) {
