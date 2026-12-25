@@ -1,0 +1,40 @@
+name: line-test
+on:
+  workflow_dispatch:
+jobs:
+  send-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send LINE test message
+        env:
+          LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
+          LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          text = (
+              "🔴 加重提醒（測試訊息）\n"
+              "範例股 0000\n"
+              "突破買・攻擊量 1.8 倍・開口 +0.8%\n"
+              "這是達達看盤 LINE 推播測試，非正式訊號，請忽略。"
+          )
+          body = json.dumps({
+              "to": os.environ["LINE_USER_ID"],
+              "messages": [{"type": "text", "text": text}],
+          }).encode()
+          req = urllib.request.Request(
+              "https://api.line.me/v2/bot/message/push",
+              data=body,
+              headers={
+                  "Content-Type": "application/json",
+                  "Authorization": "Bearer " + os.environ["LINE_CHANNEL_ACCESS_TOKEN"],
+              },
+          )
+          try:
+              with urllib.request.urlopen(req) as resp:
+                  print("LINE API status:", resp.status)
+          except urllib.error.HTTPError as e:
+              print("LINE API status:", e.code)
+              print(e.read().decode(errors="replace"))
+              raise SystemExit(1)
+          PY
