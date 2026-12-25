@@ -123,6 +123,56 @@
     ctx.fillText(labelText, lx + 5, h - 5);
   }
 
+  // 日K買賣點 (user 2026-12-25 試做): causal markers on daily bars,
+  // 老王十日線 idiom. Buy: 回十日 (uptrend pullback holds MA10 + red
+  // turn-up), 突破整理 (close over prior-20d high on >=1.5x volume,
+  // not limit-up chase), 站回十日 (reclaim MA10 on volume, MA10 not
+  // steep down). Sell: 破十日 (first close below MA10 after holding
+  // above, weak candle), 高檔轉弱 (extended >7% over MA10 in prior
+  // 5d, then -2.5%+ on >=1.5x volume). Same-side cooldown 6 bars,
+  // opposite side >=2 bars — sparse, not cluttered. No lookahead:
+  // every input is from bars <= i.
+  function dailySignals(bars) {
+    const out = [];
+    if (!bars || bars.length < 26) return out;
+    const closes = bars.map(b => b.close);
+    const sma = n => closes.map((_, i) => i < n - 1 ? null
+      : closes.slice(i - n + 1, i + 1).reduce((s, v) => s + v, 0) / n);
+    const ma10 = sma(10), ma20 = sma(20);
+    let lastBuy = -99, lastSell = -99;
+    for (let i = 25; i < bars.length; i++) {
+      const b = bars[i], prev = bars[i - 1];
+      if (!(b.close > 0) || ma10[i] == null || ma10[i - 5] == null) continue;
+      const pct = (b.close / prev.close - 1) * 100;
+      const prior = bars.slice(i - 20, i);
+      const priorHigh = Math.max(...prior.map(x => x.high));
+      const volAvg = prior.reduce((s, x) => s + (x.volumeShares || 0), 0) / 20;
+      const volRatio = volAvg > 0 ? (b.volumeShares || 0) / volAvg : 0;
+      const red = b.close > b.open, green = b.close < b.open;
+      let sig = null;
+      // sells first (a break day is never also a buy)
+      const heldAbove = bars.slice(i - 5, i).filter((x, j) => ma10[i - 5 + j] != null && x.close >= ma10[i - 5 + j]).length >= 3;
+      const extended = Math.max(...bars.slice(i - 5, i).map((x, j) => ma10[i - 5 + j] ? x.close / ma10[i - 5 + j] : 0)) >= 1.07;
+      if (extended && pct <= -2.5 && volRatio >= 1.5 && green) sig = { side: 'sell', kind: 'weak', label: '賣・高檔轉弱' };
+      else if (heldAbove && prev.close >= ma10[i - 1] * 0.999 && b.close < ma10[i] * 0.995 && green && (volRatio >= 1.1 || pct <= -1.5))
+        sig = { side: 'sell', kind: 'break10', label: '賣・破十日' };
+      else if (b.close > priorHigh * 1.001 && volRatio >= 1.5 && b.close > ma10[i] && red && pct < 9.5)
+        sig = { side: 'buy', kind: 'breakout', label: '買・突破整理' };
+      else if (prev.close < ma10[i - 1] && b.close > ma10[i] * 1.003 && volRatio >= 1.2 && red && ma10[i] >= ma10[i - 5] * 0.995)
+        sig = { side: 'buy', kind: 'reclaim', label: '買・站回十日' };
+      else if (ma10[i] > ma10[i - 5] && b.close > ma10[i] && b.low <= ma10[i] * 1.015 && b.low >= ma10[i] * 0.975
+        && b.close <= ma10[i] * 1.045 && red && b.close >= prev.close * 0.999
+        && Math.max(...bars.slice(i - 6, i).map(x => x.close)) > b.close * 1.005)
+        sig = { side: 'buy', kind: 'pullback', label: '買・回十日' };
+      if (!sig) continue;
+      if (sig.side === 'buy' && (i - lastBuy < 6 || i - lastSell < 2)) continue;
+      if (sig.side === 'sell' && (i - lastSell < 6 || i - lastBuy < 2)) continue;
+      if (sig.side === 'buy') lastBuy = i; else lastSell = i;
+      out.push({ idx: i, date: b.date, price: b.close, ...sig });
+    }
+    return out;
+  }
+
   function create(canvas, opts) {
     opts = opts || {};
     const ctx = canvas.getContext('2d');
@@ -132,6 +182,7 @@
     let stopPrice = null, targetPrice = null, breakoutTargetPrice = null;
     let forecastCandle = null; // 明日預測 dashed candle right of last bar
     let keyLevels = []; // 花枝丸關鍵價 horizontal lines [{price,label}]
+    let showDailySignals = false; // 日K買賣點 (detail day period only, app-gated)
     let subplot = 'volume';
     let viewCount = 60;         // visible bars
     let viewEnd = 0;            // index (exclusive) of last visible bar
@@ -154,6 +205,7 @@
       breakoutTargetPrice = extras.breakoutTargetPrice ?? null;
       forecastCandle = extras.forecastCandle ?? null;
       keyLevels = extras.keyLevels || [];
+      showDailySignals = !!extras.showDailySignals;
       viewEnd = bars.length;
       viewCount = Math.min(60, bars.length || 60);
       selected = bars.length - 1;
@@ -406,6 +458,39 @@
         canvas.setAttribute('data-prev-limit-arrow', pla.dir);
         canvas.setAttribute('data-prev-limit-bar-date', tb.date || '');
       } else { canvas.removeAttribute && canvas.removeAttribute('data-prev-limit-arrow'); canvas.removeAttribute && canvas.removeAttribute('data-prev-limit-bar-date'); }
+
+      // 日K買賣點 markers: buy red ▲ below the candle, sell green ▼
+      // above; short label chip, lane-shifted when labels would collide.
+      if (showDailySignals) {
+        const sigs = dailySignals(bars).filter(sg => sg.idx >= m.start && sg.idx < m.end);
+        canvas.setAttribute('data-daily-signals', String(sigs.length));
+        const lanes = { buy: [], sell: [] };
+        ctx.font = 'bold 9px sans-serif';
+        for (const sg of sigs) {
+          const b = bars[sg.idx], x = xOf(sg.idx);
+          const buy = sg.side === 'buy';
+          const tw = ctx.measureText(sg.label).width + 8;
+          let lane = 0;
+          while (lanes[sg.side].some(L => L.lane === lane && Math.abs(L.x - x) < tw + 6)) lane++;
+          lanes[sg.side].push({ x, lane });
+          const tipY = buy ? yOf(b.low) + 4 : yOf(b.high) - 4;
+          const chipY = buy ? tipY + 7 + lane * 15 : tipY - 7 - lane * 15 - 13;
+          ctx.fillStyle = buy ? '#FF2D20' : '#00C853';
+          ctx.beginPath();
+          if (buy) { ctx.moveTo(x, tipY); ctx.lineTo(x - 5, tipY + 7); ctx.lineTo(x + 5, tipY + 7); }
+          else { ctx.moveTo(x, tipY); ctx.lineTo(x - 5, tipY - 7); ctx.lineTo(x + 5, tipY - 7); }
+          ctx.closePath(); ctx.fill();
+          ctx.strokeStyle = '#111'; ctx.lineWidth = 1; ctx.stroke();
+          const cx = Math.max(m.padL, Math.min(w - m.padR - tw, x - tw / 2));
+          const cy = Math.max(m.padT, Math.min(m.padT + m.mainH - 13, chipY));
+          ctx.fillStyle = buy ? 'rgba(139,0,0,0.92)' : 'rgba(0,77,26,0.92)';
+          ctx.beginPath();
+          if (ctx.roundRect) ctx.roundRect(cx, cy, tw, 13, 3); else ctx.rect(cx, cy, tw, 13);
+          ctx.fill();
+          ctx.fillStyle = '#fff';
+          ctx.fillText(sg.label, cx + 4, cy + 10);
+        }
+      } else if (canvas.removeAttribute) canvas.removeAttribute('data-daily-signals');
 
       drawSubplot(m, xOf);
       // selected crosshair: vertical through main+subplot, horizontal
@@ -1196,5 +1281,5 @@
     return out;
   }
 
-  global.KChart = { create, drawMinutes, drawMiniDaily, drawDayCandle, aggregateBars, lineSegments, axisMinutes, attackVolBuckets, usSessionStartEpoch };
+  global.KChart = { create, dailySignals, drawMinutes, drawMiniDaily, drawDayCandle, aggregateBars, lineSegments, axisMinutes, attackVolBuckets, usSessionStartEpoch };
 })(window);

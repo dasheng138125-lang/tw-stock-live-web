@@ -240,6 +240,9 @@
   // (rangeBound/gapFlat/notifyEligible=false) can be hidden for a
   // cleaner read; 觀察 (gapWatch) markers always stay.
   function showGrayBuyPref() { return LS.get('show_gray_buy', true) !== false; }
+  // 日K買賣點開關 (user 2026-12-25 試做): daily-K buy/sell markers
+  // on the detail day chart only; persisted, default on.
+  function showDailySignalsPref() { return LS.get('show_daily_signals', true) !== false; }
   function isGrayBuyMarker(m) {
     return !!(m && m.buy && !m.attackBreakout && !m.gapWatch && (m.rangeBound || m.gapFlat || m.notifyEligible === false));
   }
@@ -4733,10 +4736,11 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     // K chart
     const savedSub = LS.get('detail_subplot', 'volume');
     mainHtml += '<div class="card" id="k-card"><div class="card-head"><h2>技術線型評比</h2><span class="muted" id="k-data-date">' + chartDataLabel(c.chartBars || c.liveBars) + '</span>' +
+      '<button class="mini-btn" id="daily-sig-toggle">日K買賣：' + (showDailySignalsPref() ? '開' : '關') + '</button>' +
       '<button class="mini-btn" id="chart-full">全螢幕</button></div>' +
       '<div class="period-tools" id="k-period-tools">' +
       '<button data-kp="min">即時</button><button data-kp="day" class="active">日</button><button data-kp="week">週</button><button data-kp="month">月</button></div>' +
-      '<div class="ma-legend"><span><span class="sw" style="background:#f2cc60"></span>MA5</span><span><span class="sw" style="background:#58a6ff"></span>MA10（十日線）</span><span><span class="sw" style="background:#bc8cff"></span>MA20（月線）</span><span><span class="sw" style="background:#8b949e"></span>MA60（季線）</span><span><span class="sw" style="background:#22d3ee"></span>布林通道（20,2σ）</span><span class="amber">┄ 止損/停利（虛擬）</span></div>' +
+      '<div class="ma-legend"><span><span class="sw" style="background:#f2cc60"></span>MA5</span><span><span class="sw" style="background:#58a6ff"></span>MA10（十日線）</span><span><span class="sw" style="background:#bc8cff"></span>MA20（月線）</span><span><span class="sw" style="background:#8b949e"></span>MA60（季線）</span><span><span class="sw" style="background:#22d3ee"></span>布林通道（20,2σ）</span><span class="amber">┄ 止損/停利（虛擬）</span><span style="color:#FF2D20">▲買點</span><span style="color:#00C853">▼賣點</span></div>' +
       '<canvas class="chart" id="k-canvas"></canvas>' +
       '<div class="ohlc-readout" id="ohlc-readout"></div><div id="detail-forecast"></div>' +
       '<div class="chart-tools" id="subplot-tools">' +
@@ -4790,6 +4794,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       const closes = kBars.map(b => b.close);
       const ma = n => { const s = window.Indicators.sma(closes, n); return s[idx] != null ? Fmt.price(s[idx]) : '--'; };
       el.innerHTML = '<b>' + Fmt.dateSlash(bar.date) + '</b> 開 <b>' + Fmt.price(bar.open) + '</b> 高 <b>' + Fmt.price(bar.high) + '</b> 低 <b>' + Fmt.price(bar.low) + '</b> 收 <b class="' + chgClass(chgPct) + '">' + Fmt.price(bar.close) + '（' + Fmt.pct(chgPct) + '）</b> 量 <b>' + Fmt.lots(Math.round(bar.volumeShares / 1000)) + '</b>' + barStateSuffix(bar) +
+        (kPeriod === 'day' && showDailySignalsPref() ? (() => { const sg = window.KChart.dailySignals(kBars).find(x => x.date === bar.date); return sg ? '<br><b class="' + (sg.side === 'buy' ? 'up' : 'down') + '">' + sg.label + '</b>' : ''; })() : '') +
         '<br><span class="muted">MA5 ' + ma(5) + '・MA10 ' + ma(10) + '・MA20 ' + ma(20) + '・MA60 ' + ma(60) + '</span>';
     };
     S.chart = window.KChart.create(canvas, { onSelect: readoutFor });
@@ -4804,7 +4809,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     };
     const applyKData = () => {
       const fcR = detailForecast();
-      S.chart.setData(kBars, { instiByDate, holderByDate, forecastCandle: fcR ? fcR.f.candle : null,
+      S.chart.setData(kBars, { instiByDate, holderByDate, showDailySignals: kPeriod === 'day' && showDailySignalsPref(), forecastCandle: fcR ? fcR.f.candle : null,
         stopPrice: advice ? advice.stopPrice : null, targetPrice: advice ? advice.targetPrice : null,
         breakoutTargetPrice: advice ? advice.breakoutTargetPrice : null });
       S.chart.setSubplot(LS.get('detail_subplot', 'volume'));
@@ -4820,7 +4825,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       cc.chartBars = fresh;
       kBars = aggregateBars(fresh, kPeriod);
       const fcR = detailForecast();
-      S.chart.updateBars(kBars, { instiByDate, holderByDate, forecastCandle: fcR ? fcR.f.candle : null,
+      S.chart.updateBars(kBars, { instiByDate, holderByDate, showDailySignals: kPeriod === 'day' && showDailySignalsPref(), forecastCandle: fcR ? fcR.f.candle : null,
         stopPrice: advice ? advice.stopPrice : null, targetPrice: advice ? advice.targetPrice : null,
         breakoutTargetPrice: advice ? advice.breakoutTargetPrice : null });
       const lbl = $('k-data-date');
@@ -4849,6 +4854,12 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
     });
     $('chart-reset').addEventListener('click', () => S.chart.resetView());
+    const dailySigToggle = $('daily-sig-toggle');
+    if (dailySigToggle) dailySigToggle.addEventListener('click', () => {
+      LS.set('show_daily_signals', !showDailySignalsPref());
+      dailySigToggle.textContent = '日K買賣：' + (showDailySignalsPref() ? '開' : '關');
+      applyKData();
+    });
     $('chart-full').addEventListener('click', () => {
       const card = $('k-card');
       if (card && card.requestFullscreen) card.requestFullscreen().catch(() => toast('此瀏覽器不支援全螢幕'));
@@ -5457,7 +5468,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.143（2026-12-25）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.144（2026-12-25）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
