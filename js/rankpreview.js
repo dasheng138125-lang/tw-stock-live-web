@@ -68,11 +68,12 @@
     ['買點', '#d73a31'], ['搶買', '#f3b3ae'], ['加碼買', '#f0883e'], ['翻多', '#d6336c'],
     ['賣點', '#2ea043'], ['縮賣', '#7ee2a0'], ['洗盤/觀察', '#8b949e'], ['突破買', '#F85149'],
   ];
-  // Exact 突破買 only (user 2026-12-25, 矽力 6415): the attack-
-  // breakout flag is also merged onto a nearby buy marker (翻多/
-  // 站上均價線/爆量突破…) — those keep their own kind/dot, never
-  // the red ▲ triangle. Triangle = type 攻擊量突破整理 exactly.
-  const isBreakoutBuy = s => !!(s && s.attackBreakout && s.type === '攻擊量突破整理');
+  // 突破買 = engine attackBreakout flag: merged onto a nearby buy
+  // marker （站上均價線/爆量突破/開盤區間突破…) it is still the
+  // breakout at that price （欣興 3037 11:50 @548) — exact-type
+  // check hid 42 such markers. Only flip-merged markers （矽力
+  // 6415 開口翻多） keep their flip kind/dot, never the red ▲.
+  const isBreakoutBuy = s => !!(s && s.attackBreakout && !s.gapFlip && s.type !== '開口翻多');
   function sigKind(s) {
     if (isBreakoutBuy(s)) return '突破買';
     const t = s.type || '', r = s.reason || '';

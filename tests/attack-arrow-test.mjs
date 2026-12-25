@@ -48,8 +48,25 @@ check('大聯大3702 attack buckets >=4', atkCount('3702') >= 4, String(atkCount
   check('drawMinutes yellow arrows drawn', yellows.length >= 2 && attrs['data-attack-arrows'] === String(yellows.length), JSON.stringify({yellows, attrs}));
   check('drawMinutes no wide red block', !rects.some(r => String(r.style).includes('255,45,32')), JSON.stringify(rects.filter(r=>r.w>=8)));
 }
-check('triangle only exact 突破買 type', chart.includes("m.type === '攻擊量突破整理'") && chart.includes('if (a.isBreakoutBuy)') && chart.includes('data-breakout-triangles'));
-check('no triangle on merged flag (detail)', !chart.includes('if (a.m && a.m.attackBreakout)'));
+check('triangle = attackBreakout non-flip (detail)', chart.includes("!m.gapFlip && m.type !== '開口翻多'") && chart.includes('if (a.isBreakoutBuy)') && chart.includes('data-breakout-triangles'));
+// Behavior: merged 突破買 （欣興型： type 站上均價線 + flag) draws
+// triangle+chip; flip-merged （矽力型） draws neither.
+{
+  const attrs = {}; const texts = [];
+  const ctx = { setTransform(){}, clearRect(){}, beginPath(){}, moveTo(){}, lineTo(){}, stroke(){}, fill(){}, closePath(){}, setLineDash(){}, roundRect(){}, arc(){}, fillText(t){ texts.push(t); }, measureText: t => ({ width: String(t).length * 6 }),
+    fillRect(){} };
+  const canvas = { clientWidth: 900, clientHeight: 320, width: 0, height: 0, style: {}, getContext: () => ctx, addEventListener(){}, setAttribute(k, v) { attrs[k] = v; }, getAttribute(k) { return attrs[k]; }, removeAttribute(k) { delete attrs[k]; } };
+  globalThis.TaipeiTime = { sessionStartEpoch: () => start, hms: () => '09:00:00' };
+  globalThis.IntradaySignals = { layoutMarkerChips: anchors => anchors.map(a => ({ left: a.x, top: a.y + 9, width: a.chipW, height: a.chipH })) };
+  const markers = [
+    { epochSec: start + 3600, price: 100, buy: true, type: '站上均價線', attackBreakout: true, attackStreak: true },
+    { epochSec: start + 7200, price: 100, buy: true, type: '開口翻多', attackBreakout: true, gapFlip: true },
+    { epochSec: start + 9000, price: 100, buy: true, type: '攻擊量突破整理', attackBreakout: true },
+  ];
+  globalThis.KChart.drawMinutes(canvas, pts.map(p => ({ ...p, open: 100, high: 101, low: 99 })), 100, { sessionStart: start, sessionMinutes: 270, markers, showMa5: false });
+  check('merged+exact triangles=2, flip excluded', attrs['data-breakout-triangles'] === '2', JSON.stringify(attrs));
+  check('突破買 chip x2 + 翻多 chip x1', texts.filter(t => t === '突破買').length === 2 && texts.filter(t => t === '翻多').length === 1, JSON.stringify(texts));
+}
 const app = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
 check('legend 黃▼=攻擊量', app.includes('黃▼=攻擊量'));
 console.log(`\n${pass} pass, ${fail} fail`);

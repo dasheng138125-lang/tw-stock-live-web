@@ -305,8 +305,9 @@
           rangeSummary +
           signals.map(s => {
             const flat = s.rangeBound || s.gapFlat;
-            const chipCls = flat ? 'range' : s.gapFlip ? 'gap-flip' : s.gapExpand ? 'gap-up' : s.gapExit ? 'gap-down' : s.gapWatch ? 'range' : s.early ? (s.buy ? 'early-up' : 'early-down') : (s.buy ? 'up' : 'down');
-            const chipTxt = opts.indexMode ? (s.buy ? '轉強' : '轉弱') : s.attackBreakout ? (s.attackStreak ? '🔔突破買・加重提醒' : '突破買') : s.gapFlip ? '翻多' : s.gapExpand ? '加碼買' : s.gapExit ? '賣出提醒' : s.pullback ? '回檔觀察' : s.gapWatch ? '觀察' : s.early ? '搶先買' : (s.buy ? '買點' : '賣點');
+            const isBk = !!(s.attackBreakout && !s.gapFlip && s.type !== '開口翻多');
+            const chipCls = isBk ? 'up' : flat ? 'range' : s.gapFlip ? 'gap-flip' : s.gapExpand ? 'gap-up' : s.gapExit ? 'gap-down' : s.gapWatch ? 'range' : s.early ? (s.buy ? 'early-up' : 'early-down') : (s.buy ? 'up' : 'down');
+            const chipTxt = opts.indexMode ? (s.buy ? '轉強' : '轉弱') : isBk ? (s.attackStreak ? '🔔突破買・加重提醒' : '突破買') : s.gapFlip ? '翻多' : s.gapExpand ? '加碼買' : s.gapExit ? '賣出提醒' : s.pullback ? '回檔觀察' : s.gapWatch ? '觀察' : s.early ? '搶先買' : (s.buy ? '買點' : '賣點');
             return '<div class="sig-row' + (flat ? ' range' : '') + '"><span class="sig-chip ' + chipCls + '">' + chipTxt + '</span>' +
               '<span class="sig-desc">' + esc(window.IntradaySignals.describe(s, !!opts.indexMode, hmOf(s.epochSec))) + '</span></div>';
           }).join('') +
@@ -5470,7 +5471,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.151（2026-12-25）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.152（2026-12-25）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

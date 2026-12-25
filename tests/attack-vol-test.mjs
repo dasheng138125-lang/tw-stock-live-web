@@ -32,13 +32,22 @@ check('mini red attack bars, no wide blocks', src.includes("pass ? 'rgba(248,81,
 check('legend 紅量=攻擊量', src.includes('紅量=攻擊量'));
 check('legend ▲突破買', src.includes('▲</span>突破買'));
 check('no triangle per attack bar', !src.includes('Attack-volume ▲'));
-check('triangle only exact 突破買 type', src.includes("s.type === '攻擊量突破整理'") && src.includes('if (isBreakoutBuy(s)) { breakouts.push') && src.includes("ctx.fillStyle = '#F85149'"));
-check('no triangle on merged flag', !src.includes('if (s.attackBreakout) { breakouts.push'));
+check('triangle = attackBreakout non-flip', src.includes("!s.gapFlip && s.type !== '開口翻多'") && src.includes('if (isBreakoutBuy(s)) { breakouts.push') && src.includes("ctx.fillStyle = '#F85149'"));
 // 矽力 6415 regression: 12/24 feed flip marker carries merged
 // attackBreakout flag but type 開口翻多 -> no triangle; 大聯大 exact.
 const feed = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/live_feed.json'), 'utf8'));
-const exact = code => (feed.signalsByCode[code].signals || []).filter(x => x.attackBreakout && x.type === '攻擊量突破整理').length;
-check('矽力6415 no exact 突破買 (no triangle)', exact('6415') === 0 && feed.signalsByCode['6415'].signals.some(x => x.attackBreakout && x.type === '開口翻多'));
-check('大聯大3702 exact 突破買 kept', exact('3702') >= 1);
+const bk = x => !!(x.attackBreakout && !x.gapFlip && x.type !== '開口翻多');
+const bkOf = code => (feed.signalsByCode[code].signals || []).filter(bk);
+check('矽力6415 flip-merged no triangle', bkOf('6415').length === 0 && feed.signalsByCode['6415'].signals.some(x => x.attackBreakout && x.type === '開口翻多'));
+check('大聯大3702 突破買 kept', bkOf('3702').length >= 1);
+check('欣興3037 merged 突破買 back 11:50@548', bkOf('3037').length === 1 && bkOf('3037')[0].price === 548);
+check('文曄3036 merged 突破買 back', bkOf('3036').length === 1);
+check('所羅門2359 both breakouts', bkOf('2359').length === 2);
+// Full-pool 12/24: engine 150 attackBreakout / 128 codes; rendered
+// 突破買 = 136 (94 exact + 42 merged non-flip), 14 flip-merged excluded.
+let eng = 0, rend = 0, flip = 0; const engCodes = new Set();
+for (const [code, v] of Object.entries(feed.signalsByCode)) for (const x of v.signals || []) if (x.attackBreakout) { eng++; engCodes.add(code); if (bk(x)) rend++; else flip++; }
+check('full pool engine 150/128 codes', eng === 150 && engCodes.size === 128, eng + '/' + engCodes.size);
+check('full pool rendered 136, flip-excluded 14', rend === 136 && flip === 14, rend + '/' + flip);
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
