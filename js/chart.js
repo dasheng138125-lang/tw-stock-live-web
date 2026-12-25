@@ -741,9 +741,9 @@
   // opts: { markers, indexMode, showMarkers, onMarkerTap, dateLabel }
   // Markers mirror APK MinuteChartView v42/v43: red ▲ 買 below the point,
   // green ▼ 賣 above; index mode labels 轉強/轉弱; chips de-overlapped.
-  // Attack-volume 4-min buckets from 1-min points: drawn as red
-  // volume bars (user 2026-12-25 correction — no triangle on every
-  // attack bar; red ▲ only at the 突破買 price point).
+  // Attack-volume 4-min buckets from 1-min points (user restored
+  // 2026-12-25: original yellow ▼ above volume bars, 圖一 大聯大
+  // style; no wide red blocks. Red ▲ remains 突破買 only).
   // Same definition as ranking mini chart — bucket volume >= 2.5x
   // median of prior up-to-12 buckets, opening bucket excluded from
   // baseline and never flagged, >=4 prior buckets required.
@@ -957,49 +957,37 @@
       ctx.strokeStyle = GRID; ctx.beginPath();
       ctx.moveTo(padL, volTop - volGap / 2); ctx.lineTo(w - padR, volTop - volGap / 2); ctx.stroke();
       const barW = Math.max(1, (w - padL - padR) / totalMin * 0.8);
-      // Attack-volume buckets: their 1-min bars drawn solid bright
-      // red (wider) regardless of up/down — red量 = 攻擊量.
-      const atkBuckets = attackVolBuckets(points, start);
-      const atkSet = new Set();
-      atkBuckets.forEach((b, i) => { if (b.attack) atkSet.add(i); });
-      let atkBars = 0;
       let prevC = prevClose > 0 ? prevClose : null;
       for (const p of points) {
         if (p.volume > 0 && volMax > 0) {
           const ref = prevC != null ? prevC : p.open;
-          const isAtk = atkSet.has(Math.floor((p.epochSec - start) / 240));
-          ctx.fillStyle = isAtk ? 'rgba(248,81,73,0.98)' : p.close > ref ? 'rgba(248,81,73,0.55)' : p.close < ref ? 'rgba(63,185,80,0.75)' : 'rgba(139,148,158,0.6)';
+          ctx.fillStyle = p.close > ref ? 'rgba(248,81,73,0.75)' : p.close < ref ? 'rgba(63,185,80,0.75)' : 'rgba(139,148,158,0.6)';
           const bh = Math.max(1, Math.min(1, p.volume / volMax) * volH);
-          const bw = isAtk ? Math.max(barW, 2) : barW;
-          ctx.fillRect(xOf(p.epochSec) - bw / 2, volBase - bh, bw, bh);
+          ctx.fillRect(xOf(p.epochSec) - barW / 2, volBase - bh, barW, bh);
           volBars++;
-          if (isAtk) atkBars++;
         }
         prevC = p.close;
       }
-      // Attack bucket overlay (user 2026-12-25 中磊5388: red 1-min
-      // bars alone were invisible — same hue as ordinary up-volume,
-      // ~2px wide). Draw the WHOLE 4-min bucket as one wide solid
-      // bright-red column with a white top edge, height = bucket
-      // avg-minute volume on the same scale (min 45% of pane so it
-      // always reads). No triangle here — ▲ is 突破買 only.
-      let atkCols = 0;
-      const bucketPx = (w - padL - padR) / totalMin * 4;
-      atkBuckets.forEach((b, i) => {
-        if (!b.attack) return;
-        const cw = Math.max(4, bucketPx - 1);
-        const cx = xOf(start + i * 240 + 120);
-        const bh = Math.max(volH * 0.45, Math.min(1, (b.vol / 4) / (volMax || 1)) * volH);
-        ctx.fillStyle = 'rgba(255,45,32,0.95)';
-        ctx.fillRect(cx - cw / 2, volBase - bh, cw, bh);
-        ctx.fillStyle = 'rgba(255,255,255,0.95)';
-        ctx.fillRect(cx - cw / 2, volBase - bh, cw, 1.6);
-        atkCols++;
-      });
       const unit = opts.volUnit != null ? opts.volUnit : '張';
       const maxTxt = (volMax >= 10000 ? (volMax / 10000).toFixed(1) + '萬' : String(Math.round(volMax))) + unit;
-      canvas.setAttribute('data-attack-bars', String(atkBars));
-      canvas.setAttribute('data-attack-buckets', String(atkCols));
+      // Yellow ▼ above attack-volume buckets (original marking,
+      // restored 2026-12-25): tip at the bucket's tallest 1-min
+      // bar, clamped inside the volume pane.
+      let atkArrows = 0;
+      for (const b of attackVolBuckets(points, start)) {
+        if (!b.attack || b.maxEpoch == null) continue;
+        const cx = xOf(b.maxEpoch);
+        const bh = Math.max(1, Math.min(1, b.maxVol / volMax) * volH);
+        const tipY = Math.max(volTop + 7, Math.min(volBase - 1, volBase - bh - 1));
+        ctx.fillStyle = '#ffd60a'; ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 0.7;
+        ctx.beginPath();
+        ctx.moveTo(cx - 4.5, tipY - 7); ctx.lineTo(cx + 4.5, tipY - 7); ctx.lineTo(cx, tipY);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        atkArrows++;
+      }
+      canvas.setAttribute('data-attack-arrows', String(atkArrows));
+      canvas.removeAttribute('data-attack-bars');
+      canvas.removeAttribute('data-attack-buckets');
       ctx.font = '10px sans-serif'; ctx.fillStyle = TEXT;
       ctx.fillText('量', padL + 4, volTop + 10);
       ctx.fillText(maxTxt, w - padR + 4, volTop + 10);

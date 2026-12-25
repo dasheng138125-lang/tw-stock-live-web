@@ -1,5 +1,6 @@
-// Detail 分時走勢 attack volume = red bars, red ▲ only at 突破買
-// (user 2026-12-25 correction): 1-min points aggregated to 4-min
+// Detail 分時走勢 attack volume = original yellow ▼ above volume
+// bars (restored 2026-12-25), red ▲ only at 突破買: 1-min points
+// aggregated to 4-min
 // buckets, bucket vol >= 2.5x median of prior up-to-12 = attack;
 // opening bucket never flagged.
 import fs from 'node:fs'; import path from 'node:path';
@@ -27,31 +28,29 @@ check('maxEpoch inside bucket', b[10].maxEpoch >= start + 2400 && b[10].maxEpoch
 check('empty safe', fn([], start).length === 0 && fn(null, start).length === 0);
 check('zero-vol safe', fn([{ epochSec: start, volume: 0 }], start).every(x => !x.attack));
 const chart = fs.readFileSync(path.join(ROOT, 'js/chart.js'), 'utf8');
-check('no yellow arrow', !chart.includes("'#ffd60a'") && !chart.includes('data-attack-arrows'));
-check('attack bars solid red', chart.includes("isAtk ? 'rgba(248,81,73,0.98)'") && chart.includes('data-attack-bars'));
-check('attack bucket wide bright-red column', chart.includes("'rgba(255,45,32,0.95)'") && chart.includes('data-attack-buckets'));
-// Feed regression (user 2026-12-25 中磊5388 photo: attack red bars
-// invisible): 12/24 bars5 vols -> attack buckets must exist.
+check('yellow arrow restored', chart.includes("'#ffd60a'") && chart.includes('data-attack-arrows'));
+check('no wide red blocks detail', !chart.includes('rgba(255,45,32,0.95)') && !chart.includes('atkCols'));
+// Feed regression: 12/24 bars5 vols -> attack buckets must exist
+// for 大聯大3702 / 全球傳動4540 yellow-arrow verification.
 const feed = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/live_feed.json'), 'utf8'));
 const atkCount = code => fn(feed.signalsByCode[code].bars5.map((b, i) => ({ epochSec: start + i * 240, close: b[0], volume: b[4] })), start).filter(x => x.attack).length;
-check('中磊5388 attack buckets >=6', atkCount('5388') >= 6, String(atkCount('5388')));
+check('全球傳動4540 attack buckets >=1', atkCount('4540') >= 1, String(atkCount('4540')));
 check('大聯大3702 attack buckets >=4', atkCount('3702') >= 4, String(atkCount('3702')));
-// Behavior: drawMinutes paints a WIDE bright-red column (>=4px,
-// >=45% vol pane) for an attack bucket, not just 2px 1-min bars.
+// Behavior: drawMinutes paints yellow ▼ arrows, no wide red blocks.
 {
-  const rects = []; const attrs = {};
-  const ctx = { setTransform(){}, clearRect(){}, beginPath(){}, moveTo(){}, lineTo(){}, stroke(){}, fill(){}, closePath(){}, setLineDash(){}, roundRect(){}, arc(){}, fillText(){}, measureText: t => ({ width: String(t).length * 6 }),
+  const rects = []; const attrs = {}; const fills = [];
+  const ctx = { setTransform(){}, clearRect(){}, beginPath(){}, moveTo(){}, lineTo(){}, stroke(){}, fill(){ fills.push(this.fillStyle); }, closePath(){}, setLineDash(){}, roundRect(){}, arc(){}, fillText(){}, measureText: t => ({ width: String(t).length * 6 }),
     fillRect(x, y, w, h) { rects.push({ x, y, w, h, style: this.fillStyle }); } };
   const canvas = { clientWidth: 900, clientHeight: 320, width: 0, height: 0, style: {}, getContext: () => ctx, addEventListener(){}, setAttribute(k, v) { attrs[k] = v; }, getAttribute(k) { return attrs[k]; }, removeAttribute(k) { delete attrs[k]; } };
   globalThis.TaipeiTime = { sessionStartEpoch: () => start, hms: () => '09:00:00' };
   globalThis.KChart.drawMinutes(canvas, pts.map(p => ({ ...p, open: 100, high: 101, low: 99 })), 100, { sessionStart: start, sessionMinutes: 270, showMarkers: false });
-  const cols = rects.filter(r => r.style === 'rgba(255,45,32,0.95)');
-  check('drawMinutes attack columns drawn', cols.length >= 2 && attrs['data-attack-buckets'] === String(cols.length), JSON.stringify(cols));
-  check('attack column wide (>=8px desktop)', cols.every(r => r.w >= 8), JSON.stringify(cols.map(r => r.w)));
+  const yellows = fills.filter(f => f === '#ffd60a');
+  check('drawMinutes yellow arrows drawn', yellows.length >= 2 && attrs['data-attack-arrows'] === String(yellows.length), JSON.stringify({yellows, attrs}));
+  check('drawMinutes no wide red block', !rects.some(r => String(r.style).includes('255,45,32')), JSON.stringify(rects.filter(r=>r.w>=8)));
 }
 check('triangle only exact 突破買 type', chart.includes("m.type === '攻擊量突破整理'") && chart.includes('if (a.isBreakoutBuy)') && chart.includes('data-breakout-triangles'));
 check('no triangle on merged flag (detail)', !chart.includes('if (a.m && a.m.attackBreakout)'));
 const app = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
-check('legend 紅量=攻擊量・▲=突破買', app.includes('紅量=攻擊量・▲=突破買'));
+check('legend 黃▼=攻擊量', app.includes('黃▼=攻擊量'));
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

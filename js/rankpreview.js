@@ -259,38 +259,23 @@
       const sorted = vols.slice(1).sort((a, b) => a - b);
       const vmax = sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.98))] : vols[0];
       const atk = atkFlags;
-      // Normal volume: thin blue lines. Attack volume: WIDE solid
-      // bright-red column + white top edge (user 2026-12-25 中磊:
-      // a 2.4px red line was invisible on the mini chart). No
-      // triangle per attack bar — ▲ is 突破買 only.
-      ctx.lineWidth = 1.4;
-      ctx.strokeStyle = 'rgba(77,163,255,.75)';
-      ctx.beginPath();
-      bars.forEach((b, i) => {
-        if (atk[i]) return;
-        const v = b.vol != null ? b.vol : b.volume;
-        if (!(v > 0)) return;
-        const x = X(b.endEpoch - 120);
-        const h = Math.max(1, Math.min(1, v / (vmax || 1)) * (volH - 2));
-        ctx.moveTo(x, H - 1); ctx.lineTo(x, H - 1 - h);
-      });
-      ctx.stroke();
-      const bucketPx = (W - padL - padR) / 270 * 4;
-      const atkW = Math.max(3.5, bucketPx - 0.5);
-      let atkCols = 0;
-      bars.forEach((b, i) => {
-        if (!atk[i]) return;
-        const v = b.vol != null ? b.vol : b.volume;
-        if (!(v > 0)) return;
-        const x = X(b.endEpoch - 120);
-        const h = Math.max((volH - 2) * 0.55, Math.min(1, v / (vmax || 1)) * (volH - 2));
-        ctx.fillStyle = 'rgba(255,45,32,.98)';
-        ctx.fillRect(x - atkW / 2, H - 1 - h, atkW, h);
-        ctx.fillStyle = 'rgba(255,255,255,.95)';
-        ctx.fillRect(x - atkW / 2, H - 1 - h, atkW, 1.2);
-        atkCols++;
-      });
-      canvas.setAttribute('data-attack-buckets', String(atkCols));
+      // Attack volume = red volume bars (kept); no wide red blocks
+      // and no triangle per attack bar — ▲ is 突破買 only.
+      for (const pass of [false, true]) {
+        ctx.lineWidth = pass ? 2.4 : 1.4;
+        ctx.strokeStyle = pass ? 'rgba(248,81,73,.98)' : 'rgba(77,163,255,.75)';
+        ctx.beginPath();
+        bars.forEach((b, i) => {
+          if (!!atk[i] !== pass) return;
+          const v = b.vol != null ? b.vol : b.volume;
+          if (!(v > 0)) return;
+          const x = X(b.endEpoch - 120);
+          const h = Math.max(1, Math.min(1, v / (vmax || 1)) * (volH - 2));
+          ctx.moveTo(x, H - 1); ctx.lineTo(x, H - 1 - h);
+        });
+        ctx.stroke();
+      }
+      canvas.removeAttribute('data-attack-buckets');
     }
     line(b => b.vwap, '#4da3ff', 1.2);   // 均價線
     line(b => b.ma5, '#f0883e', 1.2);    // 四分MA5
