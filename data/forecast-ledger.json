@@ -518,6 +518,22 @@
      0.7
     ]
    }
+  },
+  {
+   "date": "2026-12-25",
+   "action": "kept",
+   "reason": "verified index entries 1 < 20, too early to tune",
+   "params": {
+    "k": 40,
+    "weights": [
+     1.6,
+     0.8,
+     0.8,
+     0.5,
+     0.7,
+     0.7
+    ]
+   }
   }
  ],
  "stats": {
