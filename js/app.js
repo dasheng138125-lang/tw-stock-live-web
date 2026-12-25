@@ -261,9 +261,11 @@
     if (b) b.addEventListener('click', () => { listEl.innerHTML = '<div class="note">分時資料載入中…</div>'; retryFn(); });
   }
 
-  // 盤中訊號清單收合 (user 2026-12-25): detail signal list shows only
-  // the first 3 rows by default so the 技術線型/K線 below is one short
-  // scroll away; 展開全部 in the header reveals the rest. Expanded state
+  // 盤中訊號清單收合 (user 2026-12-25): detail signal list is sorted
+  // newest -> oldest （由新至舊） and shows only the latest 3 rows by
+  // default (newest on top, near the close — not the morning rows) so
+  // the 技術線型/K線 below is one short scroll away; 展開全部 in the
+  // header reveals the rest, still newest -> oldest. Expanded state
   // is kept per list key (stock code) across repaints of the same stock,
   // and resets to collapsed when switching stocks.
   let sigListExpandedKey = null;
@@ -311,7 +313,7 @@
         const sigExpanded = sigListExpandedKey === listKey;
         const sigToggle = signals.length > 3
           ? '<button type="button" class="mini-btn sig-toggle" aria-expanded="' + sigExpanded + '">' + (sigExpanded ? '收合▴' : '展開全部（' + signals.length + '）▾') + '</button>' : '';
-        const sigRows = signals.map(s => {
+        const sigRows = signals.slice().reverse().map(s => { // 由新至舊： latest first
             const flat = s.rangeBound || s.gapFlat;
             const isBk = !!(s.attackBreakout && !s.gapFlip && s.type !== '開口翻多');
             const chipCls = isBk ? 'up' : flat ? 'range' : s.gapFlip ? 'gap-flip' : s.gapExpand ? 'gap-up' : s.gapExit ? 'gap-down' : s.gapWatch ? 'range' : s.early ? (s.buy ? 'early-up' : 'early-down') : (s.buy ? 'up' : 'down');
@@ -5527,7 +5529,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.156（2026-12-25）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.157（2026-12-25）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
