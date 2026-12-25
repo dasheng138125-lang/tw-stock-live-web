@@ -1662,12 +1662,11 @@
     const chg = q && q.prevClose ? q.price - q.prevClose : null;
     const scoreHtml = scoreBadgeHtml(code);
     const trial = q && q.trialPrice != null && inTrialWindow(q) ? '<div class="s-code">試撮 ' + Fmt.price(q.trialPrice) + '</div>' : '';
-    const prevLabel = q && q.livePrice == null && q.price != null ? '<div class="s-code">昨收</div>' : '';
     return '<div class="stock-row" data-code="' + esc(code) + '" data-ex="' + esc(ex) + '">' +
       (rank != null ? '<div class="s-rank">' + rank + '</div>' : '') +
       // Low-R:R 「低」 tag: ranking rows only (rank != null); detail
       // peer rows reuse stockRowHtml without a rank and stay clean.
-      '<div class="s-main"><div class="s-name">' + (rank != null ? '<span class="s-lowrr-slot">' + lowRRTagHtml(code) + '</span>' : '') + esc(name) + (opts.badgeHtml || '') + '</div><div class="s-code">' + esc(code) + (ex === 'otc' ? '・上櫃' : '') + (rank != null ? ' ' + volChgInlineHtml(code, q) : '') + '</div>' + (opts.subHtml || '') + trial + prevLabel + '</div>' +
+      '<div class="s-main"><div class="s-name">' + (rank != null ? '<span class="s-lowrr-slot">' + lowRRTagHtml(code) + '</span>' : '') + esc(name) + (opts.badgeHtml || '') + '</div><div class="s-code">' + esc(code) + (ex === 'otc' ? '・上櫃' : '') + (rank != null ? ' ' + volChgInlineHtml(code, q) : '') + '</div>' + (opts.subHtml || '') + trial + '</div>' +
       (rank != null ? volChgHtml(code, q) : '') +
       '<div class="s-day">' + dayCandleHtml(code) + '</div>' +
       '<div class="s-mini">' + miniCanvasHtml(code, ex) + '</div>' +
@@ -1827,8 +1826,8 @@
             const since = x.sig.price > 0 && x.price > 0 ? (x.price / x.sig.price - 1) * 100 : null;
             return stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, {
               gapPct: x.gap, badgeHtml: '<span class="flip-badge">' + (x.sig.attackStreak ? '🔥連續突破買' : '突破買') + '</span>',
-              subHtml: '<div class="s-code flip-sub">突破 ' + esc(x.sig.time || '') + ' @' + Fmt.price(x.sig.price) +
-                (since != null ? '・突破後 <span class="' + chgClass(since) + '">' + Fmt.pct(since) + '</span>' : '') + '</div>'
+              subHtml: '<div class="s-code flip-sub">' + esc(x.sig.time || '') + ' @' + Fmt.price(x.sig.price) +
+                (since != null ? ' <span class="' + chgClass(since) + '">' + Fmt.pct(since) + '</span>' : '') + '</div>'
             });
           }).join('') : '<div class="loading">目前無突破買（攻擊量突破整理）</div>');
         bindStockRows(el, ordered);
@@ -5471,7 +5470,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.146（2026-12-25）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.147（2026-12-25）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

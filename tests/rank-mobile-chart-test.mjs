@@ -8,4 +8,8 @@ ok(!src.includes('if (!mq.matches) return;'),'attach not desktop-gated');
 ok(src.includes('IntersectionObserver') && src.includes("rootMargin: '300px'"),'visible-only lazy render');
 ok(src.includes('@media (min-width:1024px)') && src.includes('height:68px'),'desktop layout unchanged');
 ok(src.includes('#ranking-list .s-score{order:98;margin-left:auto'),'score badge right of row1');
+const app=fs.readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
+const css=fs.readFileSync(new URL('../css/app.css',import.meta.url),'utf8');
+ok(!app.includes('prevLabel'),'ranking 昨收 label removed');
+ok(css.includes('#ranking-list .stock-row{padding:6px 2px}'),'mobile ranking compact padding');
 console.log(`rank-mobile-chart ${pass}/${pass+fail}`); process.exit(fail?1:0);
