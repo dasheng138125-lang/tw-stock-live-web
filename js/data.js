@@ -52,16 +52,16 @@
     return iso;
   }
   // 'today' = feed is today's session; 'prev' = previous trading day's
-  // final feed, displayable before 09:00 / on weekends (labeled);
-  // 'stale' = anything else (in-session old feed, future, too old).
+  // final feed. General rule (user 2026-12-25): if today has no data
+  // yet (holiday, pre-open, scanner not started), keep showing the
+  // previous trading day cache labeled 前一交易日 — all rankings —
+  // instead of empty lists. Display-only: feedFresh (live/notifications)
+  // still requires today's date. 'stale' = future or too old.
   function feedSessionState(feedDate, epochSec) {
     if (!feedDate) return 'stale';
     const today = TT.taipeiDateIso(epochSec);
     if (feedDate === today) return 'today';
     if (feedDate > today) return 'stale';
-    const p = TT.taipeiParts(epochSec);
-    const beforeOpen = p.dow >= 6 || p.h * 60 + p.mi < 9 * 60;
-    if (!beforeOpen) return 'stale';
     const diffDays = Math.round((Date.parse(today) - Date.parse(feedDate)) / 86400000);
     return diffDays <= 7 ? 'prev' : 'stale';
   }

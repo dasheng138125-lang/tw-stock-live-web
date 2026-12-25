@@ -1898,7 +1898,9 @@
             ? '（' + S.feed.generatedAtHm + (feedFresh() ? '' : '・已逾時') + '）'
             : '（資料未到）')
       : '';
-    $('ranking-note').textContent = (S.rankingNote ? S.rankingNote + '・' : '') + modeNote +
+    const prevNote = feedPrevSession() && !S.rankMode.startsWith('gap')
+      ? feedDateLabel() + '資料（今日尚無資料）・' : '';
+    $('ranking-note').textContent = (S.rankingNote ? S.rankingNote + '・' : '') + prevNote + modeNote +
       (modeNote ? '・' : '') + '虛擬參考・非投資建議';
   }
   // 卡位提醒僅科技股：成交值池內無官方產業別的檔數（不提醒、不猜測）。
@@ -5455,7 +5457,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.142（2026-12-25）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.143（2026-12-25）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

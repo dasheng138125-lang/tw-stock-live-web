@@ -731,16 +731,26 @@ async function buildFeed(st, candidatesByCode) {
   // time budget before signals ran, covered 0/200, and published an empty
   // signalsByCode over the good feed. A same-day previous feed with
   // materially fuller coverage wins over a starved rebuild.
+  // General rule (user 2026-12-25): today has no data yet (holiday /
+  // pre-open / starved tick) -> keep the previous trading day's cache,
+  // labeled 前一交易日 on the client, for ALL rankings. Never publish
+  // an empty today-dated feed over a fuller previous one (2026-12-25
+  // holiday 09:01 wiped 開口多/空 to 0). Carry prev date/alerts/pool so
+  // the label is honest; picks/market/penguin stay fresh.
+  let carryPrev = null;
   try {
     const prev = JSON.parse(fs.readFileSync(FEED_PATH, 'utf8'));
-    const prevN = prev && prev.date === today && prev.signalsByCode ? Object.keys(prev.signalsByCode).length : 0;
+    const prevAgeDays = prev && prev.date
+      ? Math.round((Date.parse(today) - Date.parse(prev.date)) / 86400000) : 99;
+    const prevN = prev && prevAgeDays >= 0 && prevAgeDays <= 7 && prev.signalsByCode
+      ? Object.keys(prev.signalsByCode).length : 0;
     if (prevN > 0 && Object.keys(signalsByCode).length < prevN * 0.5) {
-      log('signals: coverage ' + Object.keys(signalsByCode).length + ' < half of previous ' + prevN + ' — preserving previous signalsByCode');
+      log('signals: coverage ' + Object.keys(signalsByCode).length + ' < half of previous ' + prevN +
+        ' (' + prev.date + ') — carrying previous trading day cache');
       signalsByCode = prev.signalsByCode;
+      if (prev.date !== today) carryPrev = prev;
     }
-    // Same starved-tick guard for rrByCode: a tick that never warmed
-    // the pool must not blank the low-R:R markers devices painted.
-    const prevRR = prev && prev.date === today && prev.rrByCode ? Object.keys(prev.rrByCode).length : 0;
+    const prevRR = prev && prevAgeDays >= 0 && prevAgeDays <= 7 && prev.rrByCode ? Object.keys(prev.rrByCode).length : 0;
     if (prevRR > 0 && Object.keys(rrByCode).length < prevRR * 0.5) {
       log('rr: coverage ' + Object.keys(rrByCode).length + ' < half of previous ' + prevRR + ' — preserving previous rrByCode');
       rrByCode = prev.rrByCode;
@@ -764,10 +774,11 @@ async function buildFeed(st, candidatesByCode) {
     version: 1,
     generatedAt: nowSec(),
     generatedAtHm: hmNow(),
-    date: today,
-    basisDate: basisDay,
+    date: carryPrev ? carryPrev.date : today,
+    basisDate: carryPrev ? (carryPrev.basisDate || basisDay) : basisDay,
+    prevSessionCarry: !!carryPrev,
     market,
-    pool: pool.map(p => {
+    pool: carryPrev && Array.isArray(carryPrev.pool) && carryPrev.pool.length ? carryPrev.pool : pool.map(p => {
       const q = quoteOf(p.code);
       const c = computedCache.get(String(p.code).toUpperCase());
       return { code: p.code, name: p.name, ex: p.ex, industry: industryMap[p.code] || null,
@@ -777,7 +788,7 @@ async function buildFeed(st, candidatesByCode) {
     }),
     picks: picksEntry,
     picksArchive: st.picksArchive.slice(-90),
-    alerts: { date: today, list: st.alertsByDate[today] || [] },
+    alerts: carryPrev && carryPrev.alerts ? carryPrev.alerts : { date: today, list: st.alertsByDate[today] || [] },
     signalsByCode,
     rrByCode,
     penguin: penguinFeed(st, today),

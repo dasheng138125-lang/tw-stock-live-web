@@ -8,7 +8,7 @@ t('latest first sort', app.includes('(b.sig.epochSec || 0) - (a.sig.epochSec || 
 t('one row per stock latest sig', app.includes('sigs.reduce'));
 t('mini charts via stockRowHtml', app.includes("badgeHtml: '<span class=\"flip-badge\">' + (x.sig.attackStreak"));
 t('old strong head gone', !app.includes('強勢延續（'));
-t('version bump', app.includes('v1.1.138') && idx.includes('app.js?v=116'));
+t('version bump', app.includes('v1.1.143') && idx.includes('app.js?v=118'));
 const css=fs.readFileSync('css/app.css','utf8');
 t('heavy bell pinned top of overview', idx.indexOf('id="heavy-bell"') < idx.indexOf('id="index-tiles"'));
 t('heavy bell sticky', css.includes('.heavy-bell { position: sticky;'));
