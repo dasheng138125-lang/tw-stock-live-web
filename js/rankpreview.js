@@ -25,9 +25,21 @@
      compact full-width 今日走勢 mini chart (dots on chart; signal text
      list hidden to stay compact). Visible-only IO render as desktop. */
   #ranking-list .stock-row{flex-wrap:wrap}
+  /* Score stays at right of row 1 (user 2026-12-25: badge wrapped to
+     left above chart); shrink row-1 columns so it fits ~390px. */
+  @media (max-width:1023px){
+    #ranking-list .stock-row{gap:4px}
+    #ranking-list .s-rank{width:18px}
+    #ranking-list .s-main{flex:0 1 104px;min-width:92px}
+    #ranking-list .s-day{width:14px}
+    #ranking-list .s-mini{flex:0 1 40px;width:40px;min-width:28px;max-width:44px;margin-right:0}
+    #ranking-list .s-gap{min-width:48px}
+    #ranking-list .s-price{min-width:54px}
+    #ranking-list .s-score{order:98;margin-left:auto;min-width:34px;flex:0 0 auto}
+  }
   .rp-legend{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--muted);padding:6px 4px 2px}
   .rp-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:3px;vertical-align:-1px;border:1px solid rgba(255,255,255,.55)}
-  .rp-inline{display:flex;flex:1 1 100%;order:99;height:54px;margin-top:2px}
+  .rp-inline{display:flex;flex:1 1 100%;order:99;height:40px;margin-top:2px}
   .rp-chart{flex:1 1 auto;min-width:0;border:1px solid var(--border);border-radius:8px;
     background:rgba(139,148,158,.05);overflow:hidden}
   .rp-chart canvas{display:block;width:100%;height:100%}
