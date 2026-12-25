@@ -741,9 +741,10 @@
   // opts: { markers, indexMode, showMarkers, onMarkerTap, dateLabel }
   // Markers mirror APK MinuteChartView v42/v43: red ▲ 買 below the point,
   // green ▼ 賣 above; index mode labels 轉強/轉弱; chips de-overlapped.
-  // Attack-volume 5-min buckets from 1-min points (user 2026-12-23
-  // 23:21 「點進去如果出現攻擊量，在成交量上面加黃色小箭頭」):
-  // same definition as ranking mini chart — bucket volume >= 2.5x
+  // Attack-volume 4-min buckets from 1-min points: drawn as red
+  // volume bars (user 2026-12-25 correction — no triangle on every
+  // attack bar; red ▲ only at the 突破買 price point).
+  // Same definition as ranking mini chart — bucket volume >= 2.5x
   // median of prior up-to-12 buckets, opening bucket excluded from
   // baseline and never flagged, >=4 prior buckets required.
   function attackVolBuckets(points, start) {
@@ -956,35 +957,29 @@
       ctx.strokeStyle = GRID; ctx.beginPath();
       ctx.moveTo(padL, volTop - volGap / 2); ctx.lineTo(w - padR, volTop - volGap / 2); ctx.stroke();
       const barW = Math.max(1, (w - padL - padR) / totalMin * 0.8);
+      // Attack-volume buckets: their 1-min bars drawn solid bright
+      // red (wider) regardless of up/down — red量 = 攻擊量.
+      const atkBuckets = attackVolBuckets(points, start);
+      const atkSet = new Set();
+      atkBuckets.forEach((b, i) => { if (b.attack) atkSet.add(i); });
+      let atkBars = 0;
       let prevC = prevClose > 0 ? prevClose : null;
       for (const p of points) {
         if (p.volume > 0 && volMax > 0) {
           const ref = prevC != null ? prevC : p.open;
-          ctx.fillStyle = p.close > ref ? 'rgba(248,81,73,0.75)' : p.close < ref ? 'rgba(63,185,80,0.75)' : 'rgba(139,148,158,0.6)';
+          const isAtk = atkSet.has(Math.floor((p.epochSec - start) / 240));
+          ctx.fillStyle = isAtk ? 'rgba(248,81,73,0.98)' : p.close > ref ? 'rgba(248,81,73,0.55)' : p.close < ref ? 'rgba(63,185,80,0.75)' : 'rgba(139,148,158,0.6)';
           const bh = Math.max(1, Math.min(1, p.volume / volMax) * volH);
-          ctx.fillRect(xOf(p.epochSec) - barW / 2, volBase - bh, barW, bh);
+          const bw = isAtk ? Math.max(barW, 2) : barW;
+          ctx.fillRect(xOf(p.epochSec) - bw / 2, volBase - bh, bw, bh);
           volBars++;
+          if (isAtk) atkBars++;
         }
         prevC = p.close;
       }
       const unit = opts.volUnit != null ? opts.volUnit : '張';
       const maxTxt = (volMax >= 10000 ? (volMax / 10000).toFixed(1) + '萬' : String(Math.round(volMax))) + unit;
-      // Yellow ▼ above attack-volume buckets (same 2.5x definition
-      // as ranking mini chart red bars), tip at the bucket's tallest
-      // 1-min bar, clamped inside the volume pane.
-      let atkArrows = 0;
-      for (const b of attackVolBuckets(points, start)) {
-        if (!b.attack || b.maxEpoch == null) continue;
-        const cx = xOf(b.maxEpoch);
-        const bh = Math.max(1, Math.min(1, b.maxVol / volMax) * volH);
-        const tipY = Math.max(volTop + 7, Math.min(volBase - 1, volBase - bh - 1));
-        ctx.fillStyle = '#ffd60a'; ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 0.7;
-        ctx.beginPath();
-        ctx.moveTo(cx - 4.5, tipY - 7); ctx.lineTo(cx + 4.5, tipY - 7); ctx.lineTo(cx, tipY);
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-        atkArrows++;
-      }
-      canvas.setAttribute('data-attack-arrows', String(atkArrows));
+      canvas.setAttribute('data-attack-bars', String(atkBars));
       ctx.font = '10px sans-serif'; ctx.fillStyle = TEXT;
       ctx.fillText('量', padL + 4, volTop + 10);
       ctx.fillText(maxTxt, w - padR + 4, volTop + 10);
@@ -994,6 +989,7 @@
     // intraday markers
     const markers = opts.showMarkers === false ? [] : (opts.markers || []);
     canvas._markerChips = [];
+    canvas.setAttribute('data-breakout-triangles', '0');
     if (markers.length && global.IntradaySignals) {
       ctx.font = 'bold 10px sans-serif';
       const anchors = markers.map(m => {
@@ -1032,12 +1028,19 @@
           ctx.lineTo(chipCx, a.buy ? c.top : c.top + c.height);
           ctx.stroke();
         }
-        // triangle at anchor point (buy ▲ below point, sell ▼ above)
+        // Red ▲ triangle ONLY at the 突破買 price point (user
+        // 2026-12-25); other markers get a small dot at the anchor.
         ctx.fillStyle = color;
-        ctx.beginPath();
-        if (a.buy) { ctx.moveTo(ax, ay + 3); ctx.lineTo(ax - 4.5, ay + 9); ctx.lineTo(ax + 4.5, ay + 9); }
-        else { ctx.moveTo(ax, ay - 3); ctx.lineTo(ax - 4.5, ay - 9); ctx.lineTo(ax + 4.5, ay - 9); }
-        ctx.closePath(); ctx.fill();
+        if (a.m && a.m.attackBreakout) {
+          ctx.beginPath();
+          ctx.moveTo(ax, ay + 3); ctx.lineTo(ax - 6, ay + 12); ctx.lineTo(ax + 6, ay + 12);
+          ctx.closePath(); ctx.fill();
+          ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 1; ctx.stroke();
+          canvas.setAttribute('data-breakout-triangles', String((+canvas.getAttribute('data-breakout-triangles') || 0) + 1));
+        } else {
+          ctx.beginPath(); ctx.arc(ax, ay, 3, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 1; ctx.stroke();
+        }
         // chip
         ctx.beginPath(); ctx.roundRect(c.left, c.top, c.width, c.height, 4); ctx.fill();
         ctx.fillStyle = isGapExit ? '#0f3d1c' : (isEarly ? (a.buy ? '#6d130d' : '#0f3d1c') : '#fff'); ctx.fillText(a.label, c.left + 5, c.top + 11);

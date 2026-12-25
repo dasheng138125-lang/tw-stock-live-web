@@ -9,7 +9,7 @@ sandbox.IntradaySignals={aggregate:pts=>pts.map(p=>({endEpoch:p.epochSec,ma5:p.c
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(ROOT,'js/chart.js'),'utf8'),sandbox);
 const start=Date.UTC(2026,11,24,1,0,0)/1000;
-function canvas(){const attrs={},texts=[];const ctx={setTransform(){},clearRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fill(){},closePath(){},setLineDash(){},roundRect(){},fillRect(){},fillText(t){texts.push(String(t));},measureText(t){return{width:String(t).length*6};}};return{clientWidth:360,clientHeight:220,width:0,height:0,style:{},getContext:()=>ctx,addEventListener(){},setAttribute(k,v){attrs[k]=v;},getAttribute(k){return attrs[k];},removeAttribute(k){delete attrs[k];},_texts:texts};}
+function canvas(){const attrs={},texts=[];const ctx={setTransform(){},clearRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fill(){},closePath(){},setLineDash(){},roundRect(){},fillRect(){},arc(){},fillText(t){texts.push(String(t));},measureText(t){return{width:String(t).length*6};}};return{clientWidth:360,clientHeight:220,width:0,height:0,style:{},getContext:()=>ctx,addEventListener(){},setAttribute(k,v){attrs[k]=v;},getAttribute(k){return attrs[k];},removeAttribute(k){delete attrs[k];},_texts:texts};}
 // Pre-breakout high 120 must not count; post-breakout high 110 -> trail 107.8
 const points=[[0,100,120],[30,100,101],[60,105,106],[90,108,110],[120,107,108]].map(([m,c,h])=>({epochSec:start+m*60,open:c,high:h,low:c-1,close:c,volume:100}));
 let c=canvas(); sandbox.KChart.drawMinutes(c,points,100,{sessionStart:start,showMa5:true,markers:[{epochSec:start+1800,price:100,buy:true}]});

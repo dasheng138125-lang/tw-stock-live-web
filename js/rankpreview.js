@@ -66,9 +66,10 @@
 
   const DOTS = [
     ['買點', '#d73a31'], ['搶買', '#f3b3ae'], ['加碼買', '#f0883e'], ['翻多', '#d6336c'],
-    ['賣點', '#2ea043'], ['縮賣', '#7ee2a0'], ['洗盤/觀察', '#8b949e'],
+    ['賣點', '#2ea043'], ['縮賣', '#7ee2a0'], ['洗盤/觀察', '#8b949e'], ['突破買', '#F85149'],
   ];
   function sigKind(s) {
+    if (s.attackBreakout) return '突破買';
     const t = s.type || '', r = s.reason || '';
     if (s.gapWatch || t.includes('開口收窄')) return '洗盤/觀察';
     if (s.rangeBound || s.gapFlat || s.quality === 'range' || s.quality === 'gap-flat' ||
@@ -253,9 +254,12 @@
       const sorted = vols.slice(1).sort((a, b) => a - b);
       const vmax = sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.98))] : vols[0];
       const atk = atkFlags;
-      ctx.lineWidth = 1.4;
       for (const pass of [false, true]) {
-        ctx.strokeStyle = pass ? 'rgba(248,81,73,.95)' : 'rgba(77,163,255,.75)';
+        // Attack volume = red volume bars only (user 2026-12-25
+        // correction: no triangle on every attack bar); thicker so
+        // the red line reads on the small chart.
+        ctx.lineWidth = pass ? 2.4 : 1.4;
+        ctx.strokeStyle = pass ? 'rgba(248,81,73,.98)' : 'rgba(77,163,255,.75)';
         ctx.beginPath();
         bars.forEach((b, i) => {
           if (!!atk[i] !== pass) return;
@@ -276,8 +280,11 @@
       ctx.moveTo(X(bars[i - 1].endEpoch), Y(bars[i - 1].close));
       ctx.lineTo(X(bars[i].endEpoch), Y(bars[i].close)); ctx.stroke();
     }
-    // colored dots (shades kept): center exactly ON the price line
-    // at the signal time (no buy/sell vertical offset).
+    // Colored dots (shades kept): center exactly ON the price line
+    // at the signal time. 突破買 instead gets the ONLY red ▲
+    // triangle, tip at its price point (user 2026-12-25 correction:
+    // attack volume = red bars; triangle only at 突破買價位）.
+    const breakouts = [];
     for (const s of (e.signals || [])) {
       if (!s.epochSec) continue;
       if (s.epochSec < dayStart || s.epochSec > dayStart + 270 * 60 + 300) continue;
@@ -285,23 +292,21 @@
       const x = X(s.epochSec);
       const lp = linePriceAt(bars, s.epochSec);
       const y = Math.min(Math.max(Y(lp != null ? lp : s.price), 5), H - padB + 2);
+      if (s.attackBreakout) { breakouts.push({ x, y }); continue; }
       ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2);
       ctx.fillStyle = dotColor(kind); ctx.fill();
       ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 1; ctx.stroke();
     }
-    // Attack-volume ▲ (user 2026-12-25): small red triangle under
-    // each attack bar at chart bottom — mini chart too small to see
-    // red volume bars alone. Drawn last, white outline.
-    const tw = H >= 60 ? 5 : 4, th = H >= 60 ? 8 : 7;
-    bars.forEach((b, i) => {
-      if (!atkFlags[i]) return;
-      const x = Math.min(Math.max(X(b.endEpoch - 150), padL + tw), W - padR - tw);
+    const tw = H >= 60 ? 5.5 : 5, th = H >= 60 ? 9 : 8;
+    for (const p of breakouts) {
+      const x = Math.min(Math.max(p.x, padL + tw), W - padR - tw);
+      const tipY = Math.min(p.y + 2, H - padB + 4);
       ctx.beginPath();
-      ctx.moveTo(x, H - 1 - th); ctx.lineTo(x - tw, H - 1); ctx.lineTo(x + tw, H - 1);
+      ctx.moveTo(x, tipY); ctx.lineTo(x - tw, tipY + th); ctx.lineTo(x + tw, tipY + th);
       ctx.closePath();
       ctx.fillStyle = '#F85149'; ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 1; ctx.stroke();
-    });
+      ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 1; ctx.stroke();
+    }
   }
   const io = ('IntersectionObserver' in window) ? new IntersectionObserver(entries => {
     for (const en of entries) {
@@ -354,12 +359,13 @@
     if (!list) return;
     if (!list.parentNode.querySelector('.rp-legend')) {
       const lg = document.createElement('div'); lg.className = 'rp-legend';
-      lg.innerHTML = '<span>今日走勢</span>' + DOTS.map(d =>
+      lg.innerHTML = '<span>今日走勢</span>' + DOTS.filter(d => d[0] !== '突破買').map(d =>
         '<span><i style="background:' + d[1] + '"></i>' + d[0] + '</span>').join('') +
+        '<span><span style="color:#F85149">▲</span>突破買</span>' +
         '<span><i style="background:#4da3ff;border-radius:2px;height:3px"></i>均價線</span>' +
         '<span><i style="background:#f0883e;border-radius:2px;height:3px"></i>四分MA5</span>' +
         '<span><i style="background:rgba(77,163,255,.75);border-radius:1px;width:3px;height:9px"></i>量</span>' +
-        '<span><i style="background:rgba(248,81,73,.95);border-radius:1px;width:3px;height:9px"></i>▲攻擊量</span>';
+        '<span><i style="background:rgba(248,81,73,.98);border-radius:1px;width:3px;height:9px"></i>紅量=攻擊量</span>';
       list.parentNode.insertBefore(lg, list);
     }
     list.querySelectorAll('.stock-row[data-code]').forEach(row => {

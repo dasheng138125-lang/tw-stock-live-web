@@ -203,7 +203,7 @@
   // 攻擊量突破整理 (user 2026-12-25 01:27, 文曄/正新/大聯大/穩懋/所羅門
   // 12/24: gray buy where he drew arrows — attack-volume bars below +
   // breakout of the consolidation high is THE entry, must notify hard,
-  // not gray wash): attack bar = chart 黃▼ definition (bucket vol
+  // not gray wash): attack bar = chart red-bar definition (bucket vol
   // >=2.5x median of prior up-to-12 buckets, opening bucket excluded,
   // >=4 priors); breakout = close > prior-6-bar (24min) consolidation
   // high by >=0.15%, consolidation range <=4%, close above VWAP.

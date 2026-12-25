@@ -1,6 +1,7 @@
-// Detail 分時走勢 attack-volume yellow ▼ (user 2026-12-23 23:21):
-// 1-min points aggregated to 4-min buckets, bucket vol >= 2.5x median
-// of prior up-to-12 buckets = attack; opening bucket never flagged.
+// Detail 分時走勢 attack volume = red bars, red ▲ only at 突破買
+// (user 2026-12-25 correction): 1-min points aggregated to 4-min
+// buckets, bucket vol >= 2.5x median of prior up-to-12 = attack;
+// opening bucket never flagged.
 import fs from 'node:fs'; import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,8 +27,10 @@ check('maxEpoch inside bucket', b[10].maxEpoch >= start + 2400 && b[10].maxEpoch
 check('empty safe', fn([], start).length === 0 && fn(null, start).length === 0);
 check('zero-vol safe', fn([{ epochSec: start, volume: 0 }], start).every(x => !x.attack));
 const chart = fs.readFileSync(path.join(ROOT, 'js/chart.js'), 'utf8');
-check('yellow arrow drawn', chart.includes("'#ffd60a'") && chart.includes('data-attack-arrows'));
+check('no yellow arrow', !chart.includes("'#ffd60a'") && !chart.includes('data-attack-arrows'));
+check('attack bars solid red', chart.includes("isAtk ? 'rgba(248,81,73,0.98)'") && chart.includes('data-attack-bars'));
+check('triangle only 突破買', chart.includes('if (a.m && a.m.attackBreakout)') && chart.includes('data-breakout-triangles'));
 const app = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
-check('legend 黃▼=攻擊量', app.includes('黃▼=攻擊量'));
+check('legend 紅量=攻擊量・▲=突破買', app.includes('紅量=攻擊量・▲=突破買'));
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
