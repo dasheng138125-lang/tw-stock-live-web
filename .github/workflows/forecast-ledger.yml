@@ -35,12 +35,17 @@ jobs:
           node-version: '20'
       - name: Run ledger step
         run: |
-          HOUR=$(date -u +%H); MIN=$(date -u +%M); DOW=$(date -u +%u)
           MODE="${{ github.event.inputs.mode }}"
           if [ -z "$MODE" ]; then
-            if [ "$DOW" = "5" ] && [ "$HOUR" = "09" ] && [ "$MIN" -ge 35 ]; then MODE=tune;
-            elif [ "$HOUR" = "06" ]; then MODE=verify;
-            else MODE=all; fi
+            # Key off the schedule that fired, not the wall clock:
+            # GitHub cron delays pushed the 06:10Z verify run to
+            # 07:08Z on 2026-12-24, where hour-based routing turned
+            # it into mode=all and a record crash ate the verify.
+            case "${{ github.event.schedule }}" in
+              "10 6 * * 1-5") MODE=verify ;;
+              "40 9 * * 5") MODE=tune ;;
+              *) MODE=all ;;
+            esac
           fi
           echo "mode=$MODE"
           node tools/forecast-ledger.mjs "$MODE"

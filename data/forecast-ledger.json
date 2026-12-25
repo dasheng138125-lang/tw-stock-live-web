@@ -84,11 +84,444 @@
    "actualRet": 2.06,
    "hit": true,
    "verifiedAt": "2026-12-24"
+  },
+  {
+   "id": "2026-12-24|2308",
+   "date": "2026-12-24",
+   "targetDate": "2026-12-25",
+   "symbol": "2308",
+   "name": "台達電",
+   "close": 1035,
+   "upProb": 52.5,
+   "avgRet": 0.87,
+   "predClose": 1039.5,
+   "rangeLo": 1019.03,
+   "rangeHi": 1069.57,
+   "nightPct": null,
+   "nightAdj": null,
+   "baseUpProb": null,
+   "params": {
+    "k": 40,
+    "weights": [
+     1.6,
+     0.8,
+     0.8,
+     0.5,
+     0.7,
+     0.7
+    ]
+   },
+   "actualClose": null,
+   "actualRet": null,
+   "hit": null,
+   "verifiedAt": null,
+   "recordedAt": "2026-12-25"
+  },
+  {
+   "id": "2026-12-24|2317",
+   "date": "2026-12-24",
+   "targetDate": "2026-12-25",
+   "symbol": "2317",
+   "name": "鴻海",
+   "close": 225,
+   "upProb": 40,
+   "avgRet": -0.11,
+   "predClose": 223.87,
+   "rangeLo": 220.62,
+   "rangeHi": 227.49,
+   "nightPct": null,
+   "nightAdj": null,
+   "baseUpProb": null,
+   "params": {
+    "k": 40,
+    "weights": [
+     1.6,
+     0.8,
+     0.8,
+     0.5,
+     0.7,
+     0.7
+    ]
+   },
+   "actualClose": null,
+   "actualRet": null,
+   "hit": null,
+   "verifiedAt": null,
+   "recordedAt": "2026-12-25"
+  },
+  {
+   "id": "2026-12-24|2330",
+   "date": "2026-12-24",
+   "targetDate": "2026-12-25",
+   "symbol": "2330",
+   "name": "台積電",
+   "close": 2120,
+   "upProb": 47.5,
+   "avgRet": -0.07,
+   "predClose": 2113.58,
+   "rangeLo": 2085.14,
+   "rangeHi": 2147.2,
+   "nightPct": null,
+   "nightAdj": null,
+   "baseUpProb": null,
+   "params": {
+    "k": 40,
+    "weights": [
+     1.6,
+     0.8,
+     0.8,
+     0.5,
+     0.7,
+     0.7
+    ]
+   },
+   "actualClose": null,
+   "actualRet": null,
+   "hit": null,
+   "verifiedAt": null,
+   "recordedAt": "2026-12-25"
+  },
+  {
+   "id": "2026-12-24|2379",
+   "date": "2026-12-24",
+   "targetDate": "2026-12-25",
+   "symbol": "2379",
+   "name": "瑞昱",
+   "close": 830,
+   "upProb": 50,
+   "avgRet": -0.72,
+   "predClose": 830.79,
+   "rangeLo": 809.79,
+   "rangeHi": 842.36,
+   "nightPct": null,
+   "nightAdj": null,
+   "baseUpProb": null,
+   "params": {
+    "k": 40,
+    "weights": [
+     1.6,
+     0.8,
+     0.8,
+     0.5,
+     0.7,
+     0.7
+    ]
+   },
+   "actualClose": null,
+   "actualRet": null,
+   "hit": null,
+   "verifiedAt": null,
+   "recordedAt": "2026-12-25"
+  },
+  {
+   "id": "2026-12-24|2382",
+   "date": "2026-12-24",
+   "targetDate": "2026-12-25",
+   "symbol": "2382",
+   "name": "廣達",
+   "close": 296,
+   "upProb": 55,
+   "avgRet": 0,
+   "predClose": 296.91,
+   "rangeLo": 292.24,
+   "rangeHi": 299.83,
+   "nightPct": null,
+   "nightAdj": null,
+   "baseUpProb": null,
+   "params": {
+    "k": 40,
+    "weights": [
+     1.6,
+     0.8,
+     0.8,
+     0.5,
+     0.7,
+     0.7
+    ]
+   },
+   "actualClose": null,
+   "actualRet": null,
+   "hit": null,
+   "verifiedAt": null,
+   "recordedAt": "2026-12-25"
+  },
+  {
+   "id": "2026-12-24|2454",
+   "date": "2026-12-24",
+   "targetDate": "2026-12-25",
+   "symbol": "2454",
+   "name": "聯發科",
+   "close": 3515,
+   "upProb": 37.5,
+   "avgRet": -0.18,
+   "predClose": 3499.26,
+   "rangeLo": 3417.01,
+   "rangeHi": 3581.25,
+   "nightPct": null,
+   "nightAdj": null,
+   "baseUpProb": null,
+   "params": {
+    "k": 40,
+    "weights": [
+     1.6,
+     0.8,
+     0.8,
+     0.5,
+     0.7,
+     0.7
+    ]
+   },
+   "actualClose": null,
+   "actualRet": null,
+   "hit": null,
+   "verifiedAt": null,
+   "recordedAt": "2026-12-25"
+  },
+  {
+   "id": "2026-12-24|2603",
+   "date": "2026-12-24",
+   "targetDate": "2026-12-25",
+   "symbol": "2603",
+   "name": "長榮",
+   "close": 256,
+   "upProb": 52.5,
+   "avgRet": 0.2,
+   "predClose": 256.63,
+   "rangeLo": 254.06,
+   "rangeHi": 259.22,
+   "nightPct": null,
+   "nightAdj": null,
+   "baseUpProb": null,
+   "params": {
+    "k": 40,
+    "weights": [
+     1.6,
+     0.8,
+     0.8,
+     0.5,
+     0.7,
+     0.7
+    ]
+   },
+   "actualClose": null,
+   "actualRet": null,
+   "hit": null,
+   "verifiedAt": null,
+   "recordedAt": "2026-12-25"
+  },
+  {
+   "id": "2026-12-24|2881",
+   "date": "2026-12-24",
+   "targetDate": "2026-12-25",
+   "symbol": "2881",
+   "name": "富邦金",
+   "close": 124.5,
+   "upProb": 42.5,
+   "avgRet": -0.17,
+   "predClose": 124.5,
+   "rangeLo": 123.38,
+   "rangeHi": 125.35,
+   "nightPct": null,
+   "nightAdj": null,
+   "baseUpProb": null,
+   "params": {
+    "k": 40,
+    "weights": [
+     1.6,
+     0.8,
+     0.8,
+     0.5,
+     0.7,
+     0.7
+    ]
+   },
+   "actualClose": null,
+   "actualRet": null,
+   "hit": null,
+   "verifiedAt": null,
+   "recordedAt": "2026-12-25"
+  },
+  {
+   "id": "2026-12-24|3034",
+   "date": "2026-12-24",
+   "targetDate": "2026-12-25",
+   "symbol": "3034",
+   "name": "聯詠",
+   "close": 437,
+   "upProb": 57.5,
+   "avgRet": 0.3,
+   "predClose": 438.69,
+   "rangeLo": 434.55,
+   "rangeHi": 443.1,
+   "nightPct": null,
+   "nightAdj": null,
+   "baseUpProb": null,
+   "params": {
+    "k": 40,
+    "weights": [
+     1.6,
+     0.8,
+     0.8,
+     0.5,
+     0.7,
+     0.7
+    ]
+   },
+   "actualClose": null,
+   "actualRet": null,
+   "hit": null,
+   "verifiedAt": null,
+   "recordedAt": "2026-12-25"
+  },
+  {
+   "id": "2026-12-24|3035",
+   "date": "2026-12-24",
+   "targetDate": "2026-12-25",
+   "symbol": "3035",
+   "name": "智原",
+   "close": 185.5,
+   "upProb": 42.5,
+   "avgRet": -0.2,
+   "predClose": 184.9,
+   "rangeLo": 182.56,
+   "rangeHi": 187.79,
+   "nightPct": null,
+   "nightAdj": null,
+   "baseUpProb": null,
+   "params": {
+    "k": 40,
+    "weights": [
+     1.6,
+     0.8,
+     0.8,
+     0.5,
+     0.7,
+     0.7
+    ]
+   },
+   "actualClose": null,
+   "actualRet": null,
+   "hit": null,
+   "verifiedAt": null,
+   "recordedAt": "2026-12-25"
+  },
+  {
+   "id": "2026-12-24|3051",
+   "date": "2026-12-24",
+   "targetDate": "2026-12-25",
+   "symbol": "3051",
+   "name": "力特",
+   "close": 27.15,
+   "upProb": 42.5,
+   "avgRet": 0.05,
+   "predClose": 27.02,
+   "rangeLo": 26.47,
+   "rangeHi": 27.53,
+   "nightPct": null,
+   "nightAdj": null,
+   "baseUpProb": null,
+   "params": {
+    "k": 40,
+    "weights": [
+     1.6,
+     0.8,
+     0.8,
+     0.5,
+     0.7,
+     0.7
+    ]
+   },
+   "actualClose": null,
+   "actualRet": null,
+   "hit": null,
+   "verifiedAt": null,
+   "recordedAt": "2026-12-25"
+  },
+  {
+   "id": "2026-12-24|3231",
+   "date": "2026-12-24",
+   "targetDate": "2026-12-25",
+   "symbol": "3231",
+   "name": "緯創",
+   "close": 147,
+   "upProb": 35,
+   "avgRet": -0.45,
+   "predClose": 145.91,
+   "rangeLo": 143.86,
+   "rangeHi": 148.03,
+   "nightPct": null,
+   "nightAdj": null,
+   "baseUpProb": null,
+   "params": {
+    "k": 40,
+    "weights": [
+     1.6,
+     0.8,
+     0.8,
+     0.5,
+     0.7,
+     0.7
+    ]
+   },
+   "actualClose": null,
+   "actualRet": null,
+   "hit": null,
+   "verifiedAt": null,
+   "recordedAt": "2026-12-25"
+  },
+  {
+   "id": "2026-12-24|TAIEX",
+   "date": "2026-12-24",
+   "targetDate": "2026-12-25",
+   "symbol": "TAIEX",
+   "name": "加權指數",
+   "close": 38040.02,
+   "upProb": 62.5,
+   "avgRet": 0.36,
+   "predClose": 38200.21,
+   "rangeLo": 37768.91,
+   "rangeHi": 38539.35,
+   "nightPct": null,
+   "nightAdj": null,
+   "baseUpProb": null,
+   "params": {
+    "k": 40,
+    "weights": [
+     1.6,
+     0.8,
+     0.8,
+     0.5,
+     0.7,
+     0.7
+    ]
+   },
+   "actualClose": null,
+   "actualRet": null,
+   "hit": null,
+   "verifiedAt": null,
+   "recordedAt": "2026-12-25"
   }
  ],
- "adjustments": [],
+ "adjustments": [
+  {
+   "date": "2026-12-25",
+   "action": "kept",
+   "reason": "verified index entries 1 < 20, too early to tune",
+   "params": {
+    "k": 40,
+    "weights": [
+     1.6,
+     0.8,
+     0.8,
+     0.5,
+     0.7,
+     0.7
+    ]
+   }
+  }
+ ],
  "stats": {
-  "updatedAt": "2026-12-24",
+  "updatedAt": "2026-12-25",
   "index": {
    "last20": {
     "n": 1,
@@ -149,6 +582,6 @@
     "baseRate": 66.67
    }
   },
-  "pending": 0
+  "pending": 13
  }
 }

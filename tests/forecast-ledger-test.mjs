@@ -1,7 +1,7 @@
 // Forecast ledger loop: direction-only verify, rolling stats, tune gate.
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { verifyEntry, computeStats, nextWeekday, parseStockDay, makeEntry, evaluateParams, SAMPLE }
+import { verifyEntry, computeStats, nextWeekday, parseStockDay, makeEntry, evaluateParams, SAMPLE, picksFromFeed }
   from '../tools/forecast-ledger.mjs';
 
 let pass = 0;
@@ -59,5 +59,12 @@ const seed = ledger.entries.filter(e => e.date === '2026-12-23');
 ok(seed.length >= 3 && seed.every(e => e.targetDate === '2026-12-24'), 'seed entries');
 ok(seed.find(e => e.symbol === 'TAIEX').upProb === 57, 'index 57%');
 ok(SAMPLE.length === 10, 'sample 10 stocks');
+
+// picks parsing survives every feed shape (2026-12-24 crash regression)
+ok(JSON.stringify(picksFromFeed({ picks: { picks: [{ code: '3051', name: '力特' }] } })) === '[["3051","力特"]]', 'picks.picks shape');
+ok(picksFromFeed({ picks: { list: [{ code: '2330', name: '台積電' }] } }).length === 1, 'picks.list shape');
+ok(picksFromFeed({ picks: [{ code: '2330', name: '台積電' }] }).length === 1, 'bare array shape');
+ok(picksFromFeed({ picks: { basisDate: '2026-12-24' } }).length === 0, 'object without list -> empty, no crash');
+ok(picksFromFeed({}).length === 0 && picksFromFeed(null).length === 0, 'missing feed -> empty');
 
 console.log(`forecast-ledger-test ${pass}/${pass} pass`);

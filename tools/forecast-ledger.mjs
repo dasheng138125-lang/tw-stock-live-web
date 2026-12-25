@@ -217,6 +217,17 @@ export function computeStats(entries) {
   };
 }
 
+// feed.picks shape: { basisDate, picks: [{code,name}, ...] } (older
+// shapes: {list:[...]} or a bare array). Never assume .slice exists —
+// a shape mismatch crashed both 2026-12-24 Actions runs and the whole
+// day's forecast went unrecorded.
+export function picksFromFeed(feed) {
+  const raw = (feed && feed.picks && (feed.picks.picks || feed.picks.list)) || (feed && feed.picks) || [];
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 5).map(p => [p && p.code, p && p.name])
+    .filter(([c]) => c && /^\d{4}$/.test(c));
+}
+
 async function record(ledger, today) {
   const params = loadParams();
   const feed = readJson(FEED_PATH, {});
@@ -226,23 +237,35 @@ async function record(ledger, today) {
   const nightPct = await fetchTxfNightPct();
   const ib = indexBars();
   const iLast = ib[ib.length - 1];
-  // Only record when the snapshot already carries today's close
-  // (17:10 run, after the 16:30 snapshot refresh) — never record a
-  // stale-date forecast as today's.
-  if (iLast && iLast.date === today && !has(`${today}|TAIEX`)) {
-    const e = makeEntry({ date: today, symbol: 'TAIEX', name: '加權指數', bars: ib, params, nightPct });
-    if (e) { ledger.entries.push(e); added.push(e.id); }
+  // Record date: normally today, once the snapshot carries today's
+  // close (17:10 run, after the 16:30 snapshot refresh) — never record
+  // a stale-date forecast as today's. Catch-up: if the last trading
+  // day went unrecorded (Actions crash) and its target session has not
+  // traded yet (today is a holiday/weekend per feed.date still on the
+  // last session), record it under its own date, stamped recordedAt.
+  // Once the target session has traded, no backfill.
+  let recordDate = null;
+  if (iLast && iLast.date === today) recordDate = today;
+  else if (iLast && iLast.date < today && feed.date === iLast.date &&
+           today <= nextWeekday(iLast.date) && !has(`${iLast.date}|TAIEX`)) {
+    recordDate = iLast.date;
+  }
+  if (!recordDate) return added;
+  const stamp = e => { if (recordDate !== today) e.recordedAt = today; return e; };
+
+  if (!has(`${recordDate}|TAIEX`)) {
+    const e = makeEntry({ date: recordDate, symbol: 'TAIEX', name: '加權指數', bars: ib, params, nightPct });
+    if (e) { ledger.entries.push(stamp(e)); added.push(e.id); }
   }
 
-  const picks = ((feed.picks && feed.picks.list) || feed.picks || [])
-    .slice(0, 5).map(p => [p.code, p.name]).filter(([c]) => c && /^\d{4}$/.test(c));
+  const picks = picksFromFeed(feed);
   const symbols = [...new Map([...SAMPLE, ...picks]).entries()];
   const cache = readJson(CACHE_PATH, {});
   for (const [code, name] of symbols) {
-    if (has(`${today}|${code}`)) continue;
+    if (has(`${recordDate}|${code}`)) continue;
     const bars = await stockBars(code, today, cache);
-    const e = makeEntry({ date: today, symbol: code, name, bars, params, nightPct });
-    if (e) { ledger.entries.push(e); added.push(e.id); }
+    const e = makeEntry({ date: recordDate, symbol: code, name, bars, params, nightPct });
+    if (e) { ledger.entries.push(stamp(e)); added.push(e.id); }
   }
   writeJson(CACHE_PATH, cache);
   return added;
@@ -262,7 +285,15 @@ async function verify(ledger, today) {
   for (const e of ledger.entries) {
     if (e.hit != null || e.targetDate > today) continue;
     let actual = null;
-    if (e.symbol === 'TAIEX') actual = indexCloseOn(e.targetDate);
+    if (e.symbol === 'TAIEX') {
+      actual = indexCloseOn(e.targetDate);
+      // Holiday target (e.g. forecast 12/24 -> target 12/25 休市):
+      // retarget to the next index bar after the forecast date.
+      if (actual == null && today > e.targetDate) {
+        const nxt = ib.find(x => x.date > e.date);
+        if (nxt && nxt.date <= today) { e.targetDate = nxt.date; actual = nxt.close; }
+      }
+    }
     else {
       if (feed.date === e.targetDate) {
         const row = (feed.pool || []).find(p => p.code === e.symbol);
