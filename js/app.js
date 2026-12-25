@@ -5506,7 +5506,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.153（2026-12-25）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.154（2026-12-25）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
@@ -5547,6 +5547,14 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     const [entries, universe, indMap] = await Promise.all([D.fetchNameIndex(), D.sectorUniverse(), D.loadIndustryMap()]);
     S.industryMap = indMap.industry || {};
     for (const e of entries) S.nameIndex.set(e.code, e);
+    // Deep link (?code=2359, e.g. from a LINE alert): open that
+    // stock's detail directly instead of landing on the home tab.
+    try {
+      const deepCode = new URLSearchParams(location.search).get('code');
+      if (deepCode && S.nameIndex.has(deepCode)) {
+        openDetail(deepCode, metaOf(deepCode).ex, null, 'home', 'LINE提醒');
+      }
+    } catch (e) {}
     const tech = window.PaperTech.index(await D.loadSectors());
     for (const [code, u] of Object.entries(universe)) {
       S.sectorInfo.set(code, { name: u.name, ex: u.ex, industry: u.industry, group: u.group, isTech: tech[code] ? tech[code].isTech : false });
