@@ -8,8 +8,11 @@ t('latest first sort', app.includes('(b.sig.epochSec || 0) - (a.sig.epochSec || 
 t('one row per stock latest sig', app.includes('sigs.reduce'));
 t('mini charts via stockRowHtml', app.includes("badgeHtml: '<span class=\"flip-badge\">' + (x.sig.attackStreak"));
 t('old strong head gone', !app.includes('強勢延續（'));
-t('version bump', app.includes('v1.1.152') && idx.includes('app.js?v=127'));
+t('version bump', app.includes('v1.1.153') && idx.includes('app.js?v=128'));
 const css=fs.readFileSync('css/app.css','utf8');
 t('heavy bell pinned top of overview', idx.indexOf('id="heavy-bell"') < idx.indexOf('id="index-tiles"'));
 t('heavy bell sticky', css.includes('.heavy-bell { position: sticky;'));
+t('vol shrink >10% excluded', app.includes('BREAKOUT_MIN_VOLUME_RATIO = 0.9') && app.includes('ratio < BREAKOUT_MIN_VOLUME_RATIO'));
+t('financial/etf excluded', app.includes("feedIndustryOf(r.code) === '金融保險'") && app.includes('isEtfCode(r.code)'));
+t('excluded counts in head', app.includes('量縮逾10%已排除') && app.includes('金融/ETF已排除'));
 console.log(pass+'/'+(pass+fail)); process.exit(fail?1:0);

@@ -1746,18 +1746,46 @@
   // 突破買欄 (user 2026-12-25 08:44): replaces 強勢 — stocks with an
   // attack-breakout （突破買） signal today, latest first, one row per
   // stock (its latest breakout). Mini charts ride stockRowHtml as usual.
+  // Exclusions (user 2026-12-25 09:47 「突破買有排除成交量萎縮十趴以上、
+  // 金融股ETF也都排除」): projected volume <0.9× yesterday （量縮逾10%),
+  // 金融保險， ETF (00xxxx) leave this ranking — same gates as 加重提醒.
+  // Volume ratio = feed projected ratio (intraday pace-projected,
+  // post-close actual today/yesterday — the same basis as the row's
+  // 量增/量縮 label, e.g. 中磊 5388 -23% both ways); the row label's
+  // own ratio also gates when known, so a row can never display
+  // 量縮逾10% while listed. Unknown volume stays (never exclude on
+  // missing data, same as 開口多）. Detail-page ▲ markers stay as the
+  // signal record (ungated, like other detail markers); only this
+  // ranking is filtered. 加重提醒 scope unchanged.
+  const BREAKOUT_MIN_VOLUME_RATIO = 0.9;
   function breakoutList() {
-    if (!feedDisplay() || !S.feed.signalsByCode) return [];
+    const empty = { list: [], excludedVolume: 0, excludedFinancialEtf: 0, total: 0 };
+    if (!feedDisplay() || !S.feed.signalsByCode) return empty;
     const out = [];
+    let excludedVolume = 0, excludedFinancialEtf = 0, total = 0;
     for (const r of S.ranking) {
       const e = S.feed.signalsByCode[String(r.code).toUpperCase()];
       if (!e) continue;
       const sigs = (e.signals || []).filter(x => x.attackBreakout);
       if (!sigs.length) continue;
+      total++;
+      const isEtf = window.IntradaySignals && window.IntradaySignals.isEtfCode
+        ? window.IntradaySignals.isEtfCode(r.code) : /^00/.test(String(r.code));
+      if (isEtf || feedIndustryOf(r.code) === '金融保險') { excludedFinancialEtf++; continue; }
+      const feedRatio = feedProjectedVolumeRatioOf(r.code);
+      const labelInfo = volChgInfo(r.code, quoteOf(r.code));
+      const labelRatio = labelInfo ? 1 + labelInfo.pct / 100 : null;
+      const ratio = feedRatio != null && labelRatio != null
+        ? Math.min(feedRatio, labelRatio)
+        : (feedRatio != null ? feedRatio : labelRatio);
+      if (ratio != null && isFinite(ratio) && ratio < BREAKOUT_MIN_VOLUME_RATIO) {
+        excludedVolume++; continue;
+      }
       const sig = sigs.reduce((a, b) => ((b.epochSec || 0) > (a.epochSec || 0) ? b : a));
-      out.push({ r, sig, gap: feedGapPctOf(r.code), price: e.price });
+      out.push({ r, sig, gap: feedGapPctOf(r.code), price: e.price, volumeRatio: ratio });
     }
-    return out.sort((a, b) => (b.sig.epochSec || 0) - (a.sig.epochSec || 0));
+    out.sort((a, b) => (b.sig.epochSec || 0) - (a.sig.epochSec || 0));
+    return { list: out, excludedVolume, excludedFinancialEtf, total };
   }
   function gapCellHtml(gap) {
     const sweet = Math.abs(gap) >= D.GAP_SWEET_MIN_PCT && Math.abs(gap) <= D.GAP_SWEET_MAX_PCT;
@@ -1817,12 +1845,16 @@
     }
     let ordered, gapByCode = null, gapHeadHtml = null;
     if (S.rankMode === 'strong') {
-      const list = breakoutList();
+      const bk = breakoutList();
+      const list = bk.list;
       ordered = list.map(x => x.r);
       gapByCode = {};
       list.forEach(x => { if (x.gap != null) gapByCode[x.r.code] = x.gap; });
+      const bkHeadHtml = '<div class="gap-section-head up">突破買（' + list.length + ' 檔・最新在前' +
+        (bk.excludedVolume ? '・量縮逾10%已排除 ' + bk.excludedVolume + ' 檔' : '') +
+        (bk.excludedFinancialEtf ? '・金融/ETF已排除 ' + bk.excludedFinancialEtf + ' 檔' : '') + '）</div>';
       if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, gapByCode))) {
-        el.innerHTML = '<div class="gap-section-head up">突破買（' + list.length + ' 檔・最新在前）</div>' +
+        el.innerHTML = bkHeadHtml +
           (list.length ? list.map((x, i) => {
             const since = x.sig.price > 0 && x.price > 0 ? (x.price / x.sig.price - 1) * 100 : null;
             return stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, {
@@ -1830,10 +1862,13 @@
               subHtml: '<div class="s-code flip-sub">' + esc(x.sig.time || '') + ' @' + Fmt.price(x.sig.price) +
                 (since != null ? ' <span class="' + chgClass(since) + '">' + Fmt.pct(since) + '</span>' : '') + '</div>'
             });
-          }).join('') : '<div class="loading">目前無突破買（攻擊量突破整理）</div>');
+          }).join('') : '<div class="loading">目前無符合（量縮逾10%・金融/ETF已排除）的突破買</div>');
         bindStockRows(el, ordered);
         paintDayCandles(el);
         MiniDaily.refresh(el);
+      } else {
+        const head = el.querySelector('.gap-section-head');
+        if (head) head.outerHTML = bkHeadHtml;
       }
     } else if (S.rankMode === 'gapLong' || S.rankMode === 'gapShort') {
       const gr = D.gapRankings(S.ranking, feedGapPctOf, feedProjectedVolumeRatioOf, feedIndustryOf);
@@ -1894,7 +1929,7 @@
     document.querySelectorAll('[data-rank-mode]').forEach(b =>
       b.classList.toggle('active', b.getAttribute('data-rank-mode') === S.rankMode));
     const modeNote = S.rankMode === 'strong'
-      ? '當日出現突破買（攻擊量突破整理）・最新在前・伺服器掃描'
+      ? '當日突破買（攻擊量突破整理）・量縮逾10%不列・金融/ETF不列・最新在前・伺服器掃描'
       : S.rankMode.startsWith('gap')
       ? '開口由小到大・<0.2% 不列・0.4–1.5% 甜蜜帶' +
         (S.rankMode === 'gapLong' ? '・預估量<昨日0.7倍不列・金融股不列' : '') + '・伺服器掃描' +
@@ -5471,7 +5506,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.152（2026-12-25）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.153（2026-12-25）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
