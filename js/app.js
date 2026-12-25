@@ -261,6 +261,12 @@
     if (b) b.addEventListener('click', () => { listEl.innerHTML = '<div class="note">分時資料載入中…</div>'; retryFn(); });
   }
 
+  // 盤中訊號清單收合 (user 2026-12-25): detail signal list shows only
+  // the first 3 rows by default so the 技術線型/K線 below is one short
+  // scroll away; 展開全部 in the header reveals the rest. Expanded state
+  // is kept per list key (stock code) across repaints of the same stock,
+  // and resets to collapsed when switching stocks.
+  let sigListExpandedKey = null;
   // Render a minute chart with 買/賣 (or 轉強/轉弱） markers + signal list.
   function renderMinutesWithSignals(canvas, points, prevClose, opts) {
     opts = opts || {};
@@ -301,17 +307,32 @@
         }
         const rangeSummary = (alternations >= 4 && rangePct != null && rangePct < 1.5)
           ? '<div class="sig-range-summary">盤整洗盤：今日 ' + alternations + ' 次交替訊號，區間 ' + rangePct.toFixed(1) + '%</div>' : '';
-        opts.listEl.innerHTML = '<div class="sig-head">' + (sess.dateIso && sess.dateIso !== D.todayIso() ? Fmt.mmdd(sess.dateIso) + ' ' : '今日') + (opts.indexMode ? '轉強/轉弱訊號' : '盤中訊號') + '（' + signals.length + '）</div>' +
-          rangeSummary +
-          signals.map(s => {
+        const listKey = opts.listKey || (opts.indexMode ? 'index' : 'detail');
+        const sigExpanded = sigListExpandedKey === listKey;
+        const sigToggle = signals.length > 3
+          ? '<button type="button" class="mini-btn sig-toggle" aria-expanded="' + sigExpanded + '">' + (sigExpanded ? '收合▴' : '展開全部（' + signals.length + '）▾') + '</button>' : '';
+        const sigRows = signals.map(s => {
             const flat = s.rangeBound || s.gapFlat;
             const isBk = !!(s.attackBreakout && !s.gapFlip && s.type !== '開口翻多');
             const chipCls = isBk ? 'up' : flat ? 'range' : s.gapFlip ? 'gap-flip' : s.gapExpand ? 'gap-up' : s.gapExit ? 'gap-down' : s.gapWatch ? 'range' : s.early ? (s.buy ? 'early-up' : 'early-down') : (s.buy ? 'up' : 'down');
             const chipTxt = opts.indexMode ? (s.buy ? '轉強' : '轉弱') : isBk ? (s.attackStreak ? '🔔突破買・加重提醒' : '突破買') : s.gapFlip ? '翻多' : s.gapExpand ? '加碼買' : s.gapExit ? '賣出提醒' : s.pullback ? '回檔觀察' : s.gapWatch ? '觀察' : s.early ? '搶先買' : (s.buy ? '買點' : '賣點');
             return '<div class="sig-row' + (flat ? ' range' : '') + '"><span class="sig-chip ' + chipCls + '">' + chipTxt + '</span>' +
               '<span class="sig-desc">' + esc(window.IntradaySignals.describe(s, !!opts.indexMode, hmOf(s.epochSec))) + '</span></div>';
-          }).join('') +
+          });
+        opts.listEl.innerHTML = '<div class="sig-head"><span>' + (sess.dateIso && sess.dateIso !== D.todayIso() ? Fmt.mmdd(sess.dateIso) + ' ' : '今日') + (opts.indexMode ? '轉強/轉弱訊號' : '盤中訊號') + '（' + signals.length + '）</span>' + sigToggle + '</div>' +
+          rangeSummary +
+          sigRows.slice(0, 3).join('') +
+          (sigRows.length > 3 ? '<div class="sig-extra"' + (sigExpanded ? '' : ' hidden') + '>' + sigRows.slice(3).join('') + '</div>' : '') +
           '<div class="note">盤中訊號標記・虛擬參考・非投資建議</div>';
+        const sigBtn = opts.listEl.querySelector('.sig-toggle');
+        if (sigBtn) sigBtn.addEventListener('click', () => {
+          const extra = opts.listEl.querySelector('.sig-extra');
+          const nowExpanded = !!(extra && extra.hidden);
+          if (extra) extra.hidden = !nowExpanded;
+          sigListExpandedKey = nowExpanded ? listKey : null;
+          sigBtn.textContent = nowExpanded ? '收合▴' : '展開全部（' + signals.length + '）▾';
+          sigBtn.setAttribute('aria-expanded', String(nowExpanded));
+        });
       }
     }
     return signals;
@@ -4908,7 +4929,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     const renderDetailMinutes = (points, dateIso) => {
       const mc = $('minutes-canvas');
       if (!mc) return;
-      renderMinutesWithSignals(mc, points, q ? q.prevClose : null, { listEl: $('sig-list'), prevDayVolumeLotsOf: iso => prevDayVolumeLotsOf(d.code, iso) });
+      renderMinutesWithSignals(mc, points, q ? q.prevClose : null, { listEl: $('sig-list'), listKey: d.code, prevDayVolumeLotsOf: iso => prevDayVolumeLotsOf(d.code, iso) });
       const note = $('minutes-note');
       if (note) {
         note.textContent = points && points.length
@@ -5172,7 +5193,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     const renderIndexMinutes = (points, dateIso) => {
       const mc = $('minutes-canvas');
       if (!mc) return;
-      const sigs = renderMinutesWithSignals(mc, points, q ? q.prevClose : null, { indexMode: true, listEl: $('sig-list') });
+      const sigs = renderMinutesWithSignals(mc, points, q ? q.prevClose : null, { indexMode: true, listEl: $('sig-list'), listKey: 'index-' + code });
       const note = $('minutes-note');
       if (note) note.textContent = points && points.length
         ? (dateIso === D.todayIso() ? '今日盤中走勢' : Fmt.mmdd(dateIso) + ' 盤中走勢') + '・轉強/轉弱訊號 ' + sigs.length + ' 個'
@@ -5295,7 +5316,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     const renderTxfMinutes = (points, dateIso) => {
       const mc = $('minutes-canvas');
       if (!mc) return;
-      const sigs = renderMinutesWithSignals(mc, points, t ? t.prevSettlement : null, { indexMode: true, txf: true, listEl: $('sig-list') });
+      const sigs = renderMinutesWithSignals(mc, points, t ? t.prevSettlement : null, { indexMode: true, txf: true, listEl: $('sig-list'), listKey: 'txf' });
       const note = $('minutes-note');
       const sess = points && points.length ? sessionWindow(points, { txf: true }) : null;
       if (note) note.textContent = points && points.length
@@ -5506,7 +5527,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.155（2026-12-25）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.156（2026-12-25）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
@@ -5726,7 +5747,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       if (S.detail && S.detail.kind === 'tw') {
         const cur = MinuteStore.latest(S.detail.code);
         const mc = $('minutes-canvas');
-        if (cur && mc) renderMinutesWithSignals(mc, cur.points, (quoteOf(S.detail.code) || {}).prevClose, { listEl: $('sig-list'), prevDayVolumeLotsOf: iso => prevDayVolumeLotsOf(S.detail.code, iso) });
+        if (cur && mc) renderMinutesWithSignals(mc, cur.points, (quoteOf(S.detail.code) || {}).prevClose, { listEl: $('sig-list'), listKey: S.detail.code, prevDayVolumeLotsOf: iso => prevDayVolumeLotsOf(S.detail.code, iso) });
       }
     }, 250);
   });

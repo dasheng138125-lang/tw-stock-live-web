@@ -1,0 +1,29 @@
+// 盤中訊號清單收合 (user 2026-12-25): detail signal list shows first
+// 3 rows by default, 展開全部（N）▾ in header right reveals the rest,
+// 收合▴ folds back; <=3 signals => no toggle. Long chip
+// (🔔突破買・加重提醒) must not shrink under the description text.
+import fs from 'fs';
+let fail = 0;
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fail++; };
+const app = fs.readFileSync('js/app.js', 'utf8');
+const css = fs.readFileSync('css/app.css', 'utf8');
+const sw = fs.readFileSync('sw.js', 'utf8');
+const idx = fs.readFileSync('index.html', 'utf8');
+
+ok(app.includes('sigRows.slice(0, 3)'), 'first 3 rows always shown');
+ok(app.includes('sigRows.slice(3)'), 'remaining rows in extra box');
+ok(app.includes("signals.length > 3"), 'toggle only when >3 signals');
+ok(app.includes('展開全部（'), 'expand label with count');
+ok(app.includes('收合▴'), 'collapse label');
+ok(app.includes("class=\"sig-extra\""), 'extra container');
+ok(app.includes('sigListExpandedKey'), 'expanded state keyed per stock');
+ok(app.includes('listKey: d.code'), 'detail passes stock code as list key');
+ok(css.includes('.sig-head { display: flex;'), 'header flex, toggle at right');
+ok(css.includes('.sig-chip {') && css.includes('flex: 0 0 auto; min-width: 48px'), 'chip does not shrink under text');
+ok(css.includes('.sig-desc { color: var(--text); flex: 1 1 auto; min-width: 0; }'), 'desc wraps in remaining width');
+// version/cache-bust trio must move together (v1.1.154 lesson)
+ok(app.includes('網頁版 v1.1.156'), 'about version v1.1.156');
+ok(sw.includes("twstock-web-v165"), 'SW cache v165');
+ok(idx.includes('js/app.js?v=130') && sw.includes('js/app.js?v=130'), 'app.js cache-bust v130 both places');
+ok(idx.includes('css/app.css?v=103') && sw.includes('css/app.css?v=103'), 'css cache-bust v103 both places');
+process.exit(fail ? 1 : 0);

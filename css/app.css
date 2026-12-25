@@ -368,10 +368,11 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
 }
 .wt-tools button:active { opacity: .75; }
 
-.sig-head { font-size: 14px; font-weight: 800; margin: 10px 0 5px; }
+.sig-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; font-weight: 800; margin: 10px 0 5px; }
+.sig-toggle { flex-shrink: 0; font-size: 12.5px; font-weight: 700; padding: 3px 10px; }
 .sig-row { display: flex; align-items: flex-start; gap: 8px; padding: 5px 0; border-top: 1px dashed var(--border); font-size: 13px; }
 .sig-chip {
-  display: inline-block; min-width: 48px; text-align: center; border-radius: 7px;
+  display: inline-block; flex: 0 0 auto; min-width: 48px; text-align: center; border-radius: 7px;
   padding: 2px 7px; font-size: 12px; font-weight: 800; color: #fff; white-space: nowrap;
 }
 .sig-chip.up { background: #b71c1c; color: #fff; }
@@ -391,7 +392,7 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
 .flip-badge { display:inline-block; margin-left:6px; padding:1px 7px; border-radius:7px; background:#d6336c; color:#fff; font-size:11px; font-weight:800; vertical-align:2px; }
 .flip-sub { color: var(--muted); }
 .sig-chip.gap-down { background: #69db7c; color: #0f3d1c; }
-.sig-desc { color: var(--text); }
+.sig-desc { color: var(--text); flex: 1 1 auto; min-width: 0; }
 .sig-row.range { opacity: .62; }
 .sig-range-summary {
   margin: 6px 0 2px; padding: 6px 8px; border: 1px solid var(--border);
