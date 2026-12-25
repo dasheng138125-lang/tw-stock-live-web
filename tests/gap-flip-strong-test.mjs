@@ -48,9 +48,9 @@ check('late flip replay-labeled, no unread', merged.list[0].replay === true && m
 // app wiring: strong mode + badge + pool join
 const app = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
 const idx = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-check('strong toggle in index', idx.includes('data-rank-mode="strong">強勢'));
-check('strongList gates', app.includes('gap < 1') && app.includes('score < 70') && app.includes('price <= last.vwap') && app.includes('volRatio < 1'));
-check('strong chronological + flip info', app.includes('翻多時間序') && app.includes('翻多後'));
+check('breakout toggle in index', idx.includes('data-rank-mode="strong">突破買'));
+check('breakoutList filter', app.includes('filter(x => x.attackBreakout)'));
+check('breakout latest-first + info', app.includes('最新在前') && app.includes('突破後'));
 check('gapLong flip badge', app.includes("feedFlipOf(x.r.code) ? '<span class=\"flip-badge\">翻多</span>'"));
 check('pool-wide flip join + title', app.includes('rec.gapFlip || rec.attackBreakout)) continue') && app.includes("'開口翻多：'"));
 console.log(`\n${pass} pass, ${fail} fail`);

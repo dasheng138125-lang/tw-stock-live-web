@@ -1,0 +1,12 @@
+import fs from 'node:fs';
+const app=fs.readFileSync('js/app.js','utf8'), idx=fs.readFileSync('index.html','utf8');
+let pass=0,fail=0; const t=(n,c)=>{c?pass++:fail++; console.log((c?'PASS ':'FAIL ')+n)};
+t('tab label 突破買', idx.includes('data-rank-mode="strong">突破買<'));
+t('rank label', app.includes("strong: '突破買'"));
+t('breakoutList filters attackBreakout', app.includes('filter(x => x.attackBreakout)'));
+t('latest first sort', app.includes('(b.sig.epochSec || 0) - (a.sig.epochSec || 0)'));
+t('one row per stock latest sig', app.includes('sigs.reduce'));
+t('mini charts via stockRowHtml', app.includes("badgeHtml: '<span class=\"flip-badge\">' + (x.sig.attackStreak"));
+t('old strong head gone', !app.includes('強勢延續（'));
+t('version bump', app.includes('v1.1.137') && idx.includes('app.js?v=116'));
+console.log(pass+'/'+(pass+fail)); process.exit(fail?1:0);

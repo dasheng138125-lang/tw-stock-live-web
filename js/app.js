@@ -621,7 +621,7 @@
     return D.sortRanking(S.ranking, S.rankMode, scoreValueOf,
       code => { const q = quoteOf(code); return q ? D.quoteChangePct(q) : null; });
   }
-  const RANK_MODE_LABEL = { turnover: '成交值排行', score: '分數排行', change: '漲幅排行', gapLong: '開口多排行', gapShort: '開口空排行', strong: '強勢延續' };
+  const RANK_MODE_LABEL = { turnover: '成交值排行', score: '分數排行', change: '漲幅排行', gapLong: '開口多排行', gapShort: '開口空排行', strong: '突破買' };
   function setRankMode(mode) {
     if (!RANK_MODE_LABEL[mode]) return;
     S.rankMode = mode;
@@ -1737,26 +1737,21 @@
     const e = S.feed.signalsByCode[String(code).toUpperCase()];
     return e ? (e.signals || []).find(x => x.gapFlip) || null : null;
   }
-  function strongList() {
+  // 突破買欄 (user 2026-12-25 08:44): replaces 強勢 — stocks with an
+  // attack-breakout （突破買） signal today, latest first, one row per
+  // stock (its latest breakout). Mini charts ride stockRowHtml as usual.
+  function breakoutList() {
     if (!feedDisplay() || !S.feed.signalsByCode) return [];
     const out = [];
     for (const r of S.ranking) {
       const e = S.feed.signalsByCode[String(r.code).toUpperCase()];
       if (!e) continue;
-      const flip = (e.signals || []).find(x => x.gapFlip);
-      if (!flip) continue;
-      const gap = feedGapPctOf(r.code);
-      const score = e.score != null ? e.score : scoreValueOf(r.code);
-      const bars = e.bars5 || [];
-      const last = bars[bars.length - 1];
-      const price = e.price;
-      const volRatio = feedProjectedVolumeRatioOf(r.code);
-      if (gap == null || gap < 1 || score == null || score < 70) continue;
-      if (!(price > 0) || !last || !(last.vwap > 0) || price <= last.vwap) continue;
-      if (volRatio == null || volRatio < 1) continue;
-      out.push({ r, flip, gap, score, price, volRatio });
+      const sigs = (e.signals || []).filter(x => x.attackBreakout);
+      if (!sigs.length) continue;
+      const sig = sigs.reduce((a, b) => ((b.epochSec || 0) > (a.epochSec || 0) ? b : a));
+      out.push({ r, sig, gap: feedGapPctOf(r.code), price: e.price });
     }
-    return out.sort((a, b) => (a.flip.epochSec || 0) - (b.flip.epochSec || 0));
+    return out.sort((a, b) => (b.sig.epochSec || 0) - (a.sig.epochSec || 0));
   }
   function gapCellHtml(gap) {
     const sweet = Math.abs(gap) >= D.GAP_SWEET_MIN_PCT && Math.abs(gap) <= D.GAP_SWEET_MAX_PCT;
@@ -1816,20 +1811,20 @@
     }
     let ordered, gapByCode = null, gapHeadHtml = null;
     if (S.rankMode === 'strong') {
-      const list = strongList();
+      const list = breakoutList();
       ordered = list.map(x => x.r);
       gapByCode = {};
-      list.forEach(x => { gapByCode[x.r.code] = x.gap; });
+      list.forEach(x => { if (x.gap != null) gapByCode[x.r.code] = x.gap; });
       if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, gapByCode))) {
-        el.innerHTML = '<div class="gap-section-head up">強勢延續（' + list.length + ' 檔・翻多時間序）</div>' +
+        el.innerHTML = '<div class="gap-section-head up">突破買（' + list.length + ' 檔・最新在前）</div>' +
           (list.length ? list.map((x, i) => {
-            const since = x.flip.price > 0 ? (x.price / x.flip.price - 1) * 100 : null;
+            const since = x.sig.price > 0 && x.price > 0 ? (x.price / x.sig.price - 1) * 100 : null;
             return stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, {
-              gapPct: x.gap, badgeHtml: '<span class="flip-badge">翻多</span>',
-              subHtml: '<div class="s-code flip-sub">翻多 ' + esc(x.flip.time || '') + ' @' + Fmt.price(x.flip.price) +
-                (since != null ? '・翻多後 <span class="' + chgClass(since) + '">' + Fmt.pct(since) + '</span>' : '') + '</div>'
+              gapPct: x.gap, badgeHtml: '<span class="flip-badge">' + (x.sig.attackStreak ? '🔥連續突破買' : '突破買') + '</span>',
+              subHtml: '<div class="s-code flip-sub">突破 ' + esc(x.sig.time || '') + ' @' + Fmt.price(x.sig.price) +
+                (since != null ? '・突破後 <span class="' + chgClass(since) + '">' + Fmt.pct(since) + '</span>' : '') + '</div>'
             });
-          }).join('') : '<div class="loading">目前無強勢延續（翻多＋開口≥1%＋分數≥70＋量增）</div>');
+          }).join('') : '<div class="loading">目前無突破買（攻擊量突破整理）</div>');
         bindStockRows(el, ordered);
         paintDayCandles(el);
         MiniDaily.refresh(el);
@@ -1893,7 +1888,7 @@
     document.querySelectorAll('[data-rank-mode]').forEach(b =>
       b.classList.toggle('active', b.getAttribute('data-rank-mode') === S.rankMode));
     const modeNote = S.rankMode === 'strong'
-      ? '開口翻多後延續・開口≥1%・分數≥70・價>均價線・量增・伺服器掃描'
+      ? '當日出現突破買（攻擊量突破整理）・最新在前・伺服器掃描'
       : S.rankMode.startsWith('gap')
       ? '開口由小到大・<0.2% 不列・0.4–1.5% 甜蜜帶' +
         (S.rankMode === 'gapLong' ? '・預估量<昨日0.7倍不列・金融股不列' : '') + '・伺服器掃描' +
@@ -5460,7 +5455,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.136（2026-12-25）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.137（2026-12-25）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
