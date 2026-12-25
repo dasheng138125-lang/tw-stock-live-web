@@ -643,7 +643,7 @@
     if (!S.ranking.length) return 0;
     const done = S.ranking.filter(r => scoreResolved(r.code)).length;
     const el = $('ranking-status');
-    if (el) el.textContent = '評分 ' + done + '/' + S.ranking.length + '・' + S.quoteSource;
+    if (el) el.textContent = done >= S.ranking.length ? '' : '評分 ' + done + '/' + S.ranking.length + '・' + S.quoteSource;
     return done;
   }
   // Repaint every visible low-R:R slot (ranking rows + watch tiles)
@@ -751,10 +751,13 @@
     const p = TT.taipeiParts(D.nowSec());
     return p.h * 60 + p.mi;
   }
-  function inSession() { return TT.inTradingWindow(D.nowSec()); }
+  const MARKET_CLOSED_DATES = new Set(['2026-12-25']); // mirror server/scan.mjs
+  function marketClosedToday() { return MARKET_CLOSED_DATES.has(D.todayIso()); }
+  function inSession() { return !marketClosedToday() && TT.inTradingWindow(D.nowSec()); }
   function sessionLabel() {
     const mins = taipeiNowMinutes();
     const dow = D.dowMon1(D.todayIso());
+    if (marketClosedToday()) return '休市・顯示最後交易日收盤';
     if (dow >= 6) return '週末休市・顯示最後交易日收盤';
     if (mins >= 9 * 60 && mins < 13 * 60 + 30) return '盤中';
     if (mins >= 8 * 60 + 30 && mins < 9 * 60) return '盤前試撮時段';
@@ -5468,7 +5471,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.144（2026-12-25）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.145（2026-12-25）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
