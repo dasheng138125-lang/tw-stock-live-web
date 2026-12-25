@@ -248,10 +248,11 @@
     // bar vol >= 2.5x median of prior up-to-12 bars (excl. opening
     // auction bar, itself never red); needs >=4 prior bars.
     const vols = bars.map(b => b.vol != null ? b.vol : b.volume).filter(v => v > 0);
+    const atkFlags = vols.length ? attackVolFlags(bars) : [];
     if (vols.length) {
       const sorted = vols.slice(1).sort((a, b) => a - b);
       const vmax = sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.98))] : vols[0];
-      const atk = attackVolFlags(bars);
+      const atk = atkFlags;
       ctx.lineWidth = 1.4;
       for (const pass of [false, true]) {
         ctx.strokeStyle = pass ? 'rgba(248,81,73,.95)' : 'rgba(77,163,255,.75)';
@@ -288,6 +289,19 @@
       ctx.fillStyle = dotColor(kind); ctx.fill();
       ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 1; ctx.stroke();
     }
+    // Attack-volume ▲ (user 2026-12-25): small red triangle under
+    // each attack bar at chart bottom — mini chart too small to see
+    // red volume bars alone. Drawn last, white outline.
+    const tw = H >= 60 ? 5 : 4, th = H >= 60 ? 8 : 7;
+    bars.forEach((b, i) => {
+      if (!atkFlags[i]) return;
+      const x = Math.min(Math.max(X(b.endEpoch - 150), padL + tw), W - padR - tw);
+      ctx.beginPath();
+      ctx.moveTo(x, H - 1 - th); ctx.lineTo(x - tw, H - 1); ctx.lineTo(x + tw, H - 1);
+      ctx.closePath();
+      ctx.fillStyle = '#F85149'; ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 1; ctx.stroke();
+    });
   }
   const io = ('IntersectionObserver' in window) ? new IntersectionObserver(entries => {
     for (const en of entries) {
@@ -345,7 +359,7 @@
         '<span><i style="background:#4da3ff;border-radius:2px;height:3px"></i>均價線</span>' +
         '<span><i style="background:#f0883e;border-radius:2px;height:3px"></i>四分MA5</span>' +
         '<span><i style="background:rgba(77,163,255,.75);border-radius:1px;width:3px;height:9px"></i>量</span>' +
-        '<span><i style="background:rgba(248,81,73,.95);border-radius:1px;width:3px;height:9px"></i>紅量=攻擊量</span>';
+        '<span><i style="background:rgba(248,81,73,.95);border-radius:1px;width:3px;height:9px"></i>▲攻擊量</span>';
       list.parentNode.insertBefore(lg, list);
     }
     list.querySelectorAll('.stock-row[data-code]').forEach(row => {

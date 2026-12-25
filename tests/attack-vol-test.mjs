@@ -29,6 +29,7 @@ check('volume alias works', flags(bars([9,1,1,1,1,1,3]).map(b => ({ volume: b.vo
 check('missing vol safe', flags([{close:1},{close:1},{close:1},{close:1},{close:1},{close:1}]).every(x => !x));
 const src = fs.readFileSync(path.join(ROOT, 'js/rankpreview.js'), 'utf8');
 check('red stroke in draw', src.includes("rgba(248,81,73,.95)"));
-check('legend 紅量=攻擊量', src.includes('紅量=攻擊量'));
+check('legend ▲攻擊量', src.includes('▲攻擊量'));
+check('red triangle drawn', src.includes('Attack-volume ▲') && src.includes("ctx.fillStyle = '#F85149'"));
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
