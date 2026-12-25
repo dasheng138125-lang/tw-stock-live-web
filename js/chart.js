@@ -977,9 +977,29 @@
         }
         prevC = p.close;
       }
+      // Attack bucket overlay (user 2026-12-25 中磊5388: red 1-min
+      // bars alone were invisible — same hue as ordinary up-volume,
+      // ~2px wide). Draw the WHOLE 4-min bucket as one wide solid
+      // bright-red column with a white top edge, height = bucket
+      // avg-minute volume on the same scale (min 45% of pane so it
+      // always reads). No triangle here — ▲ is 突破買 only.
+      let atkCols = 0;
+      const bucketPx = (w - padL - padR) / totalMin * 4;
+      atkBuckets.forEach((b, i) => {
+        if (!b.attack) return;
+        const cw = Math.max(4, bucketPx - 1);
+        const cx = xOf(start + i * 240 + 120);
+        const bh = Math.max(volH * 0.45, Math.min(1, (b.vol / 4) / (volMax || 1)) * volH);
+        ctx.fillStyle = 'rgba(255,45,32,0.95)';
+        ctx.fillRect(cx - cw / 2, volBase - bh, cw, bh);
+        ctx.fillStyle = 'rgba(255,255,255,0.95)';
+        ctx.fillRect(cx - cw / 2, volBase - bh, cw, 1.6);
+        atkCols++;
+      });
       const unit = opts.volUnit != null ? opts.volUnit : '張';
       const maxTxt = (volMax >= 10000 ? (volMax / 10000).toFixed(1) + '萬' : String(Math.round(volMax))) + unit;
       canvas.setAttribute('data-attack-bars', String(atkBars));
+      canvas.setAttribute('data-attack-buckets', String(atkCols));
       ctx.font = '10px sans-serif'; ctx.fillStyle = TEXT;
       ctx.fillText('量', padL + 4, volTop + 10);
       ctx.fillText(maxTxt, w - padR + 4, volTop + 10);

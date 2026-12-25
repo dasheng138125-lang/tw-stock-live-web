@@ -29,6 +29,26 @@ check('zero-vol safe', fn([{ epochSec: start, volume: 0 }], start).every(x => !x
 const chart = fs.readFileSync(path.join(ROOT, 'js/chart.js'), 'utf8');
 check('no yellow arrow', !chart.includes("'#ffd60a'") && !chart.includes('data-attack-arrows'));
 check('attack bars solid red', chart.includes("isAtk ? 'rgba(248,81,73,0.98)'") && chart.includes('data-attack-bars'));
+check('attack bucket wide bright-red column', chart.includes("'rgba(255,45,32,0.95)'") && chart.includes('data-attack-buckets'));
+// Feed regression (user 2026-12-25 中磊5388 photo: attack red bars
+// invisible): 12/24 bars5 vols -> attack buckets must exist.
+const feed = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/live_feed.json'), 'utf8'));
+const atkCount = code => fn(feed.signalsByCode[code].bars5.map((b, i) => ({ epochSec: start + i * 240, close: b[0], volume: b[4] })), start).filter(x => x.attack).length;
+check('中磊5388 attack buckets >=6', atkCount('5388') >= 6, String(atkCount('5388')));
+check('大聯大3702 attack buckets >=4', atkCount('3702') >= 4, String(atkCount('3702')));
+// Behavior: drawMinutes paints a WIDE bright-red column (>=4px,
+// >=45% vol pane) for an attack bucket, not just 2px 1-min bars.
+{
+  const rects = []; const attrs = {};
+  const ctx = { setTransform(){}, clearRect(){}, beginPath(){}, moveTo(){}, lineTo(){}, stroke(){}, fill(){}, closePath(){}, setLineDash(){}, roundRect(){}, arc(){}, fillText(){}, measureText: t => ({ width: String(t).length * 6 }),
+    fillRect(x, y, w, h) { rects.push({ x, y, w, h, style: this.fillStyle }); } };
+  const canvas = { clientWidth: 900, clientHeight: 320, width: 0, height: 0, style: {}, getContext: () => ctx, addEventListener(){}, setAttribute(k, v) { attrs[k] = v; }, getAttribute(k) { return attrs[k]; }, removeAttribute(k) { delete attrs[k]; } };
+  globalThis.TaipeiTime = { sessionStartEpoch: () => start, hms: () => '09:00:00' };
+  globalThis.KChart.drawMinutes(canvas, pts.map(p => ({ ...p, open: 100, high: 101, low: 99 })), 100, { sessionStart: start, sessionMinutes: 270, showMarkers: false });
+  const cols = rects.filter(r => r.style === 'rgba(255,45,32,0.95)');
+  check('drawMinutes attack columns drawn', cols.length >= 2 && attrs['data-attack-buckets'] === String(cols.length), JSON.stringify(cols));
+  check('attack column wide (>=8px desktop)', cols.every(r => r.w >= 8), JSON.stringify(cols.map(r => r.w)));
+}
 check('triangle only exact 突破買 type', chart.includes("m.type === '攻擊量突破整理'") && chart.includes('if (a.isBreakoutBuy)') && chart.includes('data-breakout-triangles'));
 check('no triangle on merged flag (detail)', !chart.includes('if (a.m && a.m.attackBreakout)'));
 const app = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');

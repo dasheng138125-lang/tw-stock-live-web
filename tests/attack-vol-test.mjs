@@ -28,7 +28,7 @@ check('volume alias works', flags(bars([9,1,1,1,1,1,3]).map(b => ({ volume: b.vo
 // zero/missing safe
 check('missing vol safe', flags([{close:1},{close:1},{close:1},{close:1},{close:1},{close:1}]).every(x => !x));
 const src = fs.readFileSync(path.join(ROOT, 'js/rankpreview.js'), 'utf8');
-check('red stroke in draw', src.includes("rgba(248,81,73,.98)"));
+check('attack wide bright-red column', src.includes("'rgba(255,45,32,.98)'") && src.includes('data-attack-buckets') && src.includes('atkW'));
 check('legend 紅量=攻擊量', src.includes('紅量=攻擊量'));
 check('legend ▲突破買', src.includes('▲</span>突破買'));
 check('no triangle per attack bar', !src.includes('Attack-volume ▲'));
