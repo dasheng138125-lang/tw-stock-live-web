@@ -1,0 +1,127 @@
+// LINE 加重提醒 push checks: dedupe, daily cap, replay/stale no-push,
+// non-heavy no-push, message format + deep link, missing secrets safe
+// skip, API failure retry discipline, monthly quota counting.
+import { planPushes, processHeavyPush, formatMessage, extractHeavy, emptyLedger, monthUsed, heavyGateFailures } from '../line-heavy.mjs';
+let pass = 0, fail = 0;
+const ok = (c, n) => { if (c) pass++; else { fail++; console.log('FAIL', n); } };
+
+const T0 = 1798070400; // fixed epoch base
+function rec(code, over) {
+  return Object.assign({ code, name: '股' + code, time: '10:00', price: 100, epochSec: T0,
+    attackBreakout: true, attackStreak: true, gapLong: true, gapLongEpochSec: T0,
+    heavyVolRatio: 1.1, industry: '半導體業', volMult: 3.2, ma5: 101, vwap: 100,
+    reason: '攻擊量突破整理高點，量比 3.2×，連續攻擊量' }, over || {});
+}
+function feedOf(recs, date) {
+  const signalsByCode = {};
+  for (const r of recs) {
+    if (!signalsByCode[r.code]) signalsByCode[r.code] = { code: r.code, name: r.name, industry: r.industry, score: 66, signals: [] };
+    signalsByCode[r.code].signals.push(r);
+  }
+  return { date: date || '2026-12-28', signalsByCode };
+}
+const TODAY = '2026-12-28';
+
+// extract: only full heavy predicate
+{
+  const f = feedOf([rec('2330'), rec('2881', { industry: '金融保險' }), rec('00878', { industry: '半導體業' }),
+    rec('2317', { attackStreak: false }), rec('2454', { gapLong: false }),
+    rec('3037', { heavyVolRatio: 0.85 }), rec('2359', { attackBreakout: false })]);
+  const h = extractHeavy(f);
+  ok(h.length === 1 && h[0].code === '2330', 'only heavy tech streak gapLong vol>=0.9 extracted');
+}
+// message format + deep link
+{
+  const m = formatMessage(extractHeavy(feedOf([rec('2359', { name: '所羅門', time: '10:24', price: 113.5 })]))[0]);
+  ok(m.startsWith('🔴加重提醒｜所羅門 2359'), 'message header');
+  ok(m.includes('10:24 @113.5') && m.includes('攻擊量 3.2 倍') && m.includes('開口 +1.00%') && m.includes('分數 66'), 'message fields');
+  ok(m.includes('https://dasheng138125-lang.github.io/tw-stock-live-web/?code=2359'), 'message deep link');
+}
+// plan: fresh sends, stale marked, future waits, replay feed no-push
+{
+  const ledger = emptyLedger();
+  const f = feedOf([rec('2330'), rec('2317', { epochSec: T0 - 3600, gapLongEpochSec: T0 - 3600 }),
+    rec('2454', { epochSec: T0 + 3600, gapLongEpochSec: T0 + 3600 })]);
+  const p = planPushes({ feed: f, ledger, today: TODAY, nowSec: T0 + 300 });
+  ok(p.toSend.length === 1 && p.toSend[0].code === '2330', 'fresh trigger sends');
+  ok(p.markStale.length === 1 && p.markStale[0].code === '2317', 'old trigger stale, not sent');
+  const p2 = planPushes({ feed: feedOf([rec('2330')], '2026-12-24'), ledger, today: TODAY, nowSec: T0 + 300 });
+  ok(p2.toSend.length === 0 && p2.reason === 'feed-not-today', 'prev-day replay feed never pushes');
+}
+// catch-up trigger: breakout 09:32, gapLong catch-up 09:40 -> fresh at 09:44
+{
+  const ledger = emptyLedger();
+  const f = feedOf([rec('3702', { epochSec: T0, gapLongEpochSec: T0 + 480 })]);
+  const p = planPushes({ feed: f, ledger, today: TODAY, nowSec: T0 + 720 });
+  ok(p.toSend.length === 1, 'catch-up moment is the trigger (fresh)');
+  const pLate = planPushes({ feed: f, ledger, today: TODAY, nowSec: T0 + 480 + 901 });
+  ok(pLate.toSend.length === 0 && pLate.markStale.length === 1, 'catch-up +15min stale');
+}
+// dedupe + daily cap first-come
+{
+  const recs = [];
+  for (let i = 0; i < 13; i++) recs.push(rec(String(3000 + i), { epochSec: T0 + i * 60, gapLongEpochSec: T0 + i * 60 }));
+  recs.push(rec('3000', { epochSec: T0 + 900, gapLongEpochSec: T0 + 900, time: '10:15' })); // same stock again
+  const ledger = emptyLedger();
+  const p = planPushes({ feed: feedOf(recs), ledger, today: TODAY, nowSec: T0 + 900 });
+  ok(p.toSend.length === 10, 'daily cap 10');
+  ok(p.toSend[0].code === '3000' && p.toSend[9].code === '3009', 'first-triggered first');
+  ok(p.markCapped.map(h => h.code).join() === '3010,3011,3012', 'over-cap marked capped');
+}
+// process: sends once, second tick dedupes; quota counted
+{
+  const state = {};
+  const sentTexts = [];
+  const fetchImpl = async (url, opts) => { sentTexts.push(JSON.parse(opts.body).messages[0].text); return { ok: true, status: 200 }; };
+  const env = { LINE_CHANNEL_ACCESS_TOKEN: 'x', LINE_USER_ID: 'y' };
+  const f = feedOf([rec('2330')]);
+  const r1 = await processHeavyPush({ feed: f, state, today: TODAY, nowSec: T0 + 120, env, fetchImpl, log: () => {} });
+  const r2 = await processHeavyPush({ feed: f, state, today: TODAY, nowSec: T0 + 240, env, fetchImpl, log: () => {} });
+  ok(r1.sent.join() === '2330' && r2.sent.length === 0 && sentTexts.length === 1, 'same stock once per day across ticks');
+  ok(monthUsed(state.lineHeavy, TODAY) === 5, 'monthly quota counted (4 baseline + 1)');
+  ok(monthUsed(emptyLedger(), '2026-12-25') === 4 && monthUsed(emptyLedger(), '2027-01-05') === 0, 'Dec baseline 4 test msgs, Jan resets');
+}
+// missing secrets: safe skip, no ledger mutation
+{
+  const state = {};
+  const r = await processHeavyPush({ feed: feedOf([rec('2330')]), state, today: TODAY, nowSec: T0 + 120, env: {}, log: () => {} });
+  ok(r.skipped === 'no-secrets' && !state.lineHeavy, 'missing secrets skip without ledger change');
+}
+// API failure: recorded, no immediate retry, retry after gap, cap attempts
+{
+  const state = {};
+  let calls = 0;
+  const fetchImpl = async () => { calls++; return { ok: false, status: 500, text: async () => 'err' }; };
+  const env = { LINE_CHANNEL_ACCESS_TOKEN: 'x', LINE_USER_ID: 'y' };
+  const f = feedOf([rec('2330')]);
+  await processHeavyPush({ feed: f, state, today: TODAY, nowSec: T0 + 60, env, fetchImpl, log: () => {} });
+  await processHeavyPush({ feed: f, state, today: TODAY, nowSec: T0 + 180, env, fetchImpl, log: () => {} });
+  ok(calls === 1, 'failure not retried next tick (no bombardment)');
+  await processHeavyPush({ feed: f, state, today: TODAY, nowSec: T0 + 700, env, fetchImpl, log: () => {} });
+  ok(calls === 2, 'failure retried after 10min gap');
+  await processHeavyPush({ feed: f, state, today: TODAY, nowSec: T0 + 1400, env, fetchImpl, log: () => {} });
+  await processHeavyPush({ feed: f, state, today: TODAY, nowSec: T0 + 1750, env, fetchImpl, log: () => {} });
+  ok(calls === 3, 'max 3 attempts then dropped');
+  ok(!state.lineHeavy.byDate[TODAY].sent['2330'], 'failed never marked sent');
+}
+// Quota hard gates (user 2026-12-25): 愛普-style 量縮逾10% and
+// 文曄-style volume catch-up too slow must never push / burn quota.
+{
+  const aipu = rec('6531', { name: '愛普*', gapLong: false, gapLongEpochSec: null, heavyVolRatio: 0.782 });
+  const wunye = rec('3036', { name: '文曄', industry: '電子通路業', gapLong: false, gapLongEpochSec: null, heavyVolRatio: null });
+  const ledger = emptyLedger();
+  const p = planPushes({ feed: feedOf([aipu, wunye]), ledger, today: TODAY, nowSec: T0 + 300 });
+  ok(p.toSend.length === 0, '愛普量縮/文曄未追上 never planned');
+  ok(heavyGateFailures(aipu, null).some(s => s.includes('量縮逾10%')), '愛普 gate failure names 量縮逾10%');
+  ok(heavyGateFailures(wunye, null).some(s => s.includes('不在開口多')), '文曄 gate failure names 開口多/量未追上');
+  ok(heavyGateFailures(rec('2330'), null).length === 0, 'eligible record passes all gates');
+  // Even if gapLong were stamped, vol ratio <0.9 alone blocks.
+  const sneaky = rec('6531', { heavyVolRatio: 0.899 });
+  ok(planPushes({ feed: feedOf([sneaky]), ledger: emptyLedger(), today: TODAY, nowSec: T0 + 300 }).toSend.length === 0,
+    'vol ratio 0.899 blocks even with gapLong');
+  const edge = rec('6531', { heavyVolRatio: 0.9 });
+  ok(planPushes({ feed: feedOf([edge]), ledger: emptyLedger(), today: TODAY, nowSec: T0 + 300 }).toSend.length === 1,
+    'vol ratio exactly 0.9 (量縮10%) passes');
+}
+console.log('line-heavy: pass=' + pass + ' fail=' + fail);
+process.exit(fail ? 1 : 0);

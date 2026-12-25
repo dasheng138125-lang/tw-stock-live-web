@@ -16,6 +16,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { loadEngines, flushLocalStorage, WEB_DIR, STATE_DIR } from './loader.mjs';
 import { createPaperValidation } from './paper-validation.mjs';
+import { processHeavyPush } from './line-heavy.mjs';
 
 const E = loadEngines();
 const { TT, D } = E;
@@ -922,6 +923,15 @@ async function main() {
         const feed = await buildFeed(st, candidatesByCode);
         mark('publish');
         publishFeed(feed, mode === '--dry');
+        // LINE 加重提醒 (user 2026-12-25): live intraday triggers only,
+        // same-day feed only (carryPrev/holiday never pushes), dedupe
+        // ledger in server_state.json. Failure never breaks the scan.
+        if (mode !== '--dry' && inSession && feed.date === today && !feed.prevSessionCarry) {
+          try {
+            await processHeavyPush({ feed, state: st, today, nowSec: nowSec(),
+              env: process.env, log, persist: () => saveState(st) });
+          } catch (e) { log('line-heavy failed: ' + e.message); }
+        }
         mark('tail');
         st.lastFeedAt = nowSec();
         st.lastError = null;
