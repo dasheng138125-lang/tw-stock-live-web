@@ -5628,14 +5628,18 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       navigator.serviceWorker.addEventListener('controllerchange', () => {
         if (swReloaded) return; swReloaded = true;
         try {
-          if (sessionStorage.getItem('sw-reloaded-v11')) return;
-          sessionStorage.setItem('sw-reloaded-v11', '1');
+          // Throttle only (30s), NOT once-per-session: the old
+          // 'sw-reloaded-v11' flag blocked every later deploy in the
+          // same tab session from auto-reloading (stuck on old version).
+          const last = +sessionStorage.getItem('sw-reloaded-at') || 0;
+          if (Date.now() - last < 30000) return;
+          sessionStorage.setItem('sw-reloaded-at', String(Date.now()));
         } catch (e) {}
         location.reload();
       });
-      navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.173（2026-12-26）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.174（2026-12-26）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
