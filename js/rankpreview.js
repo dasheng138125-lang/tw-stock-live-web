@@ -39,8 +39,10 @@
   }
   .rp-legend{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--muted);padding:6px 4px 2px}
   .rp-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:3px;vertical-align:-1px;border:1px solid rgba(255,255,255,.55)}
-  .rp-inline{display:flex;flex:1 1 100%;order:99;height:40px;margin-top:2px}
-  .rp-chart{flex:1 1 auto;min-width:0;border:1px solid var(--border);border-radius:8px;
+  /* Mobile chart same size as desktop (user 2026-12-26: full-width
+     40px strip too flat to read) — 290x68 like desktop, centered. */
+  .rp-inline{display:flex;flex:1 1 100%;order:99;height:68px;margin-top:4px;justify-content:center}
+  .rp-chart{flex:0 1 290px;width:min(290px,100%);min-width:0;border:1px solid var(--border);border-radius:8px;
     background:rgba(139,148,158,.05);overflow:hidden}
   .rp-chart canvas{display:block;width:100%;height:100%}
   .rp-sigs{display:none}
