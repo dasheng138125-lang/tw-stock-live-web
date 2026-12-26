@@ -17,8 +17,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const gitShow = f => execSync(`git show HEAD:${f}`, { cwd: ROOT }).toString();
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
-const bump = s => s.replaceAll('v1.1.174', 'v1.1.175').replaceAll('twstock-web-v184', 'twstock-web-v185')
-  .replaceAll('app.js?v=148', 'app.js?v=149').replaceAll('app.css?v=111', 'app.css?v=112');
+const bump = s => s.replaceAll('v1.1.175', 'v1.1.176').replaceAll('twstock-web-v185', 'twstock-web-v186')
+  .replaceAll('app.js?v=149', 'app.js?v=150').replaceAll('app.css?v=112', 'app.css?v=113');
 const PHASES = [
   { 'index.html': gitShow('index.html'), 'sw.js': gitShow('sw.js'), 'js/app.js': gitShow('js/app.js') },
   { 'index.html': read('index.html'), 'sw.js': read('sw.js'), 'js/app.js': read('js/app.js') },
@@ -61,26 +61,26 @@ async function waitVersion(want, timeout = 20000) {
 }
 
 await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
-check('phase1 old version loads', await waitVersion('v1.1.173'), await version());
+check('phase1 old version loads', await waitVersion('v1.1.174'), await version());
 await page.waitForFunction(() => navigator.serviceWorker && navigator.serviceWorker.controller, null, { timeout: 20000 }).catch(() => {});
 check('phase1 SW controlling', await page.evaluate(() => !!navigator.serviceWorker.controller));
 // Simulate: this tab already auto-reloaded for an earlier deploy.
 await page.evaluate(() => sessionStorage.setItem('sw-reloaded-v11', '1'));
 
-phase = 1; // deploy v1.1.174
+phase = 1; // deploy v1.1.175
 let ok = false;
 for (let i = 1; i <= 2 && !ok; i++) {
   await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
-  ok = await waitVersion('v1.1.174', 12000);
+  ok = await waitVersion('v1.1.175', 12000);
   console.log(`  after reload ${i}:`, await version());
 }
-check('returning visitor reaches v1.1.174 within 2 normal reloads', ok, await version());
+check('returning visitor reaches v1.1.175 within 2 normal reloads', ok, await version());
 
-phase = 2; // deploy v1.1.175 (marker)
+phase = 2; // deploy v1.1.176 (marker)
 ok = false;
 for (let i = 1; i <= 2 && !ok; i++) {
   await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
-  ok = await waitVersion('v1.1.175', 12000);
+  ok = await waitVersion('v1.1.176', 12000);
   console.log(`  after reload ${i}:`, await version());
 }
 check('second deploy also reaches visitor within 2 reloads', ok, await version());

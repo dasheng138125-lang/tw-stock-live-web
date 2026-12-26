@@ -13,7 +13,7 @@ t('gapLong rows pink circle when breakout', app.includes('breakoutStreakFor(x.r.
 const cssBk=fs.readFileSync('css/app.css','utf8');
 t('bk-badge solid pink circle css', cssBk.includes('.bk-badge {') && cssBk.includes('border-radius:50%') && cssBk.includes('background:#d6336c'));
 t('old strong head gone', !app.includes('強勢延續（'));
-t('version bump', app.includes('v1.1.174') && idx.includes('app.js?v=148') && idx.includes('app.css?v=111'));
+t('version bump', app.includes('v1.1.175') && idx.includes('app.js?v=149') && idx.includes('app.css?v=112'));
 const css=fs.readFileSync('css/app.css','utf8');
 t('heavy bell in topbar beside brand', idx.indexOf('id="heavy-bell"') > idx.indexOf('id="topbar"') && idx.indexOf('id="heavy-bell"') < idx.indexOf('class="top-actions"'));
 t('heavy bell not sticky/full-width', !css.includes('.heavy-bell { position: sticky;') && css.includes('.heavy-bell { display: inline-flex;'));
@@ -23,5 +23,6 @@ t('excluded counts in head', app.includes('量縮逾10%已排除') && app.includ
 t('flip merged excluded from breakout ranking', app.includes("allBk.filter(x => !x.gapFlip && x.type !== '開口翻多')") && app.includes('翻多合併已排除'));
 t('breakout scope is feed pool not live ranking', app.includes('S.feed.pool.map') && app.includes('excludedFlip'));
 t('daily-K stop derived when advice none', app.includes('止損（均價線）') && app.includes('breakoutInfoFor'));
-t('ranking name max 5 chars', app.includes("replace(/-(KY|DR)$/i, '')") && app.includes('.slice(0, 5)') && app.includes('esc(dispName)'));
+t('ranking name max 5 chars desktop', app.includes("replace(/-(KY|DR)$/i, '')") && app.includes('.slice(0, 5)'));
+t('mobile ranking name 3 chars', app.includes('s-name-rest') && app.includes('nameChars.slice(0, 3)') && css.includes('@media (max-width: 1023px)') && css.includes('.stock-row .s-name-rest { display: none; }'));
 console.log(pass+'/'+(pass+fail)); process.exit(fail?1:0);

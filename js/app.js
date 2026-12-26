@@ -321,7 +321,15 @@
     if (!window.HoldJudge || !(eligibleKnown || holdEligible(code))) return null;
     const e = S.feed && S.feed.signalsByCode ? S.feed.signalsByCode[String(code).toUpperCase()] : null;
     const price = q && q.price != null ? q.price : (e ? e.price : null);
-    const bars = c && c.liveBars && c.liveBars.length ? c.liveBars : null;
+    // Bars: computed first, else the mini-chart's already-fetched
+    // daily bars (score-cache shortcut can skip computed entirely,
+    // leaving 光寶科 stuck at △上影線資料不足 while its mini K was
+    // already drawn — user check 2026-12-26).
+    let bars = c && c.liveBars && c.liveBars.length ? c.liveBars : null;
+    if (!bars && typeof MiniDaily !== 'undefined' && MiniDaily.barsSync) {
+      const raw = MiniDaily.barsSync(code);
+      if (raw && raw.length) bars = window.LiveJudge.completedBars(raw);
+    }
     return window.HoldJudge.judge({
       price,
       ma10: c && c.ind && c.ind.ma10 ? c.ind.ma10 : (e ? e.ma10Price : null),
@@ -385,9 +393,23 @@
     return !!bk.reduce((a, b) => (b.epochSec > a.epochSec ? b : a)).attackStreak;
   }
   const HOLD_LEGEND_HTML = '<span class="hold-legend"><span class="bk-badge bk-legend" aria-hidden="true"></span>突破買 <span class="bk-badge streak bk-legend" aria-hidden="true">🔥</span>連續突破買｜留單 <span class="hl-yes">' + holdSymSvg('yes') + '</span>可留 <span class="hl-caution">' + holdSymSvg('caution') + '</span>謹慎 <span class="hl-no">' + holdSymSvg('no') + '</span>不留</span>';
+  const holdComputeTried = new Set();
   function fillHoldBadges() {
     document.querySelectorAll('.s-hold-slot[data-hold-code]').forEach(el => {
       el.innerHTML = holdBadgeHtml(el.getAttribute('data-hold-code'), true);
+    });
+    // Computed-late guarantee: a hold row whose code has no computed
+    // yet (score-cache shortcut / pipeline not reached it) kicks off
+    // ensureComputed once and re-judges in place when it lands — no
+    // page switch needed for △上影線資料不足 to become ○/✕.
+    document.querySelectorAll('.s-hold-slot[data-hold-code]').forEach(el => {
+      const code = el.getAttribute('data-hold-code');
+      const key = String(code).toUpperCase();
+      if (S.computed.has(key) || holdComputeTried.has(key)) return;
+      holdComputeTried.add(key);
+      ensureComputed(code, metaOf(code).ex)
+        .then(() => fillHoldBadges())
+        .catch(() => { /* mini-bars fallback may still re-judge */ });
     });
   }
   // Render a minute chart with 買/賣 (or 轉強/轉弱） markers + signal list.
@@ -568,6 +590,7 @@
         if (bars && bars.length) {
           barsCache.set(job.code, { bars, at: Date.now() });
           paintCode(job.code);
+          fillHoldBadges(); // upper-shadow input landed: re-judge in place
         } else {
           failedAt.set(job.code, Date.now());
           document.querySelectorAll('canvas.mini-kbars[data-mini-code="' + job.code + '"]').forEach(cv => {
@@ -631,7 +654,8 @@
       requestAnimationFrame(() => observe(root));
       setTimeout(() => observe(root), 350);
     }
-    return { observe, refresh, paintCode, repaintVisible };
+    return { observe, refresh, paintCode, repaintVisible,
+      barsSync: code => { const h = barsCache.get(String(code)); return h ? h.bars : null; } };
   })();
   function miniCanvasHtml(code, ex) {
     return '<canvas class="mini-kbars" data-mini-code="' + esc(code) + '" data-mini-ex="' + esc(ex || 'tse') + '" aria-hidden="true"></canvas>' +
@@ -1698,14 +1722,17 @@
     const chg = q && q.prevClose ? q.price - q.prevClose : null;
     const scoreHtml = scoreBadgeHtml(code);
     const trial = q && q.trialPrice != null && inTrialWindow(q) ? '<div class="s-code">試撮 ' + Fmt.price(q.trialPrice) + '</div>' : '';
-    // Ranking name (user 2026-12-26): full name up to 5 chars, longer
-    // names show first 5 only — never ellipsis-truncated mid-name.
-    const dispName = rank != null ? [...String(name || '').replace(/-(KY|DR)$/i, '').replace(/-+$/, '')].slice(0, 5).join('') : name;
+    // Ranking name (user 2026-12-26): desktop full name up to 5 chars;
+    // mobile (<=1023px) first 3 only (5-char names squeezed the day
+    // candle). Chars 4-5 ride in .s-name-rest, hidden by CSS on mobile
+    // so resize switches instantly. -KY/-DR suffix stripped first.
+    const nameChars = rank != null ? [...String(name || '').replace(/-(KY|DR)$/i, '').replace(/-+$/, '')].slice(0, 5) : null;
+    const dispNameHtml = nameChars ? esc(nameChars.slice(0, 3).join('')) + (nameChars.length > 3 ? '<span class="s-name-rest">' + esc(nameChars.slice(3).join('')) + '</span>' : '') : esc(name);
     return '<div class="stock-row" data-code="' + esc(code) + '" data-ex="' + esc(ex) + '">' +
       (rank != null ? '<div class="s-rank">' + rank + '</div>' : '') +
       // Low-R:R 「低」 tag: ranking rows only (rank != null); detail
       // peer rows reuse stockRowHtml without a rank and stay clean.
-      '<div class="s-main"><div class="s-name">' + (rank != null ? '<span class="s-lowrr-slot">' + lowRRTagHtml(code) + '</span>' : '') + '<span class="s-name-text" title="' + esc(name) + '">' + esc(dispName) + '</span>' + (opts.badgeHtml || '') + (opts.hold ? '<span class="s-hold-slot" data-hold-code="' + esc(code) + '">' + holdBadgeHtml(code, true) + '</span>' : '') + '</div><div class="s-code">' + esc(code) + (ex === 'otc' ? '・上櫃' : '') + (rank != null ? ' ' + volChgInlineHtml(code, q) : '') + '</div>' + (opts.subHtml || '') + trial + '</div>' +
+      '<div class="s-main"><div class="s-name">' + (rank != null ? '<span class="s-lowrr-slot">' + lowRRTagHtml(code) + '</span>' : '') + '<span class="s-name-text" title="' + esc(name) + '">' + dispNameHtml + '</span>' + (opts.badgeHtml || '') + (opts.hold ? '<span class="s-hold-slot" data-hold-code="' + esc(code) + '">' + holdBadgeHtml(code, true) + '</span>' : '') + '</div><div class="s-code">' + esc(code) + (ex === 'otc' ? '・上櫃' : '') + (rank != null ? ' ' + volChgInlineHtml(code, q) : '') + '</div>' + (opts.subHtml || '') + trial + '</div>' +
       (rank != null ? volChgHtml(code, q) : '') +
       '<div class="s-day">' + dayCandleHtml(code) + '</div>' +
       '<div class="s-mini">' + miniCanvasHtml(code, ex) + '</div>' +
@@ -5639,7 +5666,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.174（2026-12-26）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.175（2026-12-26）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

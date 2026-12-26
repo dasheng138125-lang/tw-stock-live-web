@@ -60,6 +60,8 @@ check('css: 符號夠大不截斷', css.includes('.hold-badge.hold-sym') && css.
 check('app: 排行符號不等待computed', !app.includes("if (!c) return ''; // fills in when computed"));
 check('app: inPlace更新補留單符號', app.includes("row.querySelector('.s-hold-slot')"));
 check('app: renderRanking後fillHoldBadges', app.includes('fillVolChgCells();\n    fillHoldBadges();'));
+check('app: computed晚到原地重判(ensureComputed+refill)', app.includes('holdComputeTried') && app.includes('ensureComputed(code, metaOf(code).ex)') && app.includes('.then(() => fillHoldBadges())'));
+check('app: 留單讀小圖日K fallback', app.includes('MiniDaily.barsSync') && app.includes('barsSync: code'));
 check('app: updateScoreCell補留單符號', app.includes('fillHoldBadges();\n    updateRankingProgress();'));
 
 // Full pool 12/24 distribution from feed inputs (upper-shadow needs

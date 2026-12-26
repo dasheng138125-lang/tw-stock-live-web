@@ -815,12 +815,19 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
 @media (max-width: 1023px) {
   .stock-row:has(.s-hold-slot) .s-main { flex: 0 1 168px; min-width: 158px; }
 }
+/* 手機股名三字 (user 2026-12-26): 五字名(大銀微系統)擠到當日K與
+   留單符號重疊。手機排行股名只秀前三字,名稱欄地板同步縮小,
+   當日K/小圖拿回空間。desktop 維持五字完整。 */
+@media (max-width: 1023px) {
+  .stock-row .s-name-rest { display: none; }
+  .stock-row:has(.s-hold-slot) .s-main { flex: 0 1 132px; min-width: 124px; }
+}
 @media (max-width: 430px) {
-  .stock-row:has(.s-hold-slot) .s-main { flex: 0 1 152px; min-width: 150px; }
+  .stock-row:has(.s-hold-slot) .s-main { flex: 0 1 126px; min-width: 120px; }
   .stock-row:has(.s-hold-slot) .s-name { font-size: 13px; }
   .stock-row:has(.s-hold-slot) .s-mini { flex: 0 1 30px; min-width: 20px; }
 }
 @media (max-width: 380px) {
-  .stock-row:has(.s-hold-slot) .s-main { flex-basis: 144px; min-width: 142px; }
+  .stock-row:has(.s-hold-slot) .s-main { flex-basis: 118px; min-width: 114px; }
   .stock-row:has(.s-hold-slot) .s-name { font-size: 12.5px; }
 }
