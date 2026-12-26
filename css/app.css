@@ -101,7 +101,18 @@ details.comp-detail summary { cursor: pointer; color: var(--accent); font-size: 
 /* Name column gets a real floor (user 2026-12-23: 藥華藥/合勤控 truncated
    to … in desktop two-column ranking): fixed columns shrink first. */
 .s-main { flex: 1 1 140px; min-width: 118px; }
-.s-name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.s-name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  display: flex; align-items: center; min-width: 0; }
+.s-name-text { overflow: hidden; text-overflow: ellipsis; min-width: 0; white-space: nowrap; }
+@media (max-width: 430px) {
+  /* 手機名稱欄窄：名稱一行、突破買標籤+留單符號換到下一行並排，
+     名稱不直排、符號不被切 (2026-12-26 check171) */
+  .s-name { flex-wrap: wrap; row-gap: 2px; }
+  .s-name-text { flex: 0 1 auto; max-width: 100%; }
+  .s-name .flip-badge { font-size: 10px; padding: 1px 5px; margin-left: 0; }
+  .s-hold-slot .hold-badge.hold-sym { font-size: 16px; margin-left: 3px; }
+}
+.s-name .flip-badge, .s-name .s-hold-slot, .s-name .s-lowrr-slot { flex: none; }
 /* Low-R:R 「低」 tag before ranking names: inline so the name still
    ellipsizes after it; fixed-size amber chip never covers name/code. */
 .s-lowrr-slot:empty { display: none; }
@@ -236,6 +247,14 @@ canvas.mini-kbars.drawn { opacity: 1; }
 .dh-hold-badge { font-size: 13px; white-space: normal; }
 .dh-hold-badge .hold-reason { font-weight: 600; opacity: .85; margin-left: 6px; }
 .s-hold-slot .hold-badge { margin-left: 6px; padding: 1px 7px; font-size: 11px; }
+/* Ranking-row hold symbol (user 2026-12-26): 紅○可留 黃△謹慎 綠✕不留,
+   big and clear right after the 突破買 label; never truncated. */
+.s-hold-slot .hold-badge.hold-sym { border: none; background: transparent; padding: 0 1px;
+  margin-left: 5px; font-size: 18px; font-weight: 900; line-height: 1; vertical-align: -3px; }
+.hold-legend { font-size: 11.5px; font-weight: 700; color: var(--muted); margin-left: 8px; white-space: nowrap; }
+.hold-legend .hl-yes { color: #ff6b6b; font-size: 14px; font-weight: 900; }
+.hold-legend .hl-caution { color: var(--amber, #e8c766); font-size: 13px; font-weight: 900; }
+.hold-legend .hl-no { color: #3fb950; font-size: 13px; font-weight: 900; }
 .dh-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 8px; margin-top: 8px; font-size: 12.5px; }
 .dh-grid > * { min-width: 0; overflow-wrap: anywhere; }
 .dh-grid .k { color: var(--muted); }

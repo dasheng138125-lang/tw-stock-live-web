@@ -317,8 +317,8 @@
     const gr = D.gapRankings(rows, feedGapPctOf, feedProjectedVolumeRatioOf, feedIndustryOf);
     return gr.long.some(x => String(x.r.code) === String(code));
   }
-  function holdJudgeFor(code, q, c) {
-    if (!window.HoldJudge || !holdEligible(code)) return null;
+  function holdJudgeFor(code, q, c, eligibleKnown) {
+    if (!window.HoldJudge || !(eligibleKnown || holdEligible(code))) return null;
     const e = S.feed && S.feed.signalsByCode ? S.feed.signalsByCode[String(code).toUpperCase()] : null;
     const price = q && q.price != null ? q.price : (e ? e.price : null);
     const bars = c && c.liveBars && c.liveBars.length ? c.liveBars : null;
@@ -333,14 +333,28 @@
     });
   }
   function holdBadgeHtml(code, compact) {
-    const c = S.computed.get(String(code).toUpperCase());
-    if (!c) return ''; // fills in when computed bars land (fillHoldBadges)
-    const r = holdJudgeFor(code, quoteOf(code), c);
+    // Ranking slots only exist on 突破買/開口多 rows (eligible by
+    // construction). Judge from feed inputs immediately so every row
+    // shows a symbol on first paint — never wait for the score
+    // pipeline (user 2026-12-26: badges missing until page switch;
+    // 晶心科 6533 blank). fillHoldBadges re-judges with computed
+    // daily bars (upper shadows) as they land, no page switch needed.
+    const c = S.computed.get(String(code).toUpperCase()) || null;
+    const r = holdJudgeFor(code, quoteOf(code), c, true);
     if (!r) return '';
     const cls = r.level === 'yes' ? 'hold-yes' : r.level === 'no' ? 'hold-no' : 'hold-caution';
-    const text = compact ? r.label.replace('留單', '') : r.label + '・' + r.reason;
-    return '<span class="hold-badge ' + cls + '" title="留單判斷（近3月走勢）・' + esc(r.reason) + '・虛擬判斷・非投資建議">' + esc(compact ? '留單' + text : text) + '</span>';
+    const title = '留單判斷（近3月走勢）・' + r.label + '・' + r.reason + '・虛擬判斷・非投資建議';
+    if (compact) {
+      // Ranking rows: single symbol right after the 突破買 label
+      // (user 2026-12-26: text badge truncated, 一看就知道) —
+      // 紅○可留 / 黃△謹慎 / 綠✕不留; full text stays in title/aria.
+      const sym = r.level === 'yes' ? '○' : r.level === 'no' ? '✕' : '△';
+      return '<span class="hold-badge hold-sym ' + cls + '" role="img" aria-label="' + esc(r.label + '・' + r.reason) +
+        '" title="' + esc(title) + '">' + sym + '</span>';
+    }
+    return '<span class="hold-badge ' + cls + '" title="' + esc(title) + '">' + esc(r.label + '・' + r.reason) + '</span>';
   }
+  const HOLD_LEGEND_HTML = '<span class="hold-legend">留單 <span class="hl-yes">○</span>可留 <span class="hl-caution">△</span>謹慎 <span class="hl-no">✕</span>不留</span>';
   function fillHoldBadges() {
     document.querySelectorAll('.s-hold-slot[data-hold-code]').forEach(el => {
       el.innerHTML = holdBadgeHtml(el.getAttribute('data-hold-code'), true);
@@ -1658,7 +1672,7 @@
       (rank != null ? '<div class="s-rank">' + rank + '</div>' : '') +
       // Low-R:R 「低」 tag: ranking rows only (rank != null); detail
       // peer rows reuse stockRowHtml without a rank and stay clean.
-      '<div class="s-main"><div class="s-name">' + (rank != null ? '<span class="s-lowrr-slot">' + lowRRTagHtml(code) + '</span>' : '') + esc(name) + (opts.badgeHtml || '') + (opts.hold ? '<span class="s-hold-slot" data-hold-code="' + esc(code) + '">' + holdBadgeHtml(code, true) + '</span>' : '') + '</div><div class="s-code">' + esc(code) + (ex === 'otc' ? '・上櫃' : '') + (rank != null ? ' ' + volChgInlineHtml(code, q) : '') + '</div>' + (opts.subHtml || '') + trial + '</div>' +
+      '<div class="s-main"><div class="s-name">' + (rank != null ? '<span class="s-lowrr-slot">' + lowRRTagHtml(code) + '</span>' : '') + '<span class="s-name-text">' + esc(name) + '</span>' + (opts.badgeHtml || '') + (opts.hold ? '<span class="s-hold-slot" data-hold-code="' + esc(code) + '">' + holdBadgeHtml(code, true) + '</span>' : '') + '</div><div class="s-code">' + esc(code) + (ex === 'otc' ? '・上櫃' : '') + (rank != null ? ' ' + volChgInlineHtml(code, q) : '') + '</div>' + (opts.subHtml || '') + trial + '</div>' +
       (rank != null ? volChgHtml(code, q) : '') +
       '<div class="s-day">' + dayCandleHtml(code) + '</div>' +
       '<div class="s-mini">' + miniCanvasHtml(code, ex) + '</div>' +
@@ -1841,6 +1855,8 @@
       if (low) low.innerHTML = lowRRTagHtml(r.code);
       const pl = row.querySelector('.s-prevlimit-slot');
       if (pl) pl.innerHTML = prevLimitBadgeHtml(r.code);
+      const hs = row.querySelector('.s-hold-slot');
+      if (hs) hs.innerHTML = holdBadgeHtml(r.code, true);
     });
     return true;
   }
@@ -1864,7 +1880,7 @@
       const bkHeadHtml = '<div class="gap-section-head up">突破買（' + list.length + ' 檔・最新在前' +
         (bk.excludedVolume ? '・量縮逾10%已排除 ' + bk.excludedVolume + ' 檔' : '') +
         (bk.excludedFinancialEtf ? '・金融/ETF已排除 ' + bk.excludedFinancialEtf + ' 檔' : '') +
-        (bk.excludedFlip ? '・翻多合併已排除 ' + bk.excludedFlip + ' 檔' : '') + '）</div>';
+        (bk.excludedFlip ? '・翻多合併已排除 ' + bk.excludedFlip + ' 檔' : '') + '）' + HOLD_LEGEND_HTML + '</div>';
       if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, gapByCode))) {
         el.innerHTML = bkHeadHtml +
           (list.length ? list.map((x, i) => {
@@ -1902,7 +1918,8 @@
         (isLong && gr.excludedLongVolume
           ? '・量縮逾30%已排除 ' + gr.excludedLongVolume + ' 檔' : '') +
         (isLong && gr.excludedLongFinancial
-          ? '・金融股已排除 ' + gr.excludedLongFinancial + ' 檔' : '') + '）</div>';
+          ? '・金融股已排除 ' + gr.excludedLongFinancial + ' 檔' : '') + '）' +
+        (isLong ? HOLD_LEGEND_HTML : '') + '</div>';
       if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, gapByCode))) {
         el.innerHTML = gapHeadHtml +
           (list.length
@@ -1935,6 +1952,7 @@
     }
     el.dataset.rankMode = S.rankMode;
     fillVolChgCells();
+    fillHoldBadges();
     updateRankingProgress();
     const titleEl = $('ranking-title');
     if (titleEl) titleEl.textContent = RANK_MODE_LABEL[S.rankMode] + (S.rankMode.startsWith('gap') || S.rankMode === 'strong' ? '' : ' Top 200');
@@ -5584,7 +5602,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.170（2026-12-26）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.171（2026-12-26）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
