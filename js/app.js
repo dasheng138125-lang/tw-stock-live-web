@@ -307,6 +307,45 @@
     const info = breakoutInfoFor(code);
     return info ? info.level : null;
   }
+  // 留單判斷 (user 2026-12-26): ONLY for 突破買 / 開口多 stocks —
+  // detail header badge + compact badge on those two ranking modes;
+  // every other surface (other rankings, watchlist, penguin) is clean.
+  function holdEligible(code) {
+    if (!code || !feedDisplay()) return false;
+    if (breakoutInfoFor(code)) return true;
+    const rows = S.ranking.length ? S.ranking : (S.feed.pool || []);
+    const gr = D.gapRankings(rows, feedGapPctOf, feedProjectedVolumeRatioOf, feedIndustryOf);
+    return gr.long.some(x => String(x.r.code) === String(code));
+  }
+  function holdJudgeFor(code, q, c) {
+    if (!window.HoldJudge || !holdEligible(code)) return null;
+    const e = S.feed && S.feed.signalsByCode ? S.feed.signalsByCode[String(code).toUpperCase()] : null;
+    const price = q && q.price != null ? q.price : (e ? e.price : null);
+    const bars = c && c.liveBars && c.liveBars.length ? c.liveBars : null;
+    return window.HoldJudge.judge({
+      price,
+      ma10: c && c.ind && c.ind.ma10 ? c.ind.ma10 : (e ? e.ma10Price : null),
+      pattern: c && c.verdict ? c.verdict.pattern : (e ? e.pattern : null),
+      volRatio: detailVolumeRatio({ code }, q, c),
+      changePct: q ? D.quoteChangePct(q) : (e && e.prevClose ? (e.price / e.prevClose - 1) * 100 : null),
+      upperShadow10: bars ? window.HoldJudge.upperShadowCount(bars, 10) : null,
+      trend20Pct: bars ? window.HoldJudge.trend20Pct(bars) : null
+    });
+  }
+  function holdBadgeHtml(code, compact) {
+    const c = S.computed.get(String(code).toUpperCase());
+    if (!c) return ''; // fills in when computed bars land (fillHoldBadges)
+    const r = holdJudgeFor(code, quoteOf(code), c);
+    if (!r) return '';
+    const cls = r.level === 'yes' ? 'hold-yes' : r.level === 'no' ? 'hold-no' : 'hold-caution';
+    const text = compact ? r.label.replace('留單', '') : r.label + '・' + r.reason;
+    return '<span class="hold-badge ' + cls + '" title="留單判斷（近3月走勢）・' + esc(r.reason) + '・虛擬判斷・非投資建議">' + esc(compact ? '留單' + text : text) + '</span>';
+  }
+  function fillHoldBadges() {
+    document.querySelectorAll('.s-hold-slot[data-hold-code]').forEach(el => {
+      el.innerHTML = holdBadgeHtml(el.getAttribute('data-hold-code'), true);
+    });
+  }
   // Render a minute chart with 買/賣 (or 轉強/轉弱） markers + signal list.
   function renderMinutesWithSignals(canvas, points, prevClose, opts) {
     opts = opts || {};
@@ -760,6 +799,7 @@
       .forEach(el => { el.innerHTML = prevLimitBadgeHtml(code); });
     document.querySelectorAll('.watch-tile[data-code="' + code + '"] .wt-prevlimit-slot')
       .forEach(el => { el.innerHTML = prevLimitBadgeHtml(code); });
+    fillHoldBadges();
     updateRankingProgress();
     // Score mode: newly resolved scores change the order — re-sort
     // debounced so progressive scoring doesn't thrash the list.
@@ -1618,7 +1658,7 @@
       (rank != null ? '<div class="s-rank">' + rank + '</div>' : '') +
       // Low-R:R 「低」 tag: ranking rows only (rank != null); detail
       // peer rows reuse stockRowHtml without a rank and stay clean.
-      '<div class="s-main"><div class="s-name">' + (rank != null ? '<span class="s-lowrr-slot">' + lowRRTagHtml(code) + '</span>' : '') + esc(name) + (opts.badgeHtml || '') + '</div><div class="s-code">' + esc(code) + (ex === 'otc' ? '・上櫃' : '') + (rank != null ? ' ' + volChgInlineHtml(code, q) : '') + '</div>' + (opts.subHtml || '') + trial + '</div>' +
+      '<div class="s-main"><div class="s-name">' + (rank != null ? '<span class="s-lowrr-slot">' + lowRRTagHtml(code) + '</span>' : '') + esc(name) + (opts.badgeHtml || '') + (opts.hold ? '<span class="s-hold-slot" data-hold-code="' + esc(code) + '">' + holdBadgeHtml(code, true) + '</span>' : '') + '</div><div class="s-code">' + esc(code) + (ex === 'otc' ? '・上櫃' : '') + (rank != null ? ' ' + volChgInlineHtml(code, q) : '') + '</div>' + (opts.subHtml || '') + trial + '</div>' +
       (rank != null ? volChgHtml(code, q) : '') +
       '<div class="s-day">' + dayCandleHtml(code) + '</div>' +
       '<div class="s-mini">' + miniCanvasHtml(code, ex) + '</div>' +
@@ -1830,7 +1870,7 @@
           (list.length ? list.map((x, i) => {
             const since = x.sig.price > 0 && x.price > 0 ? (x.price / x.sig.price - 1) * 100 : null;
             return stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, {
-              gapPct: x.gap, badgeHtml: '<span class="flip-badge">' + (x.sig.attackStreak ? '🔥連續突破買' : '突破買') + '</span>',
+              gapPct: x.gap, hold: true, badgeHtml: '<span class="flip-badge">' + (x.sig.attackStreak ? '🔥連續突破買' : '突破買') + '</span>',
               subHtml: '<div class="s-code flip-sub">' + esc(x.sig.time || '') + ' @' + Fmt.price(x.sig.price) +
                 (since != null ? ' <span class="' + chgClass(since) + '">' + Fmt.pct(since) + '</span>' : '') + '</div>'
             });
@@ -1866,7 +1906,7 @@
       if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, gapByCode))) {
         el.innerHTML = gapHeadHtml +
           (list.length
-            ? list.slice(0, gapLimit).map((x, i) => stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, { gapPct: x.gap, badgeHtml: isLong && feedFlipOf(x.r.code) ? '<span class="flip-badge">翻多</span>' : '' })).join('') + gapMoreHtml
+            ? list.slice(0, gapLimit).map((x, i) => stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, { gapPct: x.gap, hold: isLong, badgeHtml: isLong && feedFlipOf(x.r.code) ? '<span class="flip-badge">翻多</span>' : '' })).join('') + gapMoreHtml
             : '<div class="loading">目前無符合（開口 ≥0.2%' +
               (isLong && gr.excludedLongVolume
                 ? '・量縮逾30%已排除 ' + gr.excludedLongVolume + ' 檔' : '') +
@@ -4555,8 +4595,8 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
   // next to score/偏多): 預估量增/預估量縮 % vs yesterday, red/green.
   // Intraday pace-projected (same curve as 預估量/開口多 filter);
   // post-close the actual total, labeled plain 量增/量縮.
-  function detailVolumeBadgeHtml(d, q, c) {
-    if (!q || !(q.volumeLots > 0)) return '';
+  function detailVolumeRatio(d, q, c) {
+    if (!q || !(q.volumeLots > 0)) return feedProjectedVolumeRatioOf(d.code);
     const qIso = q.date && q.date.length === 8
       ? q.date.slice(0, 4) + '-' + q.date.slice(4, 6) + '-' + q.date.slice(6, 8) : D.todayIso();
     let ratio = null, projected = false;
@@ -4581,13 +4621,28 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       ratio = feedProjectedVolumeRatioOf(d.code);
       projected = inSession() && qIso === D.todayIso();
     }
-    if (ratio == null || !isFinite(ratio)) return '';
+    return ratio != null && isFinite(ratio) ? ratio : null;
+  }
+  function detailVolumeBadgeHtml(d, q, c) {
+    const ratio = detailVolumeRatio(d, q, c);
+    if (ratio == null) return '';
+    const qIso = q && q.date && q.date.length === 8
+      ? q.date.slice(0, 4) + '-' + q.date.slice(4, 6) + '-' + q.date.slice(6, 8) : D.todayIso();
+    const projected = inSession() && qIso === D.todayIso();
     const pct = (ratio - 1) * 100;
     const up = pct >= 0;
     const label = (projected ? '預估' : '') + (up ? '量增 +' : '量縮 ');
     return '<span class="dh-vol-badge ' + (up ? 'up' : 'down') + '" title="' +
       (projected ? '預估量較昨日' : '今日量較昨日') + '">' +
       label + pct.toFixed(0) + '%</span>';
+  }
+  function detailHoldBadgeHtml(d, q, c) {
+    if (!c) return '';
+    const r = holdJudgeFor(d.code, q, c);
+    if (!r) return '';
+    const cls = r.level === 'yes' ? 'hold-yes' : r.level === 'no' ? 'hold-no' : 'hold-caution';
+    return '<span class="hold-badge dh-hold-badge ' + cls + '" title="留單判斷（近3月走勢）・虛擬判斷・非投資建議">' +
+      esc(r.label) + '<span class="hold-reason">' + esc(r.reason) + '</span></span>';
   }
   function detailHeadHtml() {
     const d = S.detail;
@@ -4619,7 +4674,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       '<span class="dh-chg ' + chgClass(chg) + '">' + (chg != null ? (chg >= 0 ? '▲' : '▼') + ' ' + Fmt.price(Math.abs(chg)) + '（' + Fmt.pct(pct) + '）' : '') + '</span>' +
       (c && c.liveBars.length >= 25 ? '<span class="score-badge ' + scoreBadgeClass(c.score.total) + '">' + c.score.total + '</span><span class="muted">' + esc(c.score.label) + '</span>'
         : c ? '<span class="score-badge na">資料不足</span>' : '') +
-      detailVolumeBadgeHtml(d, q, c) + prevLimitBadgeHtml(d.code) +
+      detailVolumeBadgeHtml(d, q, c) + detailHoldBadgeHtml(d, q, c) + prevLimitBadgeHtml(d.code) +
       '<span class="spacer" style="flex:1"></span><button class="judge-btn" id="btn-judge">即時判斷</button></div>' +
       '<div class="dh-grid">' + grid + '</div>' +
       '<div class="dh-chips" id="dh-chips"></div><div class="dh-sector" id="dh-sector"></div>' + judgePanelHtml() + '</div>';
@@ -5529,7 +5584,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.169（2026-12-26）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.170（2026-12-26）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

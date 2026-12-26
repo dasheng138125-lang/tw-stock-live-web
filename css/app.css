@@ -228,6 +228,14 @@ canvas.mini-kbars.drawn { opacity: 1; }
   padding: 3px 10px; font-size: 13px; font-weight: 800; white-space: nowrap; }
 .dh-vol-badge.up { color: var(--up); border-color: rgba(248,81,73,.6); background: rgba(248,81,73,.12); }
 .dh-vol-badge.down { color: var(--down); border-color: rgba(63,185,80,.6); background: rgba(63,185,80,.12); }
+.hold-badge { align-self: center; border: 1px solid; border-radius: 999px; padding: 3px 9px;
+  font-size: 12px; font-weight: 800; white-space: nowrap; margin-left: 6px; }
+.hold-badge.hold-yes { color: #ff6b6b; border-color: rgba(248,81,73,.65); background: rgba(248,81,73,.14); }
+.hold-badge.hold-caution { color: var(--amber, #e8c766); border-color: rgba(232,199,102,.6); background: rgba(232,199,102,.12); }
+.hold-badge.hold-no { color: #3fb950; border-color: rgba(63,185,80,.65); background: rgba(63,185,80,.14); }
+.dh-hold-badge { font-size: 13px; white-space: normal; }
+.dh-hold-badge .hold-reason { font-weight: 600; opacity: .85; margin-left: 6px; }
+.s-hold-slot .hold-badge { margin-left: 6px; padding: 1px 7px; font-size: 11px; }
 .dh-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 8px; margin-top: 8px; font-size: 12.5px; }
 .dh-grid > * { min-width: 0; overflow-wrap: anywhere; }
 .dh-grid .k { color: var(--muted); }
