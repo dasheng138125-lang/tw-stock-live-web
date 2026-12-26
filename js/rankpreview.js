@@ -21,7 +21,7 @@
 
   const css = `
   /* Mobile (<1024px, user 2026-12-26): row 1 left-to-right
-     rank/name/code/量增縮 -> 當日K -> 近3月 -> 價格 -> 漲跌幅,
+     rank/name/code/量增縮 -> 當日K -> 價格 -> 漲跌幅 -> 近3月 (last),
      columns sized to fill the row (name capped so day-K/mini sit
      right beside it, mini flexes to soak the rest — no empty
      middle). Row 2: intraday chart + right stack 開口/score only
@@ -30,18 +30,18 @@
      Desktop layout below unchanged. */
   @media (max-width:1023px){
     #ranking-list .stock-row{display:grid;align-items:center;
-      grid-template-columns:18px 120px 16px minmax(64px,1fr) 60px 70px;
+      grid-template-columns:18px 120px 16px 60px 70px minmax(64px,1fr);
       grid-template-rows:auto 34px 34px;column-gap:5px;row-gap:0}
     #ranking-list .s-rank{grid-column:1;grid-row:1;width:auto;font-size:14px}
     #ranking-list .s-main{grid-column:2;grid-row:1;min-width:0}
     #ranking-list .s-name{font-size:15.5px}
     #ranking-list .s-code{font-size:12.5px}
     #ranking-list .s-day{grid-column:3;grid-row:1;width:16px;height:44px}
-    #ranking-list .s-mini{grid-column:4;grid-row:1;width:auto;min-width:0;max-width:none;height:44px;margin-right:0}
+    #ranking-list .s-mini{grid-column:6;grid-row:1;width:auto;min-width:0;max-width:none;height:44px;margin-right:0}
     #ranking-list .s-price{display:contents}
-    #ranking-list .s-price .p{grid-column:5;grid-row:1;text-align:right;
+    #ranking-list .s-price .p{grid-column:4;grid-row:1;text-align:right;
       font-size:15px;font-weight:700;white-space:nowrap}
-    #ranking-list .s-price .c{grid-column:6;grid-row:1;text-align:right;
+    #ranking-list .s-price .c{grid-column:5;grid-row:1;text-align:right;
       font-size:15.5px;font-weight:800;white-space:nowrap}
     #ranking-list .s-gap{grid-column:6;grid-row:2;min-width:0;display:flex;
       justify-content:flex-end;align-items:baseline;gap:3px;white-space:nowrap}
@@ -56,7 +56,7 @@
     #ranking-list .rp-inline{grid-column:1/6;grid-row:2/4}
   }
   @media (max-width:430px){
-    #ranking-list .stock-row{grid-template-columns:16px 108px 15px minmax(52px,1fr) 54px 66px;column-gap:4px}
+    #ranking-list .stock-row{grid-template-columns:16px 108px 15px 54px 66px minmax(52px,1fr);column-gap:4px}
     #ranking-list .s-name{font-size:15px}
     #ranking-list .s-day{width:15px}
     #ranking-list .s-price .p{font-size:14px}
@@ -64,7 +64,7 @@
     #ranking-list .s-gap .g{font-size:12px}
   }
   @media (max-width:380px){
-    #ranking-list .stock-row{grid-template-columns:14px 96px 13px minmax(44px,1fr) 50px 60px;column-gap:3px}
+    #ranking-list .stock-row{grid-template-columns:14px 96px 13px 50px 60px minmax(44px,1fr);column-gap:3px}
     #ranking-list .s-name{font-size:14px}
     #ranking-list .s-day{width:13px}
   }
