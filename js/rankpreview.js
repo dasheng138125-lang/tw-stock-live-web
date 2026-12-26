@@ -20,40 +20,53 @@
   let fetchActive = 0; const fetchQueue = [];
 
   const css = `
-  /* Mobile (<1024px, user 2026-12-26): price + gap% + score move
-     from row 1 right down to the empty space right of the intraday
-     chart (stacked: price / 開口 / score badge); row 1 keeps
-     rank/name/code/量增縮/當日K/近3月/漲跌幅, enlarged and uncrowded.
-     Grid with .s-price{display:contents} so 漲跌幅 stays row 1 while
-     price drops to row 2. Desktop layout below unchanged. */
+  /* Mobile (<1024px, user 2026-12-26): row 1 left-to-right
+     rank/name/code/量增縮 -> 當日K -> 近3月 -> 價格 -> 漲跌幅,
+     columns sized to fill the row (name capped so day-K/mini sit
+     right beside it, mini flexes to soak the rest — no empty
+     middle). Row 2: intraday chart + right stack 開口/score only
+     (price is back in row 1, never duplicated). Grid with
+     .s-price{display:contents} splits price/pct into columns.
+     Desktop layout below unchanged. */
   @media (max-width:1023px){
     #ranking-list .stock-row{display:grid;align-items:center;
-      grid-template-columns:20px minmax(110px,1fr) 18px 80px 70px;
-      grid-template-rows:auto 23px 21px 24px;column-gap:6px;row-gap:0}
+      grid-template-columns:18px 120px 16px minmax(64px,1fr) 60px 70px;
+      grid-template-rows:auto 34px 34px;column-gap:5px;row-gap:0}
     #ranking-list .s-rank{grid-column:1;grid-row:1;width:auto;font-size:14px}
     #ranking-list .s-main{grid-column:2;grid-row:1;min-width:0}
-    #ranking-list .s-name{font-size:16.5px}
+    #ranking-list .s-name{font-size:15.5px}
     #ranking-list .s-code{font-size:12.5px}
-    #ranking-list .s-day{grid-column:3;grid-row:1;width:18px;height:44px}
-    #ranking-list .s-mini{grid-column:4;grid-row:1;width:auto;min-width:0;max-width:none;height:42px;margin-right:0}
+    #ranking-list .s-day{grid-column:3;grid-row:1;width:16px;height:44px}
+    #ranking-list .s-mini{grid-column:4;grid-row:1;width:auto;min-width:0;max-width:none;height:44px;margin-right:0}
     #ranking-list .s-price{display:contents}
-    #ranking-list .s-price .c{grid-column:5;grid-row:1;text-align:right;
-      font-size:16px;font-weight:800;white-space:nowrap}
-    #ranking-list .s-price .p{grid-column:5;grid-row:2;text-align:right;
-      font-size:16.5px;font-weight:700;white-space:nowrap}
-    #ranking-list .s-gap{grid-column:5;grid-row:3;min-width:0;display:flex;
+    #ranking-list .s-price .p{grid-column:5;grid-row:1;text-align:right;
+      font-size:15px;font-weight:700;white-space:nowrap}
+    #ranking-list .s-price .c{grid-column:6;grid-row:1;text-align:right;
+      font-size:15.5px;font-weight:800;white-space:nowrap}
+    #ranking-list .s-gap{grid-column:6;grid-row:2;min-width:0;display:flex;
       justify-content:flex-end;align-items:baseline;gap:3px;white-space:nowrap}
-    #ranking-list .s-gap .g{font-size:13px;flex:0 0 auto}
+    #ranking-list .s-gap .g{font-size:12.5px;flex:0 0 auto}
     #ranking-list .s-gap .gl{font-size:10px;max-width:none;flex:0 0 auto;overflow:visible}
     #ranking-list .s-gap .gl-sweet{display:none}
     #ranking-list .s-name:has(.flip-badge){white-space:normal;line-height:1.3}
-    #ranking-list .s-score{grid-column:5;grid-row:4;min-width:0;text-align:right}
+    #ranking-list .flip-sub{font-size:11px}
+    #ranking-list .s-score{grid-column:6;grid-row:3;min-width:0;text-align:right}
+    #ranking-list .stock-row:not(:has(.s-gap)) .s-score{grid-row:2/4;align-self:center}
     #ranking-list .score-badge{min-width:40px;font-size:14px;padding:2px 7px}
-    #ranking-list .rp-inline{grid-column:1/5;grid-row:2/5}
+    #ranking-list .rp-inline{grid-column:1/6;grid-row:2/4}
   }
   @media (max-width:430px){
-    #ranking-list .stock-row{grid-template-columns:18px minmax(104px,1fr) 16px 72px 70px;column-gap:5px}
-    #ranking-list .s-name{font-size:16px}
+    #ranking-list .stock-row{grid-template-columns:16px 108px 15px minmax(52px,1fr) 54px 66px;column-gap:4px}
+    #ranking-list .s-name{font-size:15px}
+    #ranking-list .s-day{width:15px}
+    #ranking-list .s-price .p{font-size:14px}
+    #ranking-list .s-price .c{font-size:15px}
+    #ranking-list .s-gap .g{font-size:12px}
+  }
+  @media (max-width:380px){
+    #ranking-list .stock-row{grid-template-columns:14px 96px 13px minmax(44px,1fr) 50px 60px;column-gap:3px}
+    #ranking-list .s-name{font-size:14px}
+    #ranking-list .s-day{width:13px}
   }
   .rp-legend{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--muted);padding:6px 4px 2px}
   .rp-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:3px;vertical-align:-1px;border:1px solid rgba(255,255,255,.55)}
