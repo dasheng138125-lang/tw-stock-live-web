@@ -1949,8 +1949,12 @@
         bell.classList.remove('hidden');
         bell.innerHTML = '🔔<span class="hb-label"> 加重提醒・攻擊量突破 </span><b>' + list.length + '</b><span class="hb-unit"> 則</span>' +
           (unacked ? '<span class="hb-badge">' + unacked + '</span>' : '');
-        bell.onclick = () => {
+        bell.onclick = async () => {
           showView('penguin');
+          // Render first: bell may be tapped before penguin tab ever
+          // rendered, else blank page (caught 2026-12-26 check).
+          try { await renderPenguin(); } catch (e) { /* section below still tries */ }
+          renderHeavyAlerts();
           const sec = $('heavy-alerts-card');
           if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
         };
@@ -5385,7 +5389,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.160（2026-12-26）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.161（2026-12-26）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
