@@ -269,6 +269,32 @@
   // is kept per list key (stock code) across repaints of the same stock,
   // and resets to collapsed when switching stocks.
   let sigListExpandedKey = null;
+  // 移動停利標注範圍 (user 2026-12-26): only stocks with a 突破買.
+  // Penguin breakout-rule holdings carry the ledger level overnight;
+  // legacy holdings (e.g. 亞翔 卡位買進） never get a penguin trailing
+  // annotation. General stocks: today's 突破買 -> post-breakout high
+  // -2% from the feed (bars5 closes); 開口翻多 merged is not 突破買.
+  function penguinTrailingFor(code) {
+    if (!code || !feedDisplay() || !S.feed.penguin || !S.feed.penguin.holdings) return null;
+    const h = S.feed.penguin.holdings.find(x => String(x.code) === String(code));
+    if (!h || h.rule !== 'breakout-v1' || h.trailingLevel == null) return null;
+    return { level: h.trailingLevel, label: '企鵝移動停利' };
+  }
+  function breakoutTrailingFor(code) {
+    if (!code || !feedDisplay() || !S.feed.signalsByCode) return null;
+    const e = S.feed.signalsByCode[code];
+    if (!e || !e.signals) return null;
+    const bk = e.signals.filter(x => x.attackBreakout && !x.gapFlip && x.type !== '開口翻多');
+    if (!bk.length) return null;
+    const last = bk.reduce((a, b) => (b.epochSec > a.epochSec ? b : a));
+    let hi = isFinite(last.price) ? last.price : -Infinity;
+    for (const b of e.bars5 || []) {
+      const close = Array.isArray(b) ? b[0] : b.close;
+      const epoch = Array.isArray(b) ? b[3] : b.endEpoch;
+      if (epoch >= last.epochSec && isFinite(close)) hi = Math.max(hi, close);
+    }
+    return isFinite(hi) ? Math.round(hi * 0.98 * 100) / 100 : null;
+  }
   // Render a minute chart with 買/賣 (or 轉強/轉弱） markers + signal list.
   function renderMinutesWithSignals(canvas, points, prevClose, opts) {
     opts = opts || {};
@@ -287,6 +313,7 @@
       ? signals.filter(m => !isGrayBuyMarker(m)) : signals;
     window.KChart.drawMinutes(canvas, sessPts, prevClose, {
       markers: chartMarkers, indexMode: !!opts.indexMode, showMarkers: show, showMa5: show, sessionStart: sess.start, sessionMinutes: sess.sessionMinutes,
+      penguinTrailing: opts.indexMode ? null : penguinTrailingFor(opts.listKey),
       volUnit: opts.indexMode ? '' : '張',
       onMarkerTap: s => toast(window.IntradaySignals.describe(s, !!opts.indexMode, hmOf(s.epochSec)))
     });
@@ -3559,24 +3586,31 @@ else Object.assign(prices, paperPrices());
 const assets = serverActive ? S.feed.penguin.assets : E.totalAssets(paper, prices);
 const cumPct = (assets / E.START_CASH - 1) * 100;
 const today = D.todayIso();
-const tradesToday = E.tradesDoneToday(S.paper, today);
+const tradesToday = serverActive ? (S.feed.penguin.tradesToday || 0) : E.tradesDoneToday(S.paper, today);
+const buysToday = serverActive ? (S.feed.penguin.buysToday || 0) : null;
 let html = '<div class="card"><div class="penguin-hero"><img src="assets/icon-192.png" alt="企鵝">' +
 '<div><div class="muted">企鵝操盤・虛擬模擬（非投資建議）</div>' +
 '<div class="assets-big">' + Fmt.money(assets) + '</div>' +
 '<div class="' + chgClass(cumPct) + '">累計 ' + Fmt.pct1(cumPct) + '・手上現金還有 ' + Fmt.money(paper.cash) + '</div>' +
- '<div class="muted">起始資金 NT$1,500,000・今日已交易 ' + tradesToday + '/10・持股 ' + paper.holdings.length + '/5</div>' +
+ '<div class="muted">起始資金 NT$1,500,000・' + (serverActive ? '今日買進 ' + buysToday + '/5・今日交易 ' + tradesToday : '今日已交易 ' + tradesToday + '/10') + '・持股 ' + paper.holdings.length + '/5</div>' +
+(serverActive ? '<div class="muted">突破買版：買 加重突破買＋線型OK・零股約30萬/檔・賣 移動停利-2%／縮口賣／-5%／破十日線</div>' : '') +
 '<div class="muted">' + (serverActive ? '伺服器企鵝（同步版）・' : serverPending ? '本機企鵝・伺服器企鵝 ' + S.feed.penguin.startDate + ' 09:15 啟動・' : '') + feedStatusText() + '</div></div></div>' +
 '</div>';
 // holdings
 html += '<div class="card peng-l"><div class="card-head"><h2>目前持股</h2></div>';
-if (!paper.holdings.length) html += '<div class="loading">目前空手，企鵝在等卡位機會。</div>';
+if (!paper.holdings.length) html += '<div class="loading">' + (serverActive ? '目前空手，等加重突破買。' : '目前空手，企鵝在等卡位機會。') + '</div>';
 for (const h of paper.holdings) {
 const price = prices[h.code]?? h.avgCost;
 const pnlPct = E.holdingPnlPct(h, price);
 const pnl = (price - h.avgCost) * h.shares;
+const sharesTxt = h.shares % 1000 === 0 ? (h.shares / 1000) + ' 張' : h.shares + ' 股';
 html += '<div class="trade-row" data-hold="' + esc(h.code) + '"><div class="t-head"><b>' + esc(h.name) + '（' + esc(h.code) + '）</b>' +
-'<span>' + (h.shares / 1000) + ' 張</span><span class="' + chgClass(pnlPct) + '">' + Fmt.pct1(pnlPct) + '（' + Fmt.money(pnl) + '）</span></div>' +
+(serverActive && h.legacyRule ? '<span class="amber">舊規則持股</span>' : '') +
+'<span>' + sharesTxt + '</span><span class="' + chgClass(pnlPct) + '">' + Fmt.pct1(pnlPct) + '（' + Fmt.money(pnl) + '）</span></div>' +
 '<div class="t-reason">成本 ' + Fmt.price(h.avgCost) + '・現價 ' + Fmt.price(price) + '・進場日 ' + Fmt.dateSlash(h.entryDate) + '・進場評分 ' + h.entryScore + '<span id="hold-score-' + esc(h.code) + '"></span></div>' +
+(serverActive ? '<div class="t-reason amber">' + (h.trailingLevel != null
+  ? '移動停利 ' + Fmt.price(h.trailingLevel) + '（高點 ' + Fmt.price(h.postEntryHigh) + '・距現價 ' + Fmt.pct1(h.trailDistPct) + '）' + (h.legacyRule ? '・舊持股高點啟用後起算' : '')
+  : '移動停利：高點追蹤中') + '・硬停損 ' + Fmt.price(h.avgCost * 0.95) + '</div>' : '') +
 '<div class="t-reason amber" id="hold-ref-' + esc(h.code) + '">止損/停利參考計算中…</div></div>';
 }
 html += '</div>';
@@ -3601,17 +3635,24 @@ html += '<div class="card peng-r"><details class="local-penguin-old"><summary>�
 } else {
 html += '<div class="card peng-r">' + localGridCard + '</div>';
 }
-// preview
+// preview (local penguin only; server breakout penguin waits for
+// intraday heavy breakout signals — no 明日策略 preview)
+if (serverActive) {
+html += '<div class="card peng-l"><div class="card-head"><h2>盤中盯盤</h2></div>' +
+'<div class="note">只等加重突破買（科技股・量縮≤10%）＋線型OK才買・抱過夜・移動停利/縮口賣出場</div></div>';
+} else {
 html += '<div class="card peng-l"><div class="card-head"><h2>明日策略預覽</h2><button class="mini-btn" id="btn-preview">計算預覽</button></div><div id="preview-box"><div class="loading">以最新收盤資料試算明日可能的動作（預覽，不成交）。</div></div></div>';
+}
 // trades
 html += '<div class="card peng-l"><div class="card-head"><h2>交易紀錄</h2><button class="mini-btn" id="btn-paper-share">分享戰績</button></div>';
 const trades = paper.trades.slice().reverse().slice(0, 30);
 if (!trades.length) html += '<div class="loading">尚無交易紀錄。</div>';
 for (const t of trades) {
 html += '<div class="trade-row"><div class="t-head"><span class="' + (t.side === 'BUY'? 'side-buy': 'side-sell') + '">' + (t.side === 'BUY'? '買進': '賣出') + '</span>' +
-'<b>' + esc(t.name) + '（' + esc(t.code) + '）</b><span>' + (t.shares / 1000) + ' 張 @ ' + Fmt.price(t.price) + '</span>' +
+'<b>' + esc(t.name) + '（' + esc(t.code) + '）</b><span>' + (t.shares % 1000 === 0 ? (t.shares / 1000) + ' 張' : t.shares + ' 股') + ' @ ' + Fmt.price(t.price) + '</span>' +
 (t.pnl!= null? '<span class="' + chgClass(t.pnl) + '">' + Fmt.money(t.pnl) + '</span>': '') + '</div>' +
-'<div class="t-reason">' + Fmt.dateSlash(t.date) + ' ' + esc(t.time) + '・手續費 ' + Fmt.int(t.fee) + (t.tax? '・證交稅 ' + Fmt.int(t.tax): '') + '</div></div>';
+'<div class="t-reason">' + Fmt.dateSlash(t.date) + ' ' + esc(t.time) + '・手續費 ' + Fmt.int(t.fee) + (t.tax? '・證交稅 ' + Fmt.int(t.tax): '') +
+((t.rule === 'breakout-v1' || t.exitKind) && t.reason ? '・' + esc(t.reason) : '') + '</div></div>';
 }
 html += '</div>';
 // weekly reports
@@ -3648,7 +3689,9 @@ const ma10 = c.ind && c.ind.ma10 ? c.ind.ma10[c.ind.ma10.length - 1] : null;
 const advice = c.verdict && c.verdict.priceAdvice ? c.verdict.priceAdvice : null;
 if (scoreEl) scoreEl.textContent = '・現評分 ' + c.score.total;
 if (refEl) {
-refEl.innerHTML = '止損 ' + (ma10 != null ? Fmt.price(ma10) + '（十日線）' : '--') +
+refEl.innerHTML = serverActive
+? '十日線 ' + (ma10 != null ? Fmt.price(ma10) : '--') + '（跌破出場）'
+: '止損 ' + (ma10 != null ? Fmt.price(ma10) + '（十日線）' : '--') +
 '・硬停損 ' + Fmt.price(h.avgCost * 0.94) +
 '・停利 ' + (advice && advice.targetPrice != null ? Fmt.price(advice.targetPrice) + '（' + esc(advice.targetKind || '前高') + '）' : '--');
 }
@@ -3679,9 +3722,9 @@ const savedPreviewRaw = LS.get('paper_preview', null);
 // Pre-tech8 previews (ruleVersion missing) may list 非科技股・高分例外
 // buys （興富發/中鋼 2026-12-22) — never render them; force recompute.
 const savedPreview = (savedPreviewRaw && savedPreviewRaw.ruleVersion === 'tech8-v1') ? savedPreviewRaw : null;
-if (savedPreview) $('preview-box').innerHTML = previewHtml(savedPreview);
+if (savedPreview && $('preview-box')) $('preview-box').innerHTML = previewHtml(savedPreview);
 const expectedPreviewBasis = (S.indexBars && S.indexBars.length ? S.indexBars[S.indexBars.length - 1].date : D.expectedLastBarDate());
-if (!savedPreview || !savedPreview.basisDate || savedPreview.basisDate < expectedPreviewBasis) {
+if ($('preview-box') && (!savedPreview || !savedPreview.basisDate || savedPreview.basisDate < expectedPreviewBasis)) {
   const pbox = $('preview-box');
   if (pbox) {
     pbox.innerHTML = (savedPreview ? previewHtml(savedPreview) : '') + '<div class="loading">自動重算明日策略（只買科技股）…</div>';
@@ -3694,7 +3737,7 @@ if (!savedPreview || !savedPreview.basisDate || savedPreview.basisDate < expecte
     });
   }
 }
-$('btn-preview').addEventListener('click', async () => {
+if ($('btn-preview')) $('btn-preview').addEventListener('click', async () => {
 const box = $('preview-box');
 box.innerHTML = '<div class="loading">計算中（掃描成交值前200日線條件）…</div>';
 try {
@@ -3703,7 +3746,7 @@ box.innerHTML = previewHtml(preview);
 } catch (e) { box.innerHTML = '<div class="err">預覽計算失敗：' + esc(e.message) + '</div>';}
 });
 $('btn-paper-share').addEventListener('click', async () => {
-const assets2 = E.totalAssets(S.paper, paperPrices());
+const assets2 = serverActive ? assets : E.totalAssets(S.paper, paperPrices());
 const pct = (assets2 / E.START_CASH - 1) * 100;
 const lines = [
 { text: '總資產 ' + Fmt.money(assets2) + '（累計 ' + Fmt.pct1(pct) + '）', cls: pct >= 0 ? 'up' : 'down' },
@@ -3719,8 +3762,13 @@ lines.push({ text: '最近交易', cls: 'head' });
 for (const t of paper.trades.slice().reverse().slice(0, 5)) {
 lines.push({ text: Fmt.mmdd(t.date) + ' ' + (t.side === 'BUY' ? '買進' : '賣出') + ' ' + t.name + ' ' + (t.shares / 1000) + ' 張 @ ' + Fmt.price(t.price), cls: t.side === 'BUY' ? 'up' : 'down' });
 }
+if (serverActive) {
+lines.push({ text: '下單條件：加重突破買＋線型OK・零股約30萬/檔', cls: 'normal' });
+lines.push({ text: '出場：移動停利-2%／縮口賣／-5%硬停損／跌破十日線', cls: 'normal' });
+} else {
 lines.push({ text: '下單條件：卡位（評分54–67）＋風險報酬比≥2:1＋站上均價線', cls: 'normal' });
 lines.push({ text: '出場：跌破十日線／−6%硬停損／漲多量縮獲利了結', cls: 'normal' });
+}
 shareCardImage('企鵝操盤戰績（虛擬）', '起始資金 NT$1,500,000・頁面開啟時才掃描', lines, '虛擬模擬・非投資建議・達達即時看盤網頁版');
 });
 const resetBtn = $('btn-paper-reset');
@@ -4679,7 +4727,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       '<button class="mini-btn" id="chart-full">全螢幕</button></div>' +
       '<div class="period-tools" id="k-period-tools">' +
       '<button data-kp="min">即時</button><button data-kp="day" class="active">日</button><button data-kp="week">週</button><button data-kp="month">月</button></div>' +
-      '<div class="ma-legend"><span><span class="sw" style="background:#f2cc60"></span>MA5</span><span><span class="sw" style="background:#58a6ff"></span>MA10（十日線）</span><span><span class="sw" style="background:#bc8cff"></span>MA20（月線）</span><span><span class="sw" style="background:#8b949e"></span>MA60（季線）</span><span><span class="sw" style="background:#22d3ee"></span>布林通道（20,2σ）</span><span class="amber">┄ 止損/停利（虛擬）</span><span style="color:#FF2D20">▲買點</span><span style="color:#00C853">▼賣點</span></div>' +
+      '<div class="ma-legend"><span><span class="sw" style="background:#f2cc60"></span>MA5</span><span><span class="sw" style="background:#58a6ff"></span>MA10（十日線）</span><span><span class="sw" style="background:#bc8cff"></span>MA20（月線）</span><span><span class="sw" style="background:#8b949e"></span>MA60（季線）</span><span><span class="sw" style="background:#22d3ee"></span>布林通道（20,2σ）</span><span class="amber">┄ 止損/停利・移動停利（突破買）</span><span style="color:#FF2D20">▲買點</span><span style="color:#00C853">▼賣點</span></div>' +
       '<canvas class="chart" id="k-canvas"></canvas>' +
       '<div class="ohlc-readout" id="ohlc-readout"></div>' +
       '<div class="chart-tools" id="subplot-tools">' +
@@ -4737,9 +4785,16 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
         '<br><span class="muted">MA5 ' + ma(5) + '・MA10 ' + ma(10) + '・MA20 ' + ma(20) + '・MA60 ' + ma(60) + '</span>';
     };
     S.chart = window.KChart.create(canvas, { onSelect: readoutFor });
+    const kLevels = () => {
+      const pt = penguinTrailingFor(d.code);
+      if (pt) return { targetPrice: pt.level, targetLabel: pt.label };
+      const bt = breakoutTrailingFor(d.code);
+      if (bt != null) return { targetPrice: bt, targetLabel: '移動停利' };
+      return { targetPrice: advice ? advice.targetPrice : null, targetLabel: '停利' };
+    };
     const applyKData = () => {
       S.chart.setData(kBars, { instiByDate, holderByDate, showDailySignals: kPeriod === 'day' && showDailySignalsPref(),
-        stopPrice: advice ? advice.stopPrice : null, targetPrice: advice ? advice.targetPrice : null,
+        stopPrice: advice ? advice.stopPrice : null, ...kLevels(),
         breakoutTargetPrice: advice ? advice.breakoutTargetPrice : null });
       S.chart.setSubplot(LS.get('detail_subplot', 'volume'));
       if (kBars.length) readoutFor(kBars[kBars.length - 1]);
@@ -4754,7 +4809,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       cc.chartBars = fresh;
       kBars = aggregateBars(fresh, kPeriod);
       S.chart.updateBars(kBars, { instiByDate, holderByDate, showDailySignals: kPeriod === 'day' && showDailySignalsPref(),
-        stopPrice: advice ? advice.stopPrice : null, targetPrice: advice ? advice.targetPrice : null,
+        stopPrice: advice ? advice.stopPrice : null, ...kLevels(),
         breakoutTargetPrice: advice ? advice.breakoutTargetPrice : null });
       const lbl = $('k-data-date');
       if (lbl) lbl.textContent = chartDataLabel(fresh);
@@ -5389,7 +5444,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.165（2026-12-26）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.166（2026-12-26）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

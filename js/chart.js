@@ -180,6 +180,7 @@
     let instiByDate = {};       // date -> {foreign, trust, dealer} lots
     let holderByDate = {};      // date -> pct (only known points)
     let stopPrice = null, targetPrice = null, breakoutTargetPrice = null;
+    let targetLabel = '停利'; // 移動停利 replaces 停利 for breakout stocks (one target line only)
     let keyLevels = []; // 花枝丸關鍵價 horizontal lines [{price,label}]
     let showDailySignals = false; // 日K買賣點 (detail day period only, app-gated)
     let subplot = 'volume';
@@ -201,6 +202,7 @@
       holderByDate = extras.holderByDate || {};
       stopPrice = extras.stopPrice ?? null;
       targetPrice = extras.targetPrice ?? null;
+      targetLabel = extras.targetLabel || '停利';
       breakoutTargetPrice = extras.breakoutTargetPrice ?? null;
       keyLevels = extras.keyLevels || [];
       showDailySignals = !!extras.showDailySignals;
@@ -224,6 +226,7 @@
         if (extras.holderByDate) holderByDate = extras.holderByDate;
         if ('stopPrice' in extras) stopPrice = extras.stopPrice ?? null;
         if ('targetPrice' in extras) targetPrice = extras.targetPrice ?? null;
+        if ('targetLabel' in extras) targetLabel = extras.targetLabel || '停利';
         if ('breakoutTargetPrice' in extras) breakoutTargetPrice = extras.breakoutTargetPrice ?? null;
         if ('keyLevels' in extras) keyLevels = extras.keyLevels || [];
       }
@@ -370,7 +373,8 @@
       ctx.lineWidth = 1.2;
       const levels = [];
       if (stopPrice != null && stopPrice >= lo && stopPrice <= hi) levels.push({ v: stopPrice, label: '止損' });
-      if (targetPrice != null && targetPrice >= lo && targetPrice <= hi) levels.push({ v: targetPrice, label: '停利' });
+      if (targetPrice != null && targetPrice >= lo && targetPrice <= hi) levels.push({ v: targetPrice, label: targetLabel });
+      if (canvas.setAttribute) canvas.setAttribute('data-target-label', targetLabel);
       // 停利2 (breakout second target) intentionally NOT drawn on chart — text only in 即時判斷 panel (user 2026-12-20)
       const labelYs = [];
       for (const lv of levels) {
@@ -891,27 +895,50 @@
       ctx.font = '10px sans-serif';
       ctx.fillStyle = '#58a6ff'; ctx.fillText('均價線', padL + 4, padT + 10);
       ctx.fillStyle = '#f0883e'; ctx.fillText('四分MA5', padL + 4, padT + 22);
-      // 移動停利線 (user 2026-12-25): ONLY after a 突破買 marker —
-      // no line before it. Trail = (highest high from the latest
-      // 突破買 onward) -2%, drawn from the breakout point rightward;
-      // pre-breakout highs never count.
-      const breakouts = (opts.showMarkers === false ? [] : (opts.markers || []))
-        .filter(m => m && m.attackBreakout && isFinite(m.epochSec));
-      const lastBreakout = breakouts.length ? breakouts.reduce((a, b) => (b.epochSec > a.epochSec ? b : a)) : null;
-      if (canvas.removeAttribute) { canvas.removeAttribute('data-trailing-stop'); canvas.removeAttribute('data-trailing-from'); }
-      if (lastBreakout) {
-        let postHi = isFinite(lastBreakout.price) ? lastBreakout.price : -Infinity;
-        for (const p of points) if (p.epochSec >= lastBreakout.epochSec) postHi = Math.max(postHi, p.high);
-        const trail = postHi * 0.98;
-        if (isFinite(trail) && trail > lo && trail < hi) {
-          ctx.strokeStyle = 'rgba(240,180,41,0.85)'; ctx.lineWidth = 1; ctx.setLineDash([6, 4]);
-          ctx.beginPath(); ctx.moveTo(xOf(lastBreakout.epochSec), yOf(trail)); ctx.lineTo(w - padR, yOf(trail)); ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.fillStyle = '#f0b429'; ctx.font = '10px sans-serif';
-          ctx.fillText('移動停利 ' + fmtP(trail), w - padR - 86, yOf(trail) - 3);
-          canvas.setAttribute('data-trailing-stop', String(trail));
-          canvas.setAttribute('data-trailing-from', String(lastBreakout.epochSec));
+    }
+    // 移動停利線：ONLY for stocks with a 突破買 (user 2026-12-24/26
+    // 「移動停利只會在有突破買之後才會開始計算」「只標有突破買的
+    // 個股」). Penguin breakout-rule holdings use the ledger level
+    // (opts.penguinTrailing, carried overnight, single source with
+    // the exit decision) and it wins over the breakout-derived line
+    // — never two lines. Legacy penguin holdings never pass
+    // penguinTrailing. 開口翻多 merged markers are not 突破買.
+    if (canvas.removeAttribute) {
+      canvas.removeAttribute('data-trailing-stop');
+      canvas.removeAttribute('data-trailing-from');
+      canvas.removeAttribute('data-trailing-source');
+    }
+    {
+      let trail = null, trailFrom = null, trailLabel = '移動停利', trailSource = null;
+      if (opts.penguinTrailing && isFinite(opts.penguinTrailing.level)) {
+        trail = opts.penguinTrailing.level;
+        trailLabel = opts.penguinTrailing.label || '企鵝移動停利';
+        trailSource = 'penguin-ledger';
+        hi = Math.max(hi, trail * 1.002); lo = Math.min(lo, trail * 0.998);
+      } else if (opts.showMa5) {
+        const breakouts = (opts.showMarkers === false ? [] : (opts.markers || []))
+          .filter(m => m && m.attackBreakout && !m.gapFlip && m.type !== '開口翻多' && isFinite(m.epochSec));
+        const lastBreakout = breakouts.length ? breakouts.reduce((a, b) => (b.epochSec > a.epochSec ? b : a)) : null;
+        if (lastBreakout) {
+          let postHi = isFinite(lastBreakout.price) ? lastBreakout.price : -Infinity;
+          for (const pt of points) if (pt.epochSec >= lastBreakout.epochSec) postHi = Math.max(postHi, pt.high);
+          trail = postHi * 0.98;
+          trailFrom = lastBreakout.epochSec;
+          trailSource = 'breakout';
         }
+      }
+      if (trail != null && isFinite(trail) && trail > lo && trail < hi) {
+        ctx.strokeStyle = 'rgba(240,180,41,0.85)'; ctx.lineWidth = 1; ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(trailFrom != null ? xOf(trailFrom) : padL, yOf(trail));
+        ctx.lineTo(w - padR, yOf(trail)); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#f0b429'; ctx.font = '10px sans-serif';
+        const tTxt = trailLabel + ' ' + fmtP(trail);
+        ctx.fillText(tTxt, w - padR - ctx.measureText(tTxt).width - 4, yOf(trail) - 3);
+        canvas.setAttribute('data-trailing-stop', String(trail));
+        canvas.setAttribute('data-trailing-source', trailSource);
+        if (trailFrom != null) canvas.setAttribute('data-trailing-from', String(trailFrom));
       }
     }
     // high/low labels (APK parity)

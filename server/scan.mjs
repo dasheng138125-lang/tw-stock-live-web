@@ -18,6 +18,7 @@ import { loadEngines, flushLocalStorage, WEB_DIR, STATE_DIR } from './loader.mjs
 import { createPaperValidation } from './paper-validation.mjs';
 import { processHeavyPush } from './line-heavy.mjs';
 import { processWatchPush, fetchWatchlist } from './line-watch.mjs';
+import { decidePenguinBreakout, trailingLevelOf, PENGUIN_RULE_VERSION } from './penguin-breakout.mjs';
 
 const E = loadEngines();
 const { TT, D } = E;
@@ -80,7 +81,8 @@ const serverPaperDeadline = s => E.AlertScan.slotDeadline(s);
 function freshPenguin(today) {
   return { cash: E.PaperEngine.START_CASH, holdings: [], trades: [], weeklyReports: [],
     lastSettlementFriday: '', weekStartAssets: E.PaperEngine.START_CASH,
-    lastDecisionDate: '', startedDate: today };
+    lastDecisionDate: '', startedDate: today,
+    ruleVersion: PENGUIN_RULE_VERSION, ruleSince: today };
 }
 function loadState() {
   let st = null;
@@ -432,21 +434,12 @@ async function executePaperSlot(st, today, slotMin) {
     const { candidates, list } = await buildCandidates();
     const heldCodes = new Set(st.penguin.holdings.map(h => h.code));
     await attachMinutesFor(list, null, heldCodes);
-    const PE = E.PaperEngine;
-    // Server penguin buys TECH ONLY (user 2026-12-22 07:18 「企鵝一樣改成
-    // 都是買科技股」, after 明日策略預覽 showed 興富發 2542 / 中鋼 2002 as
-    // 非科技股・高分例外): 電子八大類 via industry_map, missing-industry
-    // excluded. Local/APK penguins keep the old lanes (decide default).
-    const techGateExcluded = list.filter(c =>
-      (PE.dailyQualifies(c) || PE.qualityDailyQualifies(c)) && !E.PositionAlerts.isTech8(c));
-    const techGateMissing = techGateExcluded.filter(c => c.industry == null).length;
-    const actions = PE.decide(st.penguin, candidates, today, true, { techOnly8: true });
-    if (actions.length) {
-      const scores = {};
-      for (const c of list) scores[c.code] = c.score;
-      st.penguin = PE.applyActions(st.penguin, actions, today, hmNow(), scores);
-      log('paper slot ' + label + ' actions=' + actions.map(a => a.side + ' ' + a.code + '@' + a.price).join(','));
-    }
+    // Server penguin breakout rules (user 2026-12-26): the trade
+    // decision needs this tick's heavy signals, which exist only
+    // after buildFeed — it runs there (decidePenguinBreakout), not
+    // in the slot. The slot still scans candidates + 卡位 alerts and
+    // keeps the 09:15-13:30 grid honest. Local/APK penguins keep
+    // the old 卡位 lanes (PaperEngine.decide default) untouched.
     ds.paper[label] = 'done';
     // Shared slot: alerts evaluate on the same candidates (app parity).
     const exOf = {};
@@ -456,8 +449,7 @@ async function executePaperSlot(st, today, slotMin) {
     const [todayAlerts, fresh] = E.PositionAlerts.evaluate(list, prev, held2, today, label, hmNow(), exOf);
     st.alertsByDate[today] = todayAlerts;
     ds.alert[label] = 'done';
-    log('paper slot ' + label + ' done scanned=' + list.length + ' alerts=' + fresh.length +
-      ' techGateDailyExcluded=' + techGateExcluded.length + ' missingIndustry=' + techGateMissing);
+    log('paper slot ' + label + ' done scanned=' + list.length + ' alerts=' + fresh.length);
     return { candidates, list };
   } catch (e) {
     ds.paper[label] = 'missed';
@@ -600,7 +592,13 @@ async function buildSignalsByCode(st, candidatesByCode) {
       prevDayVolumeLots: prevDayVolumeLots ? Math.round(prevDayVolumeLots) : null,
       prevDayPct,
       todayVolumeLots: q.volumeLots != null ? Math.round(q.volumeLots) : null,
-      ma10Price: ma10 == null ? null : Math.round(ma10 * 100) / 100, signals, bars5 };
+      ma10Price: ma10 == null ? null : Math.round(ma10 * 100) / 100,
+      trend: candidatesByCode && candidatesByCode[code] ? candidatesByCode[code].trend : null,
+      ma10DistPct: candidatesByCode && candidatesByCode[code] && candidatesByCode[code].ma10DistPct != null
+        ? Math.round(candidatesByCode[code].ma10DistPct * 1000) / 1000 : null,
+      changePctToday: candidatesByCode && candidatesByCode[code] && candidatesByCode[code].changePctToday != null
+        ? Math.round(candidatesByCode[code].changePctToday * 1000) / 1000 : null,
+      signals, bars5 };
   }
   await Promise.all(Array.from({ length: 12 }, () => worker()));
   log('signals: covered ' + Object.keys(out).length + '/' + entries.length);
@@ -689,12 +687,22 @@ function penguinFeed(st, today) {
   }
   const assets = PE.totalAssets(st.penguin, prices);
   return { status: 'active', startDate: PENGUIN_START, label: '伺服器企鵝（同步版）',
+    ruleVersion: PENGUIN_RULE_VERSION, ruleLabel: '突破買版',
+    ruleSince: st.penguin.ruleSince || null,
     startedDate: st.penguin.startedDate, cash: st.penguin.cash, assets,
     cumPct: (assets / PE.START_CASH - 1) * 100,
-    holdings: st.penguin.holdings.map(h => Object.assign({}, h,
-      { price: prices[h.code] ?? h.avgCost, pnlPct: PE.holdingPnlPct(h, prices[h.code] ?? h.avgCost) })),
+    holdings: st.penguin.holdings.map(h => {
+      const price = prices[h.code] ?? h.avgCost;
+      const trail = trailingLevelOf(h);
+      return Object.assign({}, h, { price, pnlPct: PE.holdingPnlPct(h, price),
+        legacyRule: !!h.legacyRule || !h.rule,
+        postEntryHigh: h.trailHigh != null ? h.trailHigh : null,
+        trailingLevel: trail,
+        trailDistPct: trail != null && price > 0 ? Math.round((price / trail - 1) * 10000) / 100 : null });
+    }),
     trades: st.penguin.trades.slice(-60),
     tradesToday: PE.tradesDoneToday(st.penguin, today),
+    buysToday: st.penguin.trades.filter(t => t.date === today && t.side === 'BUY' && !t.cancelled).length,
     weeklyReports: st.penguin.weeklyReports,
     scanGrid: paperGrid,
     scansDone: pSum.done, scansMissed: pSum.missed, scansPending: pSum.pending,
@@ -922,6 +930,25 @@ async function main() {
           candidatesByCode = r.candidates;
         }
         const feed = await buildFeed(st, candidatesByCode);
+        // Server penguin breakout decision (2026-12-26): live session
+        // only, today's feed only (carry/replay never trades), inside
+        // the 09:15-13:35 trade window on prices seen this tick.
+        if (mode !== '--dry' && penguinActive && feed.date === today && !feed.prevSessionCarry &&
+            nowMin >= SERVER_TRADE_START_MIN && nowMin <= SERVER_TRADE_END_MIN) {
+          try {
+            const dec = decidePenguinBreakout({ penguin: st.penguin, feed,
+              candidates: candidatesByCode, today, nowSec: nowSec(), nowHm: hmNow() });
+            st.penguin = dec.penguin;
+            if (dec.actions.length) {
+              log('penguin breakout actions=' + dec.actions.map(a =>
+                a.side + ' ' + a.code + ' ' + a.shares + '@' + a.price +
+                (a.exitKind ? '(' + a.exitKind + ')' : '')).join(','));
+            }
+            if (dec.brake) log('penguin breakout daily brake on');
+            feed.penguin = penguinFeed(st, today);
+            saveState(st);
+          } catch (e) { log('penguin breakout failed: ' + e.message); }
+        }
         mark('publish');
         publishFeed(feed, mode === '--dry');
         // LINE 加重提醒 (user 2026-12-25): live intraday triggers only,
