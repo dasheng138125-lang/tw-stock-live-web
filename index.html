@@ -30,11 +30,12 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
-<link rel="stylesheet" href="css/app.css?v=103">
+<link rel="stylesheet" href="css/app.css?v=104">
 </head>
 <body>
 <header id="topbar">
   <div class="brand"><img src="assets/icon-192.png" alt="" class="brand-icon"><h1 class="brand-name">達達即時看盤</h1><span class="brand-sub">台股即時看盤</span></div>
+  <button id="heavy-bell" class="heavy-bell hidden" type="button" aria-label="加重提醒"></button>
   <div class="top-actions">
     <span id="clock-label" class="clock-label"></span>
     <button id="btn-refresh" class="icon-btn" aria-label="重新整理">↻</button>
@@ -62,7 +63,6 @@
 <main id="main">
   <!-- 總覽 -->
   <section id="view-home" class="view">
-    <button id="heavy-bell" class="heavy-bell hidden" type="button"></button>
     <div id="index-tiles" class="tiles"></div>
     <div id="market-score-card" class="card"></div>
     <div id="huazhiwan-card" class="card hidden"></div>
@@ -198,7 +198,7 @@
 <script src="js/data.js?v=72"></script>
 <script src="js/forecast.js?v=3"></script>
 <script src="js/chart.js?v=110"></script>
-<script src="js/app.js?v=131"></script>
+<script src="js/app.js?v=132"></script>
 <script src="js/rankpreview.js?v=21"></script>
 </body>
 </html>

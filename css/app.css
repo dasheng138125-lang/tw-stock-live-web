@@ -177,12 +177,21 @@ canvas.mini-kbars.drawn { opacity: 1; }
 .penguin-circle img { width: 100%; height: 100%; object-fit: cover; }
 .tab.active .penguin-circle { border-color: var(--amber); }
 
-.heavy-bell { position: sticky; top: calc(52px + env(safe-area-inset-top)); z-index: 40; display: flex; align-items: center; gap: 8px; width: 100%; margin: 0 0 10px;
-  background: linear-gradient(90deg, #c92a2a, #e8590c); color: #fff; border: 0; border-radius: 12px;
-  padding: 11px 14px; font-size: 15px; font-weight: 800; cursor: pointer; text-align: left; }
-.heavy-bell .hb-badge { margin-left: auto; background: #fff; color: #c92a2a; border-radius: 999px;
-  min-width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center;
-  font-size: 13px; padding: 0 7px; }
+/* 加重提醒 compact badge in topbar beside brand (user 2026-12-26:
+   arrow spot in title bar, 不用置頂 — no sticky, no full-width banner). */
+.heavy-bell { display: inline-flex; align-items: center; gap: 4px; margin: 0 auto 0 14px;
+  background: linear-gradient(90deg, #c92a2a, #e8590c); color: #fff; border: 0; border-radius: 999px;
+  padding: 6px 14px; font-size: 14px; font-weight: 800; cursor: pointer; white-space: nowrap; }
+.heavy-bell .hb-badge { background: #fff; color: #c92a2a; border-radius: 999px;
+  min-width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 12.5px; padding: 0 6px; margin-left: 4px; }
+@media (max-width: 640px) {
+  /* Phone topbar: badge shrinks to 🔔N, brand sub yields so title/clock fit. */
+  .heavy-bell { margin-left: 8px; padding: 5px 10px; font-size: 13.5px; }
+  .heavy-bell .hb-label, .heavy-bell .hb-unit { display: none; }
+  body:has(#heavy-bell:not(.hidden)) .brand-sub { display: none; }
+  .clock-label { font-size: 10.5px; }
+}
 .heavy-card { border: none; }
 /* Penguin page sections: no card boxes/borders (user 2026-12-25) */
 #penguin-root > .card { background: transparent; border: none; border-radius: 0; padding: 4px 2px; }
@@ -554,30 +563,19 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
   /* Homepage: tiles full width, score + chart side by side, ranking below. */
   #view-home { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 14px; align-items: start; }
   #view-home .card { margin-bottom: 0; }
-  /* 加重提醒 banner pinned above index tiles (user 2026-12-25): explicit
-     row 1 full-width — without it grid auto-placement pushed it below the
-     explicitly-rowed tiles/cards, invisible at top on desktop. */
-  #heavy-bell { grid-column: 1 / -1; grid-row: 1; margin-bottom: 0;
-    top: calc(102px + env(safe-area-inset-top)); }
-  #index-tiles { grid-column: 1 / -1; grid-row: 2; margin-bottom: 0; }
-  /* No heavy alerts: collapse the banner row, everything shifts up. */
-  #view-home:has(#heavy-bell.hidden) #index-tiles { grid-row: 1; }
-  #view-home:has(#heavy-bell.hidden) #market-score-card { grid-row: 2; }
-  #view-home:has(#heavy-bell.hidden) #huazhiwan-card { grid-row: 3; }
-  #view-home:has(#heavy-bell.hidden) #home-chart-card { grid-row: 2 / span 2; }
-  #view-home:has(#heavy-bell.hidden):has(#huazhiwan-card.hidden) #home-chart-card { grid-row: 2; }
-  #view-home:has(#heavy-bell.hidden) #home-ranking-card { grid-row: 4; }
+  /* 加重提醒 badge lives in topbar now (user 2026-12-26): tiles row 1. */
+  #index-tiles { grid-column: 1 / -1; grid-row: 1; margin-bottom: 0; }
   /* 大盤走勢 aligns with left stack （多空評分 + 花枝丸）: chart spans
      both left rows, top/bottom edges flush (user 2026-12-23 22:39). */
-  #market-score-card { grid-column: 1; grid-row: 3; }
-  #huazhiwan-card { grid-column: 1; grid-row: 4; }
-  #home-chart-card { grid-column: 2; grid-row: 3 / span 2; align-self: stretch;
+  #market-score-card { grid-column: 1; grid-row: 2; }
+  #huazhiwan-card { grid-column: 1; grid-row: 3; }
+  #home-chart-card { grid-column: 2; grid-row: 2 / span 2; align-self: stretch;
     display: flex; flex-direction: column; }
-  #view-home:has(#huazhiwan-card.hidden) #home-chart-card { grid-row: 3; }
+  #view-home:has(#huazhiwan-card.hidden) #home-chart-card { grid-row: 2; }
   #home-chart-card canvas.chart, #home-chart-card canvas.minutes {
     flex: 1 1 auto; height: auto; min-height: 230px; }
   #home-chart-card canvas.chart { min-height: 440px; }
-  #home-ranking-card { grid-row: 5; }
+  #home-ranking-card { grid-row: 4; }
   #home-alerts, #home-ranking-card { grid-column: 1 / -1; }
   .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
   .tile { padding: 14px; }
