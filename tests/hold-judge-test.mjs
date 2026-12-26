@@ -89,5 +89,29 @@ check('全池分佈加總=突破買檔數', dist.yes + dist.caution + dist.no ==
 check('全池不建議皆有硬傷', inconsistent === 0, inconsistent);
 check('6415 矽力無突破買', !feed.signalsByCode['6415'].signals.some(IS.isBreakoutBuySignal));
 
+// 大盤留單 (user 2026-12-26): index judgeIndex boundaries.
+const idx = { price: 101, ma5: 100, ma10: 99, ma20: 98, changePct: 1, volRatio: 1.2, upperShadow10: 0, trend20Pct: 3 };
+check('大盤建議: 站上五日線+價漲量增', HJ.judgeIndex(idx).level === 'yes');
+check('大盤不建議: 破五日+十日下方', HJ.judgeIndex({ ...idx, price: 98 }).level === 'no');
+check('大盤不建議: 空頭排列破五日', HJ.judgeIndex({ ...idx, price: 99.5, ma5: 100, ma10: 101, ma20: 102 }).level === 'no');
+check('大盤不建議: 價跌量增殺盤', HJ.judgeIndex({ ...idx, changePct: -1.5, volRatio: 1.3 }).level === 'no');
+check('大盤邊界: 跌1%量1.19非殺盤', HJ.judgeIndex({ ...idx, changePct: -1, volRatio: 1.19 }).level === 'caution');
+check('大盤不建議: 乖離五日線>3%', HJ.judgeIndex({ ...idx, price: 103.1 }).level === 'no');
+check('大盤邊界: 乖離恰3%非硬傷', HJ.judgeIndex({ ...idx, price: 103 }).level === 'yes');
+check('大盤不建議: 上影線3次', HJ.judgeIndex({ ...idx, upperShadow10: 3 }).level === 'no');
+check('大盤謹慎: 量縮反彈', HJ.judgeIndex({ ...idx, price: 99.5, volRatio: 0.7 }).reason === '破五日線・量縮反彈');
+check('大盤謹慎: 站上五日但量縮', HJ.judgeIndex({ ...idx, volRatio: 0.8 }).level === 'caution');
+check('大盤分數0-100', HJ.judgeIndex(idx).score >= 0 && HJ.judgeIndex(idx).score <= 100);
+check('大盤資料不足', HJ.judgeIndex({}).reason === '資料不足');
+// 12/24 snapshot: 收38040 +2.06%, 五日線38387下方, 十日線37702上方,
+// 量比0.73 -> 謹慎・破五日線・量縮反彈.
+const snap = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/index-bars.json'), 'utf8'));
+const ibars = snap.dates.map((date, i) => ({ date, open: snap.o[i], high: snap.h[i], low: snap.l[i], close: snap.c[i], volume: snap.v[i] }));
+const iinp = HJ.indexInputsFromBars(ibars);
+const ir = HJ.judgeIndex(iinp);
+console.log('12/24 大盤留單:', iinp, ir);
+check('12/24大盤謹慎破五日量縮反彈', ir.level === 'caution' && ir.reason === '破五日線・量縮反彈', ir.reason);
+check('app: 大盤留單徽章接線', app.includes('home-hold-badge') && app.includes('judgeIndex') && app.includes('renderHomeHold();'));
+
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

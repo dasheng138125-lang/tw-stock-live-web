@@ -18,7 +18,7 @@
   const IMPROVING = ['強勢啟動', '站回轉強', '強勢續抱', '強勢整理', '轉強觀察', '短線休息', '強勢漲多', '均線糾結'];
   function isBearishPattern(p) { return !!p && BEARISH.some(x => String(p).includes(x)); }
   function isImprovingPattern(p) { return !!p && IMPROVING.some(x => String(p).includes(x)); }
-  function upperShadowCount(bars, n) {
+  function upperShadowCount(bars, n, pct) {
     if (!Array.isArray(bars) || !bars.length) return null;
     const last = bars.slice(-(n || 10));
     let cnt = 0, seen = 0;
@@ -28,7 +28,7 @@
       const open = b.open > 0 ? b.open : b.close;
       const shadow = b.high - Math.max(open, b.close);
       const body = Math.abs(b.close - open);
-      if (shadow > body && shadow / b.close * 100 > 1.5) cnt++;
+      if (shadow > body && shadow / b.close * 100 > (pct != null ? pct : 1.5)) cnt++;
     }
     return seen ? cnt : null;
   }
@@ -73,7 +73,68 @@
     else if (inp.trend20Pct != null && inp.trend20Pct < 0) reason = '近20日趨勢偏弱';
     return { level: 'caution', label: '謹慎留單', reason, dist10Pct: dist };
   }
-  const api = { judge, upperShadowCount, trend20Pct, isBearishPattern, isImprovingPattern };
+  // 大盤留單 (user 2026-12-26): same ○/△/✕ language for the index.
+  // Inputs from ~3 months of TAIEX daily bars + today. Index scale:
+  // MA5乖離 >+3% is already chasing; upper shadows count at >0.6%.
+  // 不建議： below MA5+MA10, bearish alignment below MA5, 價跌量增
+  // 殺盤 (chg<=-1 & vol>=1.2x), MA5乖離>+3%, upper shadows >=3.
+  // 建議： above MA5 + up today + 量增 (vol>=5日均） + non-bearish
+  // alignment. Otherwise 謹慎 with the weakest points. Score 0-100
+  // is a transparent sum, shown beside the symbol.
+  function indexInputsFromBars(bars) {
+    if (!Array.isArray(bars) || bars.length < 21) return null;
+    const last = bars[bars.length - 1], prev = bars[bars.length - 2];
+    if (!(last.close > 0) || !(prev.close > 0)) return null;
+    const ma = n => bars.slice(-n).reduce((s, b) => s + b.close, 0) / n;
+    const volOf = b => (b.volumeShares > 0 ? b.volumeShares : (b.volume || 0));
+    const prevVol5 = bars.slice(-6, -1).reduce((s, b) => s + volOf(b), 0) / 5;
+    return {
+      price: last.close, ma5: ma(5), ma10: ma(10), ma20: ma(20),
+      changePct: (last.close / prev.close - 1) * 100,
+      volRatio: volOf(last) > 0 && prevVol5 > 0 ? volOf(last) / prevVol5 : null,
+      upperShadow10: upperShadowCount(bars, 10, 0.6),
+      trend20Pct: trend20Pct(bars),
+    };
+  }
+  function judgeIndex(inp) {
+    inp = inp || {};
+    const { price, ma5, ma10, ma20 } = inp;
+    if (!(price > 0) || !(ma5 > 0) || !(ma10 > 0)) {
+      return { level: 'caution', label: '謹慎留單', reason: '資料不足', score: null };
+    }
+    const dist5 = (price / ma5 - 1) * 100;
+    const above5 = price >= ma5, above10 = price >= ma10;
+    const bearAlign = ma20 > 0 && ma5 < ma10 && ma10 < ma20;
+    const vol = inp.volRatio != null && isFinite(inp.volRatio) ? inp.volRatio : null;
+    const chg = inp.changePct != null && isFinite(inp.changePct) ? inp.changePct : null;
+    const upper = inp.upperShadow10 != null ? inp.upperShadow10 : null;
+    let score = 50 + (above5 ? 15 : -15) + (above10 ? 10 : -10) +
+      (chg != null ? Math.max(-10, Math.min(10, chg * 3)) : 0) +
+      (vol != null ? (vol >= 1 ? 8 : -8) : 0) + (bearAlign ? -7 : 0) +
+      (upper != null && upper >= 2 ? -5 : 0);
+    score = Math.max(0, Math.min(100, Math.round(score)));
+    const hard = [];
+    if (!above5 && !above10) hard.push('破五日線・十日線下方');
+    else if (bearAlign && !above5) hard.push('均線空頭排列・破五日線');
+    if (chg != null && chg <= -1 && vol != null && vol >= 1.2) hard.push('價跌量增殺盤');
+    if (dist5 > 3.0001) hard.push('乖離五日線+' + dist5.toFixed(1) + '%偏大');
+    if (upper != null && upper >= 3) hard.push('近10日上影線' + upper + '次');
+    if (hard.length) return { level: 'no', label: '不建議留單', reason: hard.slice(0, 2).join('・'), score, dist5Pct: dist5 };
+    if (above5 && chg != null && chg > 0 && vol != null && vol >= 1 && !bearAlign) {
+      return { level: 'yes', label: '建議留單', reason: '站上五日線・價漲量增' + (above10 ? '・站上十日線' : ''), score, dist5Pct: dist5 };
+    }
+    const weak = [];
+    if (!above5) weak.push('破五日線');
+    if (chg != null && chg > 0 && vol != null && vol < 1) weak.push('量縮反彈');
+    else if (chg != null && chg < 0) weak.push('今日收跌');
+    if (!above10) weak.push('十日線下方');
+    if (bearAlign) weak.push('均線空頭排列');
+    if (upper != null && upper >= 2) weak.push('近10日上影線' + upper + '次偏多');
+    if (vol == null) weak.push('量能待確認');
+    if (!weak.length) weak.push(inp.trend20Pct != null && inp.trend20Pct < 0 ? '近20日趨勢偏弱' : '線型待確認');
+    return { level: 'caution', label: '謹慎留單', reason: weak.slice(0, 2).join('・'), score, dist5Pct: dist5 };
+  }
+  const api = { judge, judgeIndex, indexInputsFromBars, upperShadowCount, trend20Pct, isBearishPattern, isImprovingPattern };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.HoldJudge = api;
 })(typeof window !== 'undefined' ? window : globalThis);

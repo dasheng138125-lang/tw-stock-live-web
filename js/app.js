@@ -392,6 +392,23 @@
     if (!bk.length) return null;
     return !!bk.reduce((a, b) => (b.epochSec > a.epochSec ? b : a)).attackStreak;
   }
+  // 大盤留單 (user 2026-12-26): badge right of the home chart period
+  // buttons, same ○/△/✕ language as stock hold. Judged from TAIEX
+  // daily bars + forming bar; re-rendered whenever index bars land.
+  function renderHomeHold() {
+    const el = $('home-hold-badge');
+    if (!el || !window.HoldJudge) return;
+    if (!S.indexBars.length) { el.innerHTML = ''; return; }
+    const live = window.LiveJudge.withFormingBar(S.indexBars, quoteOf('t00'));
+    const r = window.HoldJudge.judgeIndex(window.HoldJudge.indexInputsFromBars(live));
+    const cls = r.level === 'yes' ? 'hold-yes' : r.level === 'no' ? 'hold-no' : 'hold-caution';
+    const title = '大盤留單判斷（近3月走勢）・' + r.label + '・' + r.reason +
+      (r.score != null ? '・' + r.score + '分' : '') + '・虛擬判斷・非投資建議';
+    el.innerHTML = '<span class="hold-badge home-hold-badge ' + cls + '" title="' + esc(title) + '">' +
+      '大盤留單 ' + holdSymSvg(r.level) +
+      (r.score != null ? '<span class="home-hold-score">' + r.score + '分</span>' : '') +
+      '<span class="hold-reason">' + esc(r.reason) + '</span></span>';
+  }
   const HOLD_LEGEND_HTML = '<span class="hold-legend"><span class="bk-badge bk-legend" aria-hidden="true"></span>突破買 <span class="bk-badge streak bk-legend" aria-hidden="true">🔥</span>連續突破買｜留單 <span class="hl-yes">' + holdSymSvg('yes') + '</span>可留 <span class="hl-caution">' + holdSymSvg('caution') + '</span>謹慎 <span class="hl-no">' + holdSymSvg('no') + '</span>不留</span>';
   const holdComputeTried = new Set();
   function fillHoldBadges() {
@@ -1333,6 +1350,7 @@
     S.indexBars = bars;
     S.indexBarsStale = !!stale;
     computeMarketScore();
+    renderHomeHold();
     if (homePeriod !== 'min' && !$('view-home').classList.contains('hidden')) renderHomeChart().catch(() => {});
     return true;
   }
@@ -1517,6 +1535,7 @@
     const kCanvas = $('home-k-canvas');
     if (!minCanvas) return;
     const q = quoteOf('t00');
+    renderHomeHold();
     if (homePeriod === 'min') {
       kCanvas.classList.add('hidden');
       minCanvas.classList.remove('hidden');
@@ -5666,7 +5685,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.175（2026-12-26）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.176（2026-12-26）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
