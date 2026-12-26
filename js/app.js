@@ -278,9 +278,12 @@
     if (!code || !feedDisplay() || !S.feed.penguin || !S.feed.penguin.holdings) return null;
     const h = S.feed.penguin.holdings.find(x => String(x.code) === String(code));
     if (!h || h.rule !== 'breakout-v1' || h.trailingLevel == null) return null;
-    return { level: h.trailingLevel, label: '企鵝移動停利' };
+    return { level: h.trailingLevel, label: '企鵝移動停利', holding: h };
   }
-  function breakoutTrailingFor(code) {
+  // Latest true 突破買 (開口翻多 merged excluded, same predicate as
+  // detail ▲ markers / breakout ranking) + its trailing level and the
+  // stop references available for the daily-K stop line.
+  function breakoutInfoFor(code) {
     if (!code || !feedDisplay() || !S.feed.signalsByCode) return null;
     const e = S.feed.signalsByCode[code];
     if (!e || !e.signals) return null;
@@ -288,12 +291,21 @@
     if (!bk.length) return null;
     const last = bk.reduce((a, b) => (b.epochSec > a.epochSec ? b : a));
     let hi = isFinite(last.price) ? last.price : -Infinity;
+    let vwap = isFinite(last.vwap) ? last.vwap : null;
     for (const b of e.bars5 || []) {
       const close = Array.isArray(b) ? b[0] : b.close;
       const epoch = Array.isArray(b) ? b[3] : b.endEpoch;
       if (epoch >= last.epochSec && isFinite(close)) hi = Math.max(hi, close);
+      const bv = Array.isArray(b) ? b[1] : b.vwap;
+      if (isFinite(bv)) vwap = bv;
     }
-    return isFinite(hi) ? Math.round(hi * 0.98 * 100) / 100 : null;
+    if (!isFinite(hi)) return null;
+    return { level: Math.round(hi * 0.98 * 100) / 100, sig: last, vwap,
+      ma10Price: e.ma10Price != null ? e.ma10Price : null, price: e.price };
+  }
+  function breakoutTrailingFor(code) {
+    const info = breakoutInfoFor(code);
+    return info ? info.level : null;
   }
   // Render a minute chart with 買/賣 (or 轉強/轉弱） markers + signal list.
   function renderMinutesWithSignals(canvas, points, prevClose, opts) {
@@ -1683,21 +1695,39 @@
   // ranking is filtered. 加重提醒 scope unchanged.
   const BREAKOUT_MIN_VOLUME_RATIO = 0.9;
   function breakoutList() {
-    const empty = { list: [], excludedVolume: 0, excludedFinancialEtf: 0, total: 0 };
+    const empty = { list: [], excludedVolume: 0, excludedFinancialEtf: 0, excludedFlip: 0, total: 0 };
     if (!feedDisplay() || !S.feed.signalsByCode) return empty;
     const out = [];
-    let excludedVolume = 0, excludedFinancialEtf = 0, total = 0;
-    for (const r of S.ranking) {
+    let excludedVolume = 0, excludedFinancialEtf = 0, excludedFlip = 0, total = 0;
+    // Scope = the feed scan pool (signals source), not the live
+    // S.ranking: on weekends/holidays live quotes are partial/stale
+    // and the ranking subset arbitrarily shrank this list (18 shown
+    // vs 44 verified on the same 12/24 feed). Feed pool is the
+    // deterministic Top200 the signals were computed on.
+    const scope = (S.feed.pool && S.feed.pool.length)
+      ? S.feed.pool.map(p => ({ code: p.code, name: p.name, ex: p.ex }))
+      : S.ranking;
+    for (const r of scope) {
       const e = S.feed.signalsByCode[String(r.code).toUpperCase()];
       if (!e) continue;
-      const sigs = (e.signals || []).filter(x => x.attackBreakout);
-      if (!sigs.length) continue;
+      // True 突破買 only: 開口翻多 merged records carry attackBreakout
+      // but render as 翻多 (no ▲) on detail — they must not enter
+      // this ranking either (矽力 6415 inconsistency, 2026-12-26).
+      const allBk = (e.signals || []).filter(x => x.attackBreakout);
+      const sigs = allBk.filter(x => !x.gapFlip && x.type !== '開口翻多');
+      if (!sigs.length) { if (allBk.length) excludedFlip++; continue; }
       total++;
       const isEtf = window.IntradaySignals && window.IntradaySignals.isEtfCode
         ? window.IntradaySignals.isEtfCode(r.code) : /^00/.test(String(r.code));
       if (isEtf || feedIndustryOf(r.code) === '金融保險') { excludedFinancialEtf++; continue; }
       const feedRatio = feedProjectedVolumeRatioOf(r.code);
-      const labelInfo = volChgInfo(r.code, quoteOf(r.code));
+      // Row-label ratio only gates when the quote is from the feed
+      // session; a weekend/stale quote has a different volume basis
+      // and must not drag feed-session stocks out of the list.
+      const q = quoteOf(r.code);
+      const qIso = q && q.date && q.date.length === 8
+        ? q.date.slice(0, 4) + '-' + q.date.slice(4, 6) + '-' + q.date.slice(6, 8) : null;
+      const labelInfo = qIso === S.feed.date ? volChgInfo(r.code, q) : null;
       const labelRatio = labelInfo ? 1 + labelInfo.pct / 100 : null;
       const ratio = feedRatio != null && labelRatio != null
         ? Math.min(feedRatio, labelRatio)
@@ -1709,7 +1739,7 @@
       out.push({ r, sig, gap: feedGapPctOf(r.code), price: e.price, volumeRatio: ratio });
     }
     out.sort((a, b) => (b.sig.epochSec || 0) - (a.sig.epochSec || 0));
-    return { list: out, excludedVolume, excludedFinancialEtf, total };
+    return { list: out, excludedVolume, excludedFinancialEtf, excludedFlip, total };
   }
   function gapCellHtml(gap) {
     const sweet = Math.abs(gap) >= D.GAP_SWEET_MIN_PCT && Math.abs(gap) <= D.GAP_SWEET_MAX_PCT;
@@ -1761,7 +1791,9 @@
   }
   function renderRanking(opts) {
     const el = $('ranking-list');
-    if (!S.ranking.length) {
+    // Breakout ranking is feed-pool based; it must render even when
+    // live quotes (S.ranking) are partial/unavailable on weekends.
+    if (!S.ranking.length && !(S.rankMode === 'strong' && feedDisplay() && S.feed.pool && S.feed.pool.length)) {
       el.innerHTML = S.booted
         ? '<div class="loading">排行暫時無法取得（請按右上重新整理）</div>'
         : '<div class="loading">排行載入中…</div>';
@@ -1776,7 +1808,8 @@
       list.forEach(x => { if (x.gap != null) gapByCode[x.r.code] = x.gap; });
       const bkHeadHtml = '<div class="gap-section-head up">突破買（' + list.length + ' 檔・最新在前' +
         (bk.excludedVolume ? '・量縮逾10%已排除 ' + bk.excludedVolume + ' 檔' : '') +
-        (bk.excludedFinancialEtf ? '・金融/ETF已排除 ' + bk.excludedFinancialEtf + ' 檔' : '') + '）</div>';
+        (bk.excludedFinancialEtf ? '・金融/ETF已排除 ' + bk.excludedFinancialEtf + ' 檔' : '') +
+        (bk.excludedFlip ? '・翻多合併已排除 ' + bk.excludedFlip + ' 檔' : '') + '）</div>';
       if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, gapByCode))) {
         el.innerHTML = bkHeadHtml +
           (list.length ? list.map((x, i) => {
@@ -4734,7 +4767,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       [['volume', '成交量'], ['macd', 'MACD'], ['kd', 'KD'], ['rsi', 'RSI'], ['insti', '法人'], ['holder', '大戶比率']].map(([k, label]) =>
         '<button class="chip-btn' + (k === savedSub ? ' active' : '') + '" data-sub="' + k + '">' + label + '</button>').join('') +
       '<button class="chip-btn" id="chart-reset">重置縮放</button></div>' +
-      '<div class="note">紅漲綠跌・虛擬參考</div></div>';
+      '<div class="note" id="k-levels-note">紅漲綠跌・虛擬參考</div></div>';
     // verdict + score
     sideHtml += '<div class="card"><div class="card-head"><h2>老王線型評比</h2><span class="muted">十日線一條線判讀</span></div>' + verdictHtml(c.verdict) + '</div>';
     sideHtml += '<div class="card">' + scoreCardHtml('多空評分（0–100）', c.score, c.dataDate) +
@@ -4785,17 +4818,55 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
         '<br><span class="muted">MA5 ' + ma(5) + '・MA10 ' + ma(10) + '・MA20 ' + ma(20) + '・MA60 ' + ma(60) + '</span>';
     };
     S.chart = window.KChart.create(canvas, { onSelect: readoutFor });
+    // Daily-K levels: exactly one target line + one stop line.
+    // Breakout stocks: target = 移動停利 (replaces generic 停利).
+    // Stop = advice stop when it exists; advice gives none when
+    // MA10 is above price (e.g. 欣興 3037 MA10 598.9 > 561, verdict
+    // NOBUY) — then derive from the intraday exit line actually in
+    // force: VWAP （均價線， 縮口真賣線）, else the breakout price.
+    // Penguin breakout holdings: MA10 if below price, else -5% hard
+    // stop. Source is labeled on the line and in the note below.
     const kLevels = () => {
+      const refPrice = (quoteOf(d.code) && quoteOf(d.code).price) ||
+        (kBars.length ? kBars[kBars.length - 1].close : null);
+      const adviceStop = advice && advice.stopPrice != null && refPrice && advice.stopPrice < refPrice
+        ? { stopPrice: advice.stopPrice, stopLabel: '止損' } : null;
       const pt = penguinTrailingFor(d.code);
-      if (pt) return { targetPrice: pt.level, targetLabel: pt.label };
-      const bt = breakoutTrailingFor(d.code);
-      if (bt != null) return { targetPrice: bt, targetLabel: '移動停利' };
-      return { targetPrice: advice ? advice.targetPrice : null, targetLabel: '停利' };
+      if (pt) {
+        const ma10 = c.verdict && c.verdict.ma10 != null ? c.verdict.ma10 : null;
+        const stop = adviceStop ||
+          (ma10 != null && refPrice && ma10 < refPrice
+            ? { stopPrice: Math.round(ma10 * 100) / 100, stopLabel: '止損（十日線）' }
+            : { stopPrice: Math.round(pt.holding.avgCost * 0.95 * 100) / 100, stopLabel: '止損（硬停損-5%）' });
+        return { targetPrice: pt.level, targetLabel: pt.label, ...stop };
+      }
+      const bi = breakoutInfoFor(d.code);
+      if (bi) {
+        let stop = adviceStop;
+        if (!stop && bi.ma10Price != null && refPrice && bi.ma10Price < refPrice) {
+          stop = { stopPrice: bi.ma10Price, stopLabel: '止損（十日線）' };
+        }
+        if (!stop && bi.vwap != null && refPrice && bi.vwap < refPrice) {
+          stop = { stopPrice: Math.round(bi.vwap * 100) / 100, stopLabel: '止損（均價線）' };
+        }
+        if (!stop && bi.sig && bi.sig.price > 0 && refPrice && bi.sig.price < refPrice) {
+          stop = { stopPrice: bi.sig.price, stopLabel: '止損（突破點）' };
+        }
+        return { targetPrice: bi.level, targetLabel: '移動停利', ...(stop || { stopPrice: null, stopLabel: '止損' }) };
+      }
+      return { targetPrice: advice ? advice.targetPrice : null, targetLabel: '停利',
+        stopPrice: advice ? advice.stopPrice : null, stopLabel: '止損' };
     };
     const applyKData = () => {
+      const lv = kLevels();
       S.chart.setData(kBars, { instiByDate, holderByDate, showDailySignals: kPeriod === 'day' && showDailySignalsPref(),
-        stopPrice: advice ? advice.stopPrice : null, ...kLevels(),
-        breakoutTargetPrice: advice ? advice.breakoutTargetPrice : null });
+        ...lv, breakoutTargetPrice: advice ? advice.breakoutTargetPrice : null });
+      const note = $('k-levels-note');
+      if (note) note.textContent = (lv.targetLabel !== '停利' && lv.targetPrice != null)
+        ? lv.targetLabel + ' ' + Fmt.price(lv.targetPrice) +
+          (lv.stopPrice != null ? '・' + lv.stopLabel + ' ' + Fmt.price(lv.stopPrice) : '') +
+          '・紅漲綠跌・虛擬參考'
+        : '紅漲綠跌・虛擬參考';
       S.chart.setSubplot(LS.get('detail_subplot', 'volume'));
       if (kBars.length) readoutFor(kBars[kBars.length - 1]);
     };
@@ -4809,8 +4880,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       cc.chartBars = fresh;
       kBars = aggregateBars(fresh, kPeriod);
       S.chart.updateBars(kBars, { instiByDate, holderByDate, showDailySignals: kPeriod === 'day' && showDailySignalsPref(),
-        stopPrice: advice ? advice.stopPrice : null, ...kLevels(),
-        breakoutTargetPrice: advice ? advice.breakoutTargetPrice : null });
+        ...kLevels(), breakoutTargetPrice: advice ? advice.breakoutTargetPrice : null });
       const lbl = $('k-data-date');
       if (lbl) lbl.textContent = chartDataLabel(fresh);
     };
@@ -5444,7 +5514,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.166（2026-12-26）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.167（2026-12-26）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

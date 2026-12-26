@@ -8,11 +8,14 @@ t('latest first sort', app.includes('(b.sig.epochSec || 0) - (a.sig.epochSec || 
 t('one row per stock latest sig', app.includes('sigs.reduce'));
 t('mini charts via stockRowHtml', app.includes("badgeHtml: '<span class=\"flip-badge\">' + (x.sig.attackStreak"));
 t('old strong head gone', !app.includes('強勢延續（'));
-t('version bump', app.includes('v1.1.165') && idx.includes('app.js?v=139'));
+t('version bump', app.includes('v1.1.167') && idx.includes('app.js?v=141'));
 const css=fs.readFileSync('css/app.css','utf8');
 t('heavy bell in topbar beside brand', idx.indexOf('id="heavy-bell"') > idx.indexOf('id="topbar"') && idx.indexOf('id="heavy-bell"') < idx.indexOf('class="top-actions"'));
 t('heavy bell not sticky/full-width', !css.includes('.heavy-bell { position: sticky;') && css.includes('.heavy-bell { display: inline-flex;'));
 t('vol shrink >10% excluded', app.includes('BREAKOUT_MIN_VOLUME_RATIO = 0.9') && app.includes('ratio < BREAKOUT_MIN_VOLUME_RATIO'));
 t('financial/etf excluded', app.includes("feedIndustryOf(r.code) === '金融保險'") && app.includes('isEtfCode(r.code)'));
 t('excluded counts in head', app.includes('量縮逾10%已排除') && app.includes('金融/ETF已排除'));
+t('flip merged excluded from breakout ranking', app.includes("allBk.filter(x => !x.gapFlip && x.type !== '開口翻多')") && app.includes('翻多合併已排除'));
+t('breakout scope is feed pool not live ranking', app.includes('S.feed.pool.map') && app.includes('excludedFlip'));
+t('daily-K stop derived when advice none', app.includes('止損（均價線）') && app.includes('breakoutInfoFor'));
 console.log(pass+'/'+(pass+fail)); process.exit(fail?1:0);

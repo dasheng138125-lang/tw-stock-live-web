@@ -181,6 +181,7 @@
     let holderByDate = {};      // date -> pct (only known points)
     let stopPrice = null, targetPrice = null, breakoutTargetPrice = null;
     let targetLabel = '停利'; // 移動停利 replaces 停利 for breakout stocks (one target line only)
+    let stopLabel = '止損'; // may carry source: 止損（均價線/十日線/硬停損-5%）
     let keyLevels = []; // 花枝丸關鍵價 horizontal lines [{price,label}]
     let showDailySignals = false; // 日K買賣點 (detail day period only, app-gated)
     let subplot = 'volume';
@@ -203,6 +204,7 @@
       stopPrice = extras.stopPrice ?? null;
       targetPrice = extras.targetPrice ?? null;
       targetLabel = extras.targetLabel || '停利';
+      stopLabel = extras.stopLabel || '止損';
       breakoutTargetPrice = extras.breakoutTargetPrice ?? null;
       keyLevels = extras.keyLevels || [];
       showDailySignals = !!extras.showDailySignals;
@@ -227,6 +229,7 @@
         if ('stopPrice' in extras) stopPrice = extras.stopPrice ?? null;
         if ('targetPrice' in extras) targetPrice = extras.targetPrice ?? null;
         if ('targetLabel' in extras) targetLabel = extras.targetLabel || '停利';
+        if ('stopLabel' in extras) stopLabel = extras.stopLabel || '止損';
         if ('breakoutTargetPrice' in extras) breakoutTargetPrice = extras.breakoutTargetPrice ?? null;
         if ('keyLevels' in extras) keyLevels = extras.keyLevels || [];
       }
@@ -308,7 +311,13 @@
         if (boll.lower[i] != null) lo = Math.min(lo, boll.lower[i]);
       }
       // APK AdviceLineLayout: advice lines never stretch the price range;
-      // they draw only when inside the visible range.
+      // they draw only when inside the visible range. Exception:
+      // 移動停利 annotation (breakout stocks) must show together with
+      // its stop line, so the range stretches to include both.
+      if (targetLabel !== '停利') {
+        if (targetPrice != null && isFinite(targetPrice)) { hi = Math.max(hi, targetPrice); lo = Math.min(lo, targetPrice); }
+        if (stopPrice != null && isFinite(stopPrice)) { hi = Math.max(hi, stopPrice); lo = Math.min(lo, stopPrice); }
+      }
       const pad = (hi - lo) * 0.06 || 1;
       hi += pad; lo -= pad;
       const yOf = v => m.padT + (hi - v) / (hi - lo) * m.mainH;
@@ -372,9 +381,13 @@
       // stop / target amber lines (in-range only, labels de-overlapped)
       ctx.lineWidth = 1.2;
       const levels = [];
-      if (stopPrice != null && stopPrice >= lo && stopPrice <= hi) levels.push({ v: stopPrice, label: '止損' });
+      if (stopPrice != null && stopPrice >= lo && stopPrice <= hi) levels.push({ v: stopPrice, label: stopLabel });
       if (targetPrice != null && targetPrice >= lo && targetPrice <= hi) levels.push({ v: targetPrice, label: targetLabel });
-      if (canvas.setAttribute) canvas.setAttribute('data-target-label', targetLabel);
+      if (canvas.setAttribute) {
+        canvas.setAttribute('data-target-label', targetLabel);
+        canvas.setAttribute('data-stop-label', stopLabel);
+        canvas.setAttribute('data-levels-drawn', levels.map(l => l.label + ' ' + fmtP(l.v)).join('|'));
+      }
       // 停利2 (breakout second target) intentionally NOT drawn on chart — text only in 即時判斷 panel (user 2026-12-20)
       const labelYs = [];
       for (const lv of levels) {
@@ -908,6 +921,7 @@
       canvas.removeAttribute('data-trailing-from');
       canvas.removeAttribute('data-trailing-source');
     }
+    let trailBadge = null;
     {
       let trail = null, trailFrom = null, trailLabel = '移動停利', trailSource = null;
       if (opts.penguinTrailing && isFinite(opts.penguinTrailing.level)) {
@@ -933,9 +947,10 @@
         ctx.moveTo(trailFrom != null ? xOf(trailFrom) : padL, yOf(trail));
         ctx.lineTo(w - padR, yOf(trail)); ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = '#f0b429'; ctx.font = '10px sans-serif';
-        const tTxt = trailLabel + ' ' + fmtP(trail);
-        ctx.fillText(tTxt, w - padR - ctx.measureText(tTxt).width - 4, yOf(trail) - 3);
+        // Label badge is drawn AFTER the latest-price tag (below) so
+        // the red price tag can never cover the trailing number;
+        // position also shifts left/up when the two would collide.
+        trailBadge = { text: trailLabel + ' ' + fmtP(trail), y: yOf(trail) };
         canvas.setAttribute('data-trailing-stop', String(trail));
         canvas.setAttribute('data-trailing-source', trailSource);
         if (trailFrom != null) canvas.setAttribute('data-trailing-from', String(trailFrom));
@@ -953,6 +968,31 @@
     const tagW = ctx.measureText(tag).width + 8;
     ctx.beginPath(); ctx.roundRect(w - padR - tagW - 2, yOf(last) - 7, tagW, 14, 4); ctx.fill();
     ctx.fillStyle = '#fff'; ctx.fillText(tag, w - padR - tagW + 2, yOf(last) + 3);
+    // Trailing-stop label badge (drawn last, dark backing, collision-
+    // shifted away from the latest-price tag so the number stays
+    // readable at mobile width for every breakout stock).
+    if (trailBadge) {
+      ctx.font = 'bold 10px sans-serif';
+      const bw = ctx.measureText(trailBadge.text).width + 10;
+      let bx = w - padR - bw - 2;
+      let by = trailBadge.y - 16;
+      const tagX = w - padR - tagW - 2, tagY = yOf(last) - 7;
+      if (bx + bw > tagX && bx < tagX + tagW && by + 14 > tagY && by < tagY + 14) {
+        bx = Math.max(padL + 2, tagX - bw - 4);
+        if (bx + bw > tagX) by = tagY - 16;
+      }
+      by = Math.max(padT + 1, Math.min(by, padT + priceH - 15));
+      ctx.fillStyle = 'rgba(13,17,23,0.88)';
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(bx, by, bw, 14, 4); else ctx.rect(bx, by, bw, 14);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(240,180,41,0.9)'; ctx.lineWidth = 0.8; ctx.stroke();
+      ctx.fillStyle = '#f0b429';
+      ctx.fillText(trailBadge.text, bx + 5, by + 10.5);
+      canvas.setAttribute('data-trailing-label', trailBadge.text);
+      canvas.setAttribute('data-trailing-label-x', String(Math.round(bx)));
+      canvas.setAttribute('data-trailing-label-y', String(Math.round(by)));
+    }
     // volume bars: direction = bar close vs previous bar close
     // (first bar vs prevClose, else its open); up red / down green /
     // flat gray, broker style. Scale = max 1-min volume, labeled

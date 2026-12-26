@@ -19,4 +19,9 @@ check('after 突破買 trail=post high-2%',Math.abs(+c.getAttribute('data-traili
 check('trailing from breakout epoch',c.getAttribute('data-trailing-from')===String(start+3600));
 c=canvas(); sandbox.KChart.drawMinutes(c,points,100,{sessionStart:start,showMa5:true,showMarkers:false,markers:[{epochSec:start+3600,price:105,buy:true,attackBreakout:true}]});
 check('markers off -> no trailing line',!c.getAttribute('data-trailing-stop'));
+c=canvas(); sandbox.KChart.drawMinutes(c,points,100,{sessionStart:start,showMa5:true,markers:[{epochSec:start+3600,price:105,buy:true,attackBreakout:true,gapFlip:true,type:'開口翻多'}]});
+check('flip merged -> no trailing line',!c.getAttribute('data-trailing-stop'));
+c=canvas(); sandbox.KChart.drawMinutes(c,points,100,{sessionStart:start,showMa5:true,markers:[{epochSec:start+3600,price:105,buy:true,attackBreakout:true}]});
+check('trailing label badge drawn with price', (c.getAttribute('data-trailing-label')||'').includes('移動停利 107.80'), c.getAttribute('data-trailing-label'));
+check('trailing label inside canvas', +c.getAttribute('data-trailing-label-x') >= 0 && +c.getAttribute('data-trailing-label-x') < 360);
 console.log(`\n${pass} pass, ${fail} fail`); process.exit(fail?1:0);
