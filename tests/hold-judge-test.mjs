@@ -47,14 +47,14 @@ check('app: 突破買排行列有留單徽章', strongBlock.includes('hold: true
 check('app: 開口多排行列有留單徽章、開口空沒有', gapBlock.includes('hold: isLong'));
 check('app: 其他排行模式無留單徽章', !otherBlock.includes('hold'));
 // v1.1.171 ranking symbol (user: 紅○可留 黃△謹慎 綠✕不留, text truncated)
-check('app: 排行列單一符號○△✕', app.includes("r.level === 'yes' ? '○' : r.level === 'no' ? '✕' : '△'"));
+check('app: 排行列單一符號○△✕', app.includes('holdSymSvg(r.level)') && app.includes('viewBox="0 0 16 16"'));
 check('app: 符號title/aria保留完整文字理由', app.includes('aria-label=') && app.includes("r.label + '・' + r.reason"));
 check('app: 排行列不再有留單文字徽章', !app.includes("'留單' + text"));
 check('app: 圖例粉圈突破買/粉圈🔥連續', app.includes('bk-legend') && app.includes('</span>突破買') && app.includes('🔥</span>連續突破買｜留單'));
-check('app: 圖例○可留△謹慎✕不留', app.includes('HOLD_LEGEND_HTML') && app.includes('○</span>可留') && app.includes('△</span>謹慎') && app.includes('✕</span>不留'));
+check('app: 圖例○可留△謹慎✕不留', app.includes('HOLD_LEGEND_HTML') && app.includes("holdSymSvg('yes')") && app.includes("holdSymSvg('caution')") && app.includes("holdSymSvg('no')"));
 check('app: 圖例只在突破買/開口多表頭', strongBlock.includes('HOLD_LEGEND_HTML') && gapBlock.includes('isLong ? HOLD_LEGEND_HTML') && !otherBlock.includes('HOLD_LEGEND'));
 const css = fs.readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
-check('css: 符號夠大不截斷', css.includes('.hold-badge.hold-sym') && css.includes('width: 20px; height: 20px') && css.includes('.hold-sym.hold-caution { font-size: 21px'));
+check('css: 符號夠大不截斷', css.includes('.hold-badge.hold-sym') && css.includes('width: 20px; height: 20px') && css.includes('.hold-sym-svg') && app.includes('holdSymSvg') && css.includes(':has(.s-hold-slot) .s-main'));
 // v1.1.171b: symbol on first paint from feed inputs, auto-refill when
 // computed lands (no page switch); every row gets a symbol.
 check('app: 排行符號不等待computed', !app.includes("if (!c) return ''; // fills in when computed"));

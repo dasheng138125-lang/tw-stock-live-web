@@ -332,6 +332,17 @@
       trend20Pct: bars ? window.HoldJudge.trend20Pct(bars) : null
     });
   }
+  // Hold symbols as SVG in one 16x16 box so ○/△/✕ are truly the
+  // same visual size (glyph fonts rendered △ wider/taller, ○ smaller
+  // — user 2026-12-26). Stroke currentColor from hold-* class.
+  function holdSymSvg(level) {
+    const inner = level === 'yes'
+      ? '<circle cx="8" cy="8" r="6.2" fill="none"/>'
+      : level === 'no'
+        ? '<path d="M3 3 L13 13 M13 3 L3 13" fill="none"/>'
+        : '<path d="M8 2.2 L14.6 13.4 L1.4 13.4 Z" fill="none" stroke-linejoin="round"/>';
+    return '<svg class="hold-sym-svg" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" stroke="currentColor" stroke-width="2.3" stroke-linecap="round">' + inner + '</svg>';
+  }
   function holdBadgeHtml(code, compact) {
     // Ranking slots only exist on 突破買/開口多 rows (eligible by
     // construction). Judge from feed inputs immediately so every row
@@ -348,7 +359,7 @@
       // Ranking rows: single symbol right after the 突破買 label
       // (user 2026-12-26: text badge truncated, 一看就知道) —
       // 紅○可留 / 黃△謹慎 / 綠✕不留; full text stays in title/aria.
-      const sym = r.level === 'yes' ? '○' : r.level === 'no' ? '✕' : '△';
+      const sym = holdSymSvg(r.level);
       return '<span class="hold-badge hold-sym ' + cls + '" role="img" aria-label="' + esc(r.label + '・' + r.reason) +
         '" title="' + esc(title) + '">' + sym + '</span>';
     }
@@ -373,7 +384,7 @@
     if (!bk.length) return null;
     return !!bk.reduce((a, b) => (b.epochSec > a.epochSec ? b : a)).attackStreak;
   }
-  const HOLD_LEGEND_HTML = '<span class="hold-legend"><span class="bk-badge bk-legend" aria-hidden="true"></span>突破買 <span class="bk-badge streak bk-legend" aria-hidden="true">🔥</span>連續突破買｜留單 <span class="hl-yes">○</span>可留 <span class="hl-caution">△</span>謹慎 <span class="hl-no">✕</span>不留</span>';
+  const HOLD_LEGEND_HTML = '<span class="hold-legend"><span class="bk-badge bk-legend" aria-hidden="true"></span>突破買 <span class="bk-badge streak bk-legend" aria-hidden="true">🔥</span>連續突破買｜留單 <span class="hl-yes">' + holdSymSvg('yes') + '</span>可留 <span class="hl-caution">' + holdSymSvg('caution') + '</span>謹慎 <span class="hl-no">' + holdSymSvg('no') + '</span>不留</span>';
   function fillHoldBadges() {
     document.querySelectorAll('.s-hold-slot[data-hold-code]').forEach(el => {
       el.innerHTML = holdBadgeHtml(el.getAttribute('data-hold-code'), true);
@@ -1689,7 +1700,7 @@
     const trial = q && q.trialPrice != null && inTrialWindow(q) ? '<div class="s-code">試撮 ' + Fmt.price(q.trialPrice) + '</div>' : '';
     // Ranking name (user 2026-12-26): full name up to 5 chars, longer
     // names show first 5 only — never ellipsis-truncated mid-name.
-    const dispName = rank != null ? [...String(name || '')].slice(0, 5).join('') : name;
+    const dispName = rank != null ? [...String(name || '').replace(/-(KY|DR)$/i, '').replace(/-+$/, '')].slice(0, 5).join('') : name;
     return '<div class="stock-row" data-code="' + esc(code) + '" data-ex="' + esc(ex) + '">' +
       (rank != null ? '<div class="s-rank">' + rank + '</div>' : '') +
       // Low-R:R 「低」 tag: ranking rows only (rank != null); detail
@@ -5624,7 +5635,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.172（2026-12-26）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.173（2026-12-26）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
