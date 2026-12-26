@@ -25,7 +25,7 @@ ok(css.includes('.sig-chip {') && css.includes('flex: 0 0 auto; min-width: 48px'
 ok(css.includes('.sig-desc { color: var(--text); flex: 1 1 auto; min-width: 0; }'), 'desc wraps in remaining width');
 // version/cache-bust trio must move together (v1.1.154 lesson)
 ok(app.includes('網頁版 v1.1.161'), 'about version v1.1.161');
-ok(sw.includes("twstock-web-v170"), 'SW cache v170');
+ok(sw.includes("twstock-web-v171"), 'SW cache v171');
 ok(idx.includes('js/app.js?v=135') && sw.includes('js/app.js?v=135'), 'app.js cache-bust v135 both places');
-ok(idx.includes('css/app.css?v=106') && sw.includes('css/app.css?v=106'), 'css cache-bust v106 both places');
+ok(idx.includes('css/app.css?v=107') && sw.includes('css/app.css?v=107'), 'css cache-bust v107 both places');
 process.exit(fail ? 1 : 0);
