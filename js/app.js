@@ -1297,131 +1297,7 @@
     return '';
   }
 
-  // 明日預測 (user 2026-12-23): analog probability + predicted candle.
-  // Self-verification loop (2026-12-24): params may be tuned by the
-  // ledger loop (data/forecast-params.json); ledger stats show the
-  // real direction hit rate once entries verify.
-  let _forecastParams = null, _forecastLedgerStats = null, _forecastMetaTried = false;
-  async function loadForecastMeta() {
-    if (_forecastMetaTried) return;
-    _forecastMetaTried = true;
-    try {
-      const r = await fetch('data/forecast-params.json?t=' + Date.now(), { cache: 'no-store' });
-      if (r.ok) _forecastParams = await r.json();
-    } catch (e) { /* defaults */ }
-    try {
-      const r = await fetch('data/forecast-ledger.json?t=' + Date.now(), { cache: 'no-store' });
-      if (r.ok) { const j = await r.json(); _forecastLedgerStats = j && j.stats; }
-    } catch (e) { /* no ledger yet */ }
-    _forecastCache = null; _stockForecastCache.clear();
-    renderHomeForecast();
-  }
-  function ledgerHitNote(kind) {
-    const st = _forecastLedgerStats && _forecastLedgerStats[kind];
-    const w = st && (st.last20 || st.all);
-    return w && w.n >= 3 ? '・實盤方向命中 ' + w.hitRate.toFixed(0) + '%（近' + w.n + '筆）' : '';
-  }
-  // TXF night-session % vs day settlement (user 2026-12-24 14:07:
-  // forecast must factor tonight's night session). Live during
-  // 電子盤 (15:00-05:00); 05:00-09:00 uses the cached night quote
-  // from earlier today; 13:30-15:00 (night not started) -> null.
-  function nightPctNow() {
-    const sess = txfSession();
-    if (sess === '電子盤（夜盤）' && S.txf && S.txf.price != null) {
-      if (S.txf.changePct != null) return S.txf.changePct;
-      if (S.txf.prevSettlement) return (S.txf.price / S.txf.prevSettlement - 1) * 100;
-      return null;
-    }
-    if (sess === '休市' && taipeiNowMinutes() < 540) {
-      const cache = D.LS.get('txf_sessions_v1', {}) || {};
-      if (cache.night && cache.night.date === D.todayIso() && cache.night.changePct != null) {
-        return cache.night.changePct;
-      }
-    }
-    return null;
-  }
-  function nightNote(f) {
-    if (!f || !f.night) return '';
-    return '・夜盤 ' + Fmt.pct(f.night.pct) + '・夜盤調整 ' + Fmt.pct(f.night.adjRet);
-  }
-  let _forecastCache = null;
-  function homeForecast() {
-    const bars = window.LiveJudge.completedBars(S.indexBars || []);
-    if (!bars.length || !window.IndexForecast) return null;
-    const last = bars[bars.length - 1];
-    const nightPct = nightPctNow();
-    const key = last.date + '|' + last.close + '|' + bars.length + '|' + JSON.stringify(_forecastParams) +
-      '|n' + (nightPct == null ? '-' : nightPct.toFixed(1));
-    if (_forecastCache && _forecastCache.key === key) return _forecastCache.val;
-    const base = window.IndexForecast.forecast(bars, bars.length - 1, _forecastParams || undefined);
-    if (!base) return null;
-    const bt = window.IndexForecast.backtest(bars, 250, _forecastParams || undefined);
-    const f = window.IndexForecast.nightAdjust(base, nightPct,
-      { weight: window.IndexForecast.NIGHT_WEIGHT_INDEX });
-    const val = { f, bt, last, poolYears: (f.pool / 250).toFixed(1) };
-    _forecastCache = { key, val };
-    return val;
-  }
-  // Forecast visibility (user 2026-12-23 23:01): only after 13:30
-  // close, removed at 09:00 next morning; hidden during day session.
-  function forecastVisible() {
-    const mins = taipeiNowMinutes();
-    return mins >= 810 || mins < 540;
-  }
-  // Per-stock forecast (user 2026-12-24): same kNN analog engine on the
-  // stock's own daily bars+volume (~13mo TW / ~2y US history). Cached
-  // per code+last bar; backtest walk-forward up to 120d, honest label.
-  const _stockForecastCache = new Map();
-  function stockForecast(code, completed, opts) {
-    if (!window.IndexForecast || !completed || completed.length < 90) return null;
-    const last = completed[completed.length - 1];
-    // TW stocks blend TXF night at smaller weight; US stocks never.
-    const nightPct = (opts && opts.night) ? nightPctNow() : null;
-    const key = code + '|' + last.date + '|' + last.close + '|' + completed.length + '|' + JSON.stringify(_forecastParams) +
-      '|n' + (nightPct == null ? '-' : nightPct.toFixed(1));
-    if (_stockForecastCache.has(key)) return _stockForecastCache.get(key);
-    const base = window.IndexForecast.forecast(completed, completed.length - 1, _forecastParams || undefined);
-    let val = null;
-    if (base) {
-      const f = window.IndexForecast.nightAdjust(base, nightPct,
-        { weight: window.IndexForecast.NIGHT_WEIGHT_STOCK });
-      const btDays = Math.min(120, completed.length - 90);
-      const bt = btDays >= 30 ? window.IndexForecast.backtest(completed, btDays, _forecastParams || undefined) : null;
-      val = { f, bt, last, histDays: completed.length };
-    }
-    _stockForecastCache.set(key, val);
-    return val;
-  }
-  function stockForecastHtml(r) {
-    if (!r) return '<div class="note">明日預測：歷史資料不足（虛擬參考）</div>';
-    const { f, bt } = r;
-    return '<div class="forecast-row"><b>明日預測（虛擬）</b> 上漲機率 <b class="' + (f.upProb >= 50 ? 'up' : 'down') + '">' +
-      f.upProb.toFixed(0) + '%</b>・平均 <b class="' + chgClass(f.avgRet) + '">' + Fmt.pct(f.avgRet) + '</b>' +
-      '・相似日 ' + f.n + ' 天・預測收盤 ' + Fmt.price(f.candle.close) + nightNote(f) + '</div>' +
-      '<div class="note">開高機率 ' + f.gapUpProb.toFixed(0) + '%・區間 ' + Fmt.price(f.candle.closeLo) + '–' + Fmt.price(f.candle.closeHi) +
-      (bt ? '・近' + bt.days + '日回測命中 ' + bt.hitRate.toFixed(0) + '%（基準 ' + Math.max(bt.baseUpRate, 100 - bt.baseUpRate).toFixed(0) + '%）' : '') +
-      '・歷史 ' + r.histDays + ' 天' + ledgerHitNote('stocks') + '・非投資建議</div>';
-  }
-  function renderHomeForecast() {
-    loadForecastMeta();
-    const box = $('home-forecast');
-    if (!box) return null;
-    if (!forecastVisible()) { box.innerHTML = ''; return null; }
-    const r = homeForecast();
-    if (!r) { box.innerHTML = ''; return null; }
-    const { f, bt } = r;
-    const upCls = f.upProb >= 50 ? 'up' : 'down';
-    box.innerHTML = '<div class="forecast-row"><b>明日預測（虛擬）</b>' +
-      ' 上漲機率 <b class="' + upCls + '">' + f.upProb.toFixed(0) + '%</b>' +
-      '・平均 <b class="' + chgClass(f.avgRet) + '">' + Fmt.pct(f.avgRet) + '</b>' +
-      '・相似日 ' + f.n + ' 天</div>' +
-      '<div class="note">開高機率 ' + f.gapUpProb.toFixed(0) + '%・預測收盤 ' + Fmt.price(f.candle.close) +
-      '（區間 ' + Fmt.price(f.candle.closeLo) + '–' + Fmt.price(f.candle.closeHi) + '）' +
-      nightNote(f) +
-      (bt ? '・近' + bt.days + '日回測命中 ' + bt.hitRate.toFixed(0) + '%（基準 ' + Math.max(bt.baseUpRate, 100 - bt.baseUpRate).toFixed(0) + '%）' : '') +
-      '・歷史 ' + r.poolYears + ' 年相似日' + ledgerHitNote('index') + '・非投資建議</div>';
-    return r;
-  }
+  // 明日預測 removed (user 2026-12-26: 用處不大，全部拿掉；帳本歷史保留、排程停用).
 
   // 花枝丸解盤摘要 (user 2026-12-23): nightly YouTube summary card +
   // key levels on index day-K. Data: data/huazhiwan.json (cron-updated).
@@ -1535,11 +1411,9 @@
             $('home-ohlc').innerHTML = '<b>' + Fmt.dateSlash(bar.date) + '</b> 開 <b>' + Fmt.price(bar.open) + '</b> 高 <b>' + Fmt.price(bar.high) + '</b> 低 <b>' + Fmt.price(bar.low) + '</b> 收 <b class="' + chgClass(chgPct) + '">' + Fmt.price(bar.close) + '（' + Fmt.pct(chgPct) + '）</b>' + barStateSuffix(bar);
           }
         });
-        const fcR = homePeriod === 'day' ? renderHomeForecast() : null;
-        homeChart.setData(agg, { forecastCandle: fcR ? fcR.f.candle : null, keyLevels: homePeriod === 'day' ? hzwLevels() : [] });
+        homeChart.setData(agg, { keyLevels: homePeriod === 'day' ? hzwLevels() : [] });
       } else {
-        const fcR2 = homePeriod === 'day' ? renderHomeForecast() : null;
-        homeChart.updateBars(agg, { forecastCandle: fcR2 ? fcR2.f.candle : null, keyLevels: homePeriod === 'day' ? hzwLevels() : [] });
+        homeChart.updateBars(agg, { keyLevels: homePeriod === 'day' ? hzwLevels() : [] });
       }
       status.textContent = '加權指數' + (homePeriod === 'day' ? '日K' : homePeriod === 'week' ? '週K' : '月K') +
         '・' + chartDataLabel(live) +
@@ -4803,7 +4677,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       '<button data-kp="min">即時</button><button data-kp="day" class="active">日</button><button data-kp="week">週</button><button data-kp="month">月</button></div>' +
       '<div class="ma-legend"><span><span class="sw" style="background:#f2cc60"></span>MA5</span><span><span class="sw" style="background:#58a6ff"></span>MA10（十日線）</span><span><span class="sw" style="background:#bc8cff"></span>MA20（月線）</span><span><span class="sw" style="background:#8b949e"></span>MA60（季線）</span><span><span class="sw" style="background:#22d3ee"></span>布林通道（20,2σ）</span><span class="amber">┄ 止損/停利（虛擬）</span><span style="color:#FF2D20">▲買點</span><span style="color:#00C853">▼賣點</span></div>' +
       '<canvas class="chart" id="k-canvas"></canvas>' +
-      '<div class="ohlc-readout" id="ohlc-readout"></div><div id="detail-forecast"></div>' +
+      '<div class="ohlc-readout" id="ohlc-readout"></div>' +
       '<div class="chart-tools" id="subplot-tools">' +
       [['volume', '成交量'], ['macd', 'MACD'], ['kd', 'KD'], ['rsi', 'RSI'], ['insti', '法人'], ['holder', '大戶比率']].map(([k, label]) =>
         '<button class="chip-btn' + (k === savedSub ? ' active' : '') + '" data-sub="' + k + '">' + label + '</button>').join('') +
@@ -4859,18 +4733,8 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
         '<br><span class="muted">MA5 ' + ma(5) + '・MA10 ' + ma(10) + '・MA20 ' + ma(20) + '・MA60 ' + ma(60) + '</span>';
     };
     S.chart = window.KChart.create(canvas, { onSelect: readoutFor });
-    const detailForecast = () => {
-      const box = $('detail-forecast');
-      if (kPeriod !== 'day' || !forecastVisible()) { if (box) box.innerHTML = ''; return null; }
-      // Basis = completed bars incl. post-close bridge bar, never forming.
-      const completed = window.LiveJudge.completedBars(c.chartBars || c.liveBars);
-      const r = stockForecast(d.code, completed, { night: true });
-      if (box) box.innerHTML = stockForecastHtml(r);
-      return r;
-    };
     const applyKData = () => {
-      const fcR = detailForecast();
-      S.chart.setData(kBars, { instiByDate, holderByDate, showDailySignals: kPeriod === 'day' && showDailySignalsPref(), forecastCandle: fcR ? fcR.f.candle : null,
+      S.chart.setData(kBars, { instiByDate, holderByDate, showDailySignals: kPeriod === 'day' && showDailySignalsPref(),
         stopPrice: advice ? advice.stopPrice : null, targetPrice: advice ? advice.targetPrice : null,
         breakoutTargetPrice: advice ? advice.breakoutTargetPrice : null });
       S.chart.setSubplot(LS.get('detail_subplot', 'volume'));
@@ -4885,8 +4749,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       const fresh = window.LiveJudge.withFormingBar(cc.bars, quoteOf(d.code));
       cc.chartBars = fresh;
       kBars = aggregateBars(fresh, kPeriod);
-      const fcR = detailForecast();
-      S.chart.updateBars(kBars, { instiByDate, holderByDate, showDailySignals: kPeriod === 'day' && showDailySignalsPref(), forecastCandle: fcR ? fcR.f.candle : null,
+      S.chart.updateBars(kBars, { instiByDate, holderByDate, showDailySignals: kPeriod === 'day' && showDailySignalsPref(),
         stopPrice: advice ? advice.stopPrice : null, targetPrice: advice ? advice.targetPrice : null,
         breakoutTargetPrice: advice ? advice.breakoutTargetPrice : null });
       const lbl = $('k-data-date');
@@ -5407,7 +5270,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     body.innerHTML =
       '<div class="card"><div class="card-head"><h2>技術線型評比</h2><span class="muted">資料日 ' + Fmt.dateSlash(bars[bars.length - 1].date) + '</span></div>' +
       '<div class="period-tools" id="us-period-tools"><button data-up="day" class="active">日</button><button data-up="week">週</button><button data-up="month">月</button></div>' +
-      '<canvas class="chart" id="k-canvas"></canvas><div class="ohlc-readout" id="ohlc-readout"></div><div id="detail-forecast"></div>' +
+      '<canvas class="chart" id="k-canvas"></canvas><div class="ohlc-readout" id="ohlc-readout"></div>' +
       '<div class="note">美股日K來源：FinMind。紅漲綠跌（台股慣例）。</div></div>';
     const usSide = $('us-side');
     if (usSide) usSide.innerHTML =
@@ -5427,14 +5290,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       }
     });
     const applyUs = () => {
-      // US forecast shows while US market is closed, hides in session.
-      const box = $('detail-forecast');
-      let fcR = null;
-      if (usPeriod === 'day' && usSessionInfo().label !== '美股盤中') {
-        fcR = stockForecast(item.symbol, bars);
-        if (box) box.innerHTML = stockForecastHtml(fcR);
-      } else if (box) box.innerHTML = '';
-      S.chart.setData(usBars, { forecastCandle: fcR ? fcR.f.candle : null, stopPrice: advice ? advice.stopPrice : null, targetPrice: advice ? advice.targetPrice : null, breakoutTargetPrice: advice ? advice.breakoutTargetPrice : null });
+      S.chart.setData(usBars, { stopPrice: advice ? advice.stopPrice : null, targetPrice: advice ? advice.targetPrice : null, breakoutTargetPrice: advice ? advice.breakoutTargetPrice : null });
     };
     applyUs();
     $('us-period-tools').querySelectorAll('[data-up]').forEach(btn => {
@@ -5529,7 +5385,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.158（2026-12-26）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.159（2026-12-26）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

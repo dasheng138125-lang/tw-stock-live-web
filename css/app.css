@@ -721,8 +721,6 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
   .stock-row:has(.s-gap) .s-price { min-width: 54px; }
   .s-gap .gl { max-width: 50px; }
 }
-.forecast-row{margin-top:8px;font-size:15px}
-#home-forecast .note{margin-top:2px}
 
 /* 花枝丸解盤摘要 (user 2026-12-23) */
 .hzw-points { margin: 6px 0 6px 18px; padding: 0; font-size: 13.5px; line-height: 1.55; }

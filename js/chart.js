@@ -66,7 +66,7 @@
   // quote day). Bug 2026-12-24 13:57 （光聖 6442, 昨跌停 -9.93%):
   // post-close today's bridge bar is isPostClose, NOT isLive, so
   // "last completed bar" was TODAY and yesterday's limit vanished
-  // exactly when the forecast candle appears. Cases:
+  // exactly post-close. Cases:
   //  - intraday: last bar isLive (today forming) -> yesterday is
   //    the last completed bar.
   //  - post-close / official today landed: last bar is today ->
@@ -180,7 +180,6 @@
     let instiByDate = {};       // date -> {foreign, trust, dealer} lots
     let holderByDate = {};      // date -> pct (only known points)
     let stopPrice = null, targetPrice = null, breakoutTargetPrice = null;
-    let forecastCandle = null; // 明日預測 dashed candle right of last bar
     let keyLevels = []; // 花枝丸關鍵價 horizontal lines [{price,label}]
     let showDailySignals = false; // 日K買賣點 (detail day period only, app-gated)
     let subplot = 'volume';
@@ -203,7 +202,6 @@
       stopPrice = extras.stopPrice ?? null;
       targetPrice = extras.targetPrice ?? null;
       breakoutTargetPrice = extras.breakoutTargetPrice ?? null;
-      forecastCandle = extras.forecastCandle ?? null;
       keyLevels = extras.keyLevels || [];
       showDailySignals = !!extras.showDailySignals;
       viewEnd = bars.length;
@@ -227,7 +225,6 @@
         if ('stopPrice' in extras) stopPrice = extras.stopPrice ?? null;
         if ('targetPrice' in extras) targetPrice = extras.targetPrice ?? null;
         if ('breakoutTargetPrice' in extras) breakoutTargetPrice = extras.breakoutTargetPrice ?? null;
-        if ('forecastCandle' in extras) forecastCandle = extras.forecastCandle ?? null;
         if ('keyLevels' in extras) keyLevels = extras.keyLevels || [];
       }
       viewEnd = wasAtEnd ? bars.length : Math.min(viewEnd, bars.length);
@@ -270,8 +267,7 @@
       const subH = h - mainH - 18;
       const start = Math.max(0, viewEnd - viewCount);
       const end = Math.min(bars.length, viewEnd);
-      const extra = (forecastCandle && end >= bars.length) ? 2 : 0;
-      const slot = (w - padL - padR) / Math.max(1, end - start + extra);
+      const slot = (w - padL - padR) / Math.max(1, end - start);
       return { w, h, padL, padR, padT, mainH, subH, start, end, slot, subTop: padT + mainH + 6 };
     }
 
@@ -310,7 +306,6 @@
       }
       // APK AdviceLineLayout: advice lines never stretch the price range;
       // they draw only when inside the visible range.
-      if (forecastCandle && m.end >= bars.length) { hi = Math.max(hi, forecastCandle.high, forecastCandle.closeHi); lo = Math.min(lo, forecastCandle.low, forecastCandle.closeLo); }
       const pad = (hi - lo) * 0.06 || 1;
       hi += pad; lo -= pad;
       const yOf = v => m.padT + (hi - v) / (hi - lo) * m.mainH;
@@ -371,17 +366,6 @@
       }
 
 
-      // 明日預測 (user 2026-12-23 23:01): solid yellow candle only —
-      // no IQR band, no label; yellow = forecast. Post-close only
-      // (visibility gated in app.js renderHomeForecast).
-      if (forecastCandle && m.end >= bars.length) {
-        const fc = forecastCandle, fx = xOf(m.end);
-        ctx.strokeStyle = '#f0b429'; ctx.fillStyle = '#f0b429'; ctx.lineWidth = 1.2;
-        ctx.beginPath(); ctx.moveTo(fx, yOf(fc.high)); ctx.lineTo(fx, yOf(fc.low)); ctx.stroke();
-        const bw2 = Math.max(3, Math.min(12, m.slot * 0.62));
-        ctx.fillRect(fx - bw2 / 2, Math.min(yOf(fc.open), yOf(fc.close)), bw2, Math.max(2, Math.abs(yOf(fc.close) - yOf(fc.open))));
-        canvas.setAttribute('data-forecast-close', fmtP(fc.close));
-      }
       // stop / target amber lines (in-range only, labels de-overlapped)
       ctx.lineWidth = 1.2;
       const levels = [];
@@ -415,7 +399,7 @@
         ctx.beginPath(); ctx.moveTo(m.padL, y); ctx.lineTo(w - m.padR, y); ctx.stroke();
         ctx.setLineDash([]);
         // Label badge on the line at LEFT empty area (user 2026-12-23
-        // 22:41: not right axis — right side collided with 明日預測）.
+        // 22:41: not right axis.)
         const text = '花枝丸 ' + fmtP(kl.price);
         ctx.font = 'bold 10px sans-serif';
         const tw = ctx.measureText(text).width;
