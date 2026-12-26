@@ -100,7 +100,7 @@ details.comp-detail summary { cursor: pointer; color: var(--accent); font-size: 
 .s-rank { width: 26px; text-align: right; color: var(--muted); font-size: 13px; }
 /* Name column gets a real floor (user 2026-12-23: 藥華藥/合勤控 truncated
    to … in desktop two-column ranking): fixed columns shrink first. */
-.s-main { flex: 1 1 140px; min-width: 118px; }
+.s-main { flex: 1 1 168px; min-width: 148px; }
 .s-name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   display: flex; align-items: center; min-width: 0; }
 .s-name-text { overflow: hidden; text-overflow: ellipsis; min-width: 0; white-space: nowrap; }
@@ -110,7 +110,9 @@ details.comp-detail summary { cursor: pointer; color: var(--accent); font-size: 
   .s-name { flex-wrap: wrap; row-gap: 2px; }
   .s-name-text { flex: 0 1 auto; max-width: 100%; }
   .s-name .flip-badge { font-size: 10px; padding: 1px 5px; margin-left: 0; }
-  .s-hold-slot .hold-badge.hold-sym { font-size: 16px; margin-left: 3px; }
+  .s-name .bk-badge { margin-left: 2px; width: 18px; height: 18px; font-size: 10px; }
+  .s-hold-slot .hold-badge.hold-sym { width: 18px; height: 18px; margin-left: 2px; }
+  .s-hold-slot .hold-badge.hold-sym { margin-left: 3px; }
 }
 .s-name .flip-badge, .s-name .s-hold-slot, .s-name .s-lowrr-slot { flex: none; }
 /* Low-R:R 「低」 tag before ranking names: inline so the name still
@@ -248,13 +250,23 @@ canvas.mini-kbars.drawn { opacity: 1; }
 .dh-hold-badge .hold-reason { font-weight: 600; opacity: .85; margin-left: 6px; }
 .s-hold-slot .hold-badge { margin-left: 6px; padding: 1px 7px; font-size: 11px; }
 /* Ranking-row hold symbol (user 2026-12-26): 紅○可留 黃△謹慎 綠✕不留,
-   big and clear right after the 突破買 label; never truncated. */
-.s-hold-slot .hold-badge.hold-sym { border: none; background: transparent; padding: 0 1px;
-  margin-left: 5px; font-size: 18px; font-weight: 900; line-height: 1; vertical-align: -3px; }
+   big and clear right after the 突破買 label; never truncated.
+   Same 20px box for all three; △ glyph renders optically smaller so
+   it gets a larger font-size to match ○/✕ visually (user screenshot). */
+.s-hold-slot .hold-badge.hold-sym { border: none; background: transparent; padding: 0;
+  margin-left: 4px; width: 20px; height: 20px; display: inline-flex;
+  align-items: center; justify-content: center;
+  font-weight: 900; line-height: 1; vertical-align: -4px; }
+.s-hold-slot .hold-badge.hold-sym.hold-yes { font-size: 17px; }
+.s-hold-slot .hold-badge.hold-sym.hold-caution { font-size: 21px; }
+.s-hold-slot .hold-badge.hold-sym.hold-no { font-size: 16px; }
 .hold-legend { font-size: 11.5px; font-weight: 700; color: var(--muted); margin-left: 8px; white-space: nowrap; }
-.hold-legend .hl-yes { color: #ff6b6b; font-size: 14px; font-weight: 900; }
-.hold-legend .hl-caution { color: var(--amber, #e8c766); font-size: 13px; font-weight: 900; }
-.hold-legend .hl-no { color: #3fb950; font-size: 13px; font-weight: 900; }
+.hold-legend .hl-yes, .hold-legend .hl-caution, .hold-legend .hl-no {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 15px; height: 15px; font-weight: 900; line-height: 1; vertical-align: -2px; }
+.hold-legend .hl-yes { color: #ff6b6b; font-size: 13px; }
+.hold-legend .hl-caution { color: var(--amber, #e8c766); font-size: 16px; }
+.hold-legend .hl-no { color: #3fb950; font-size: 12px; }
 .dh-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 8px; margin-top: 8px; font-size: 12.5px; }
 .dh-grid > * { min-width: 0; overflow-wrap: anywhere; }
 .dh-grid .k { color: var(--muted); }
@@ -432,6 +444,14 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
 .prev-limit-badge.up { background:#8b0000; box-shadow:inset 0 0 0 1px #ff6b5e; }
 .prev-limit-badge.down { background:#004d1a; box-shadow:inset 0 0 0 1px #2ea043; }
 .s-prevlimit-slot:empty, .wt-prevlimit-slot:empty { display:none; }
+/* 突破買 pink circle (user 2026-12-26): solid pink disc, 🔥 inside
+   when 連續突破買; replaces long text pill that truncated names.
+   Hold ○ stays a hollow red symbol right after it. */
+.bk-badge { display:inline-flex; align-items:center; justify-content:center; flex:none;
+  width:20px; height:20px; margin-left:6px; border-radius:50%; background:#d6336c;
+  font-size:11px; line-height:1; vertical-align:-4px; }
+.bk-badge.bk-legend { width:14px; height:14px; margin:0 3px 0 6px; font-size:8px; vertical-align:-2px; }
+.s-name .bk-badge { flex:none; }
 .flip-badge { display:inline-block; margin-left:6px; padding:1px 7px; border-radius:7px; background:#d6336c; color:#fff; font-size:11px; font-weight:800; vertical-align:2px; }
 .flip-sub { color: var(--muted); }
 .sig-chip.gap-down { background: #69db7c; color: #0f3d1c; }
@@ -738,9 +758,9 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
   .s-price { min-width: 56px; }
 }
 @media (max-width: 430px) {
-  .stock-row:has(.s-gap) .s-main { flex-basis: 100px; min-width: 100px; }
+  .stock-row:has(.s-gap) .s-main { flex-basis: 124px; min-width: 124px; }
   .stock-row:has(.s-gap) .s-name { font-size: 13.5px; }
-  .stock-row:has(.s-gap) .s-mini { flex-basis: 34px; width: 34px; min-width: 28px; }
+  .stock-row:has(.s-gap) .s-mini { flex-basis: 26px; width: 26px; min-width: 22px; }
   .stock-row:has(.s-gap) .s-gap { min-width: 52px; }
   .stock-row:has(.s-gap) .s-price { min-width: 58px; }
   .s-gap .gl { max-width: 58px; overflow: hidden; text-overflow: ellipsis; }

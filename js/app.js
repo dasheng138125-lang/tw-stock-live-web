@@ -354,7 +354,26 @@
     }
     return '<span class="hold-badge ' + cls + '" title="' + esc(title) + '">' + esc(r.label + '・' + r.reason) + '</span>';
   }
-  const HOLD_LEGEND_HTML = '<span class="hold-legend">留單 <span class="hl-yes">○</span>可留 <span class="hl-caution">△</span>謹慎 <span class="hl-no">✕</span>不留</span>';
+  // 突破買排行標籤 (user 2026-12-26): text pill （🔥連續突破買）
+  // truncated stock names （晶心科->晶…); pink solid circle instead —
+  // 🔥 inside = 連續突破買, plain pink circle = 突破買. Distinct from
+  // the hollow red ○ hold symbol right after it. Full text in
+  // title/aria; detail page keeps its text badge.
+  function breakoutBadgeHtml(streak) {
+    const label = streak ? '連續突破買' : '突破買';
+    return '<span class="bk-badge' + (streak ? ' streak' : '') + '" role="img" aria-label="' + label +
+      '" title="' + label + '">' + (streak ? '🔥' : '') + '</span>';
+  }
+  // Latest true 突破買 streak flag for 開口多 rows (null = no 突破買).
+  function breakoutStreakFor(code) {
+    if (!code || !feedDisplay() || !S.feed.signalsByCode) return null;
+    const e = S.feed.signalsByCode[code];
+    if (!e || !e.signals) return null;
+    const bk = e.signals.filter(x => x.attackBreakout && !x.gapFlip && x.type !== '開口翻多');
+    if (!bk.length) return null;
+    return !!bk.reduce((a, b) => (b.epochSec > a.epochSec ? b : a)).attackStreak;
+  }
+  const HOLD_LEGEND_HTML = '<span class="hold-legend"><span class="bk-badge bk-legend" aria-hidden="true"></span>突破買 <span class="bk-badge streak bk-legend" aria-hidden="true">🔥</span>連續突破買｜留單 <span class="hl-yes">○</span>可留 <span class="hl-caution">△</span>謹慎 <span class="hl-no">✕</span>不留</span>';
   function fillHoldBadges() {
     document.querySelectorAll('.s-hold-slot[data-hold-code]').forEach(el => {
       el.innerHTML = holdBadgeHtml(el.getAttribute('data-hold-code'), true);
@@ -1668,11 +1687,14 @@
     const chg = q && q.prevClose ? q.price - q.prevClose : null;
     const scoreHtml = scoreBadgeHtml(code);
     const trial = q && q.trialPrice != null && inTrialWindow(q) ? '<div class="s-code">試撮 ' + Fmt.price(q.trialPrice) + '</div>' : '';
+    // Ranking name (user 2026-12-26): full name up to 5 chars, longer
+    // names show first 5 only — never ellipsis-truncated mid-name.
+    const dispName = rank != null ? [...String(name || '')].slice(0, 5).join('') : name;
     return '<div class="stock-row" data-code="' + esc(code) + '" data-ex="' + esc(ex) + '">' +
       (rank != null ? '<div class="s-rank">' + rank + '</div>' : '') +
       // Low-R:R 「低」 tag: ranking rows only (rank != null); detail
       // peer rows reuse stockRowHtml without a rank and stay clean.
-      '<div class="s-main"><div class="s-name">' + (rank != null ? '<span class="s-lowrr-slot">' + lowRRTagHtml(code) + '</span>' : '') + '<span class="s-name-text">' + esc(name) + '</span>' + (opts.badgeHtml || '') + (opts.hold ? '<span class="s-hold-slot" data-hold-code="' + esc(code) + '">' + holdBadgeHtml(code, true) + '</span>' : '') + '</div><div class="s-code">' + esc(code) + (ex === 'otc' ? '・上櫃' : '') + (rank != null ? ' ' + volChgInlineHtml(code, q) : '') + '</div>' + (opts.subHtml || '') + trial + '</div>' +
+      '<div class="s-main"><div class="s-name">' + (rank != null ? '<span class="s-lowrr-slot">' + lowRRTagHtml(code) + '</span>' : '') + '<span class="s-name-text" title="' + esc(name) + '">' + esc(dispName) + '</span>' + (opts.badgeHtml || '') + (opts.hold ? '<span class="s-hold-slot" data-hold-code="' + esc(code) + '">' + holdBadgeHtml(code, true) + '</span>' : '') + '</div><div class="s-code">' + esc(code) + (ex === 'otc' ? '・上櫃' : '') + (rank != null ? ' ' + volChgInlineHtml(code, q) : '') + '</div>' + (opts.subHtml || '') + trial + '</div>' +
       (rank != null ? volChgHtml(code, q) : '') +
       '<div class="s-day">' + dayCandleHtml(code) + '</div>' +
       '<div class="s-mini">' + miniCanvasHtml(code, ex) + '</div>' +
@@ -1886,7 +1908,7 @@
           (list.length ? list.map((x, i) => {
             const since = x.sig.price > 0 && x.price > 0 ? (x.price / x.sig.price - 1) * 100 : null;
             return stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, {
-              gapPct: x.gap, hold: true, badgeHtml: '<span class="flip-badge">' + (x.sig.attackStreak ? '🔥連續突破買' : '突破買') + '</span>',
+              gapPct: x.gap, hold: true, badgeHtml: breakoutBadgeHtml(x.sig.attackStreak),
               subHtml: '<div class="s-code flip-sub">' + esc(x.sig.time || '') + ' @' + Fmt.price(x.sig.price) +
                 (since != null ? ' <span class="' + chgClass(since) + '">' + Fmt.pct(since) + '</span>' : '') + '</div>'
             });
@@ -1923,7 +1945,7 @@
       if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, gapByCode))) {
         el.innerHTML = gapHeadHtml +
           (list.length
-            ? list.slice(0, gapLimit).map((x, i) => stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, { gapPct: x.gap, hold: isLong, badgeHtml: isLong && feedFlipOf(x.r.code) ? '<span class="flip-badge">翻多</span>' : '' })).join('') + gapMoreHtml
+            ? list.slice(0, gapLimit).map((x, i) => stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, { gapPct: x.gap, hold: isLong, badgeHtml: isLong ? (breakoutStreakFor(x.r.code) != null ? breakoutBadgeHtml(breakoutStreakFor(x.r.code)) : (feedFlipOf(x.r.code) ? '<span class="flip-badge">翻多</span>' : '')) : '' })).join('') + gapMoreHtml
             : '<div class="loading">目前無符合（開口 ≥0.2%' +
               (isLong && gr.excludedLongVolume
                 ? '・量縮逾30%已排除 ' + gr.excludedLongVolume + ' 檔' : '') +
@@ -5602,7 +5624,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.171（2026-12-26）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.172（2026-12-26）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
