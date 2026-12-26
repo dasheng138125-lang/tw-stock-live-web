@@ -1688,7 +1688,7 @@
     const sweet = Math.abs(gap) >= D.GAP_SWEET_MIN_PCT && Math.abs(gap) <= D.GAP_SWEET_MAX_PCT;
     return '<div class="s-gap' + (sweet ? ' sweet' : '') + '" title="四分MA5與均價線開口' +
       (sweet ? '（0.4–1.5% 剛打開甜蜜帶）' : '') + '"><div class="g ' + (gap > 0 ? 'up' : 'down') + '">' +
-      (gap > 0 ? '+' : '') + gap.toFixed(2) + '%</div><div class="gl">開口' + (sweet ? '・甜蜜帶' : '') + '</div></div>';
+      (gap > 0 ? '+' : '') + gap.toFixed(2) + '%</div><div class="gl">開口' + (sweet ? '<span class="gl-sweet">・甜蜜帶</span>' : '') + '</div></div>';
   }
   // In-place ranking refresh (2026-12-23 optimization): the 30s quote
   // tick used to rebuild all rows' innerHTML (day candle + 3M mini +
@@ -1717,7 +1717,7 @@
         gapEl.className = 's-gap' + (sweet ? ' sweet' : '');
         const gEl = gapEl.querySelector('.g'), glEl = gapEl.querySelector('.gl');
         if (gEl) { gEl.textContent = (gap > 0 ? '+' : '') + gap.toFixed(2) + '%'; gEl.className = 'g ' + (gap > 0 ? 'up' : 'down'); }
-        if (glEl) glEl.textContent = '開口' + (sweet ? '・甜蜜帶' : '');
+        if (glEl) glEl.innerHTML = '開口' + (sweet ? '<span class="gl-sweet">・甜蜜帶</span>' : '');
       }
       const vc = row.querySelector('.s-volchg');
       if (vc) vc.outerHTML = volChgHtml(r.code, q);
@@ -5389,7 +5389,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.162（2026-12-26）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.163（2026-12-26）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

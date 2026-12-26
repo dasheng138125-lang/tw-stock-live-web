@@ -28,7 +28,7 @@
      price drops to row 2. Desktop layout below unchanged. */
   @media (max-width:1023px){
     #ranking-list .stock-row{display:grid;align-items:center;
-      grid-template-columns:20px minmax(110px,1fr) 18px 82px 68px;
+      grid-template-columns:20px minmax(110px,1fr) 18px 80px 70px;
       grid-template-rows:auto 23px 21px 24px;column-gap:6px;row-gap:0}
     #ranking-list .s-rank{grid-column:1;grid-row:1;width:auto;font-size:14px}
     #ranking-list .s-main{grid-column:2;grid-row:1;min-width:0}
@@ -43,14 +43,16 @@
       font-size:16.5px;font-weight:700;white-space:nowrap}
     #ranking-list .s-gap{grid-column:5;grid-row:3;min-width:0;display:flex;
       justify-content:flex-end;align-items:baseline;gap:3px;white-space:nowrap}
-    #ranking-list .s-gap .g{font-size:13.5px}
-    #ranking-list .s-gap .gl{font-size:10px;max-width:none}
+    #ranking-list .s-gap .g{font-size:13px;flex:0 0 auto}
+    #ranking-list .s-gap .gl{font-size:10px;max-width:none;flex:0 0 auto;overflow:visible}
+    #ranking-list .s-gap .gl-sweet{display:none}
+    #ranking-list .s-name:has(.flip-badge){white-space:normal;line-height:1.3}
     #ranking-list .s-score{grid-column:5;grid-row:4;min-width:0;text-align:right}
     #ranking-list .score-badge{min-width:40px;font-size:14px;padding:2px 7px}
     #ranking-list .rp-inline{grid-column:1/5;grid-row:2/5}
   }
   @media (max-width:430px){
-    #ranking-list .stock-row{grid-template-columns:18px minmax(104px,1fr) 16px 76px 66px;column-gap:5px}
+    #ranking-list .stock-row{grid-template-columns:18px minmax(104px,1fr) 16px 72px 70px;column-gap:5px}
     #ranking-list .s-name{font-size:16px}
   }
   .rp-legend{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--muted);padding:6px 4px 2px}
