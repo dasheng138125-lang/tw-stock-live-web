@@ -947,9 +947,10 @@
         ctx.moveTo(trailFrom != null ? xOf(trailFrom) : padL, yOf(trail));
         ctx.lineTo(w - padR, yOf(trail)); ctx.stroke();
         ctx.setLineDash([]);
-        // Label badge is drawn AFTER the latest-price tag (below) so
-        // the red price tag can never cover the trailing number;
-        // position also shifts left/up when the two would collide.
+        // Label badge is drawn at the very end of drawMinutes, AFTER
+        // volume bars and ALL signal marker chips, so no 觀察/買/賣
+        // chip can cover the trailing number (2026-12-26 欣興 3037:
+        // badge drawn before markers was occluded mid-text).
         trailBadge = { text: trailLabel + ' ' + fmtP(trail), y: yOf(trail) };
         canvas.setAttribute('data-trailing-stop', String(trail));
         canvas.setAttribute('data-trailing-source', trailSource);
@@ -968,31 +969,6 @@
     const tagW = ctx.measureText(tag).width + 8;
     ctx.beginPath(); ctx.roundRect(w - padR - tagW - 2, yOf(last) - 7, tagW, 14, 4); ctx.fill();
     ctx.fillStyle = '#fff'; ctx.fillText(tag, w - padR - tagW + 2, yOf(last) + 3);
-    // Trailing-stop label badge (drawn last, dark backing, collision-
-    // shifted away from the latest-price tag so the number stays
-    // readable at mobile width for every breakout stock).
-    if (trailBadge) {
-      ctx.font = 'bold 10px sans-serif';
-      const bw = ctx.measureText(trailBadge.text).width + 10;
-      let bx = w - padR - bw - 2;
-      let by = trailBadge.y - 16;
-      const tagX = w - padR - tagW - 2, tagY = yOf(last) - 7;
-      if (bx + bw > tagX && bx < tagX + tagW && by + 14 > tagY && by < tagY + 14) {
-        bx = Math.max(padL + 2, tagX - bw - 4);
-        if (bx + bw > tagX) by = tagY - 16;
-      }
-      by = Math.max(padT + 1, Math.min(by, padT + priceH - 15));
-      ctx.fillStyle = 'rgba(13,17,23,0.88)';
-      ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(bx, by, bw, 14, 4); else ctx.rect(bx, by, bw, 14);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(240,180,41,0.9)'; ctx.lineWidth = 0.8; ctx.stroke();
-      ctx.fillStyle = '#f0b429';
-      ctx.fillText(trailBadge.text, bx + 5, by + 10.5);
-      canvas.setAttribute('data-trailing-label', trailBadge.text);
-      canvas.setAttribute('data-trailing-label-x', String(Math.round(bx)));
-      canvas.setAttribute('data-trailing-label-y', String(Math.round(by)));
-    }
     // volume bars: direction = bar close vs previous bar close
     // (first bar vs prevClose, else its open); up red / down green /
     // flat gray, broker style. Scale = max 1-min volume, labeled
@@ -1158,6 +1134,49 @@
       const endScrub = () => { scrubbing = false; };
       canvas.addEventListener('pointerup', endScrub);
       canvas.addEventListener('pointercancel', endScrub);
+    }
+    // Trailing-stop label badge — TOPMOST layer in the price pane,
+    // drawn after volume bars, every signal marker chip and the
+    // crosshair, so nothing can occlude the number (2026-12-26
+    // 欣興 3037: gray 觀察 chip covered the badge mid-text, only
+    // 「移動…59.58」 readable). Dark backing badge; position also
+    // collision-shifts away from marker chips and the latest-price
+    // tag so it neither hides nor is hidden by them, for every
+    // breakout stock, not just 3037.
+    if (trailBadge) {
+      ctx.font = 'bold 10px sans-serif';
+      const bw = ctx.measureText(trailBadge.text).width + 10, bh = 14;
+      const obstacles = (canvas._markerChips || []).map(c => ({
+        left: c.left, top: c.top, right: c.left + c.width, bottom: c.top + c.height
+      }));
+      obstacles.push({ left: w - padR - tagW - 2, top: yOf(last) - 7,
+        right: w - padR - 2, bottom: yOf(last) + 7 });
+      const hit = (x, y) => obstacles.some(o =>
+        x < o.right && x + bw > o.left && y < o.bottom && y + bh > o.top);
+      const maxX = w - padR - bw - 2, minX = padL + 2;
+      const clampY = y => Math.max(padT + 1, Math.min(y, padT + priceH - bh - 1));
+      let bx = maxX, by = clampY(trailBadge.y - 16), placed = false;
+      // Prefer right-above the line, then right-below, then scan
+      // leftward / other rows for the first collision-free spot.
+      outer:
+      for (const dy of [-16, 2, -32, 18, -48, 34]) {
+        const cy = clampY(trailBadge.y + dy);
+        for (let cx = maxX; cx >= minX; cx -= 8) {
+          if (!hit(cx, cy)) { bx = cx; by = cy; placed = true; break outer; }
+        }
+      }
+      if (!placed) { bx = maxX; by = clampY(trailBadge.y - 16); }
+      ctx.fillStyle = 'rgba(13,17,23,0.92)';
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, 4); else ctx.rect(bx, by, bw, bh);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(240,180,41,0.95)'; ctx.lineWidth = 0.8; ctx.stroke();
+      ctx.fillStyle = '#f0b429';
+      ctx.fillText(trailBadge.text, bx + 5, by + 10.5);
+      canvas.setAttribute('data-trailing-label', trailBadge.text);
+      canvas.setAttribute('data-trailing-label-x', String(Math.round(bx)));
+      canvas.setAttribute('data-trailing-label-y', String(Math.round(by)));
+      canvas.setAttribute('data-trailing-label-overlaps', hit(bx, by) ? '1' : '0');
     }
     ctx.fillStyle = TEXT; ctx.font = '10px sans-serif';
     // hourly time labels, thinned so they never collide (APK thinTimeLabels)

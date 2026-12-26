@@ -24,4 +24,19 @@ check('flip merged -> no trailing line',!c.getAttribute('data-trailing-stop'));
 c=canvas(); sandbox.KChart.drawMinutes(c,points,100,{sessionStart:start,showMa5:true,markers:[{epochSec:start+3600,price:105,buy:true,attackBreakout:true}]});
 check('trailing label badge drawn with price', (c.getAttribute('data-trailing-label')||'').includes('移動停利 107.80'), c.getAttribute('data-trailing-label'));
 check('trailing label inside canvas', +c.getAttribute('data-trailing-label-x') >= 0 && +c.getAttribute('data-trailing-label-x') < 360);
+
+// 2026-12-26 欣興3037: gray 觀察 chip drawn after the badge covered
+// it mid-text. Badge must be topmost (drawn after marker labels)
+// and collision-shifted clear of marker chips.
+sandbox.IntradaySignals.layoutMarkerChips = a => a.map((_, i) => i === 0
+  ? {left:0, top:60, width:40, height:15}
+  : {left:230, top:0, width:70, height:80});
+c=canvas(); sandbox.KChart.drawMinutes(c,points,100,{sessionStart:start,showMa5:true,markers:[
+  {epochSec:start+3600,price:105,buy:true,attackBreakout:true},
+  {epochSec:start+7200,price:107,buy:true,gapWatch:true,rangeBound:true}]});
+check('badge clear of 觀察 chip (no overlap)', c.getAttribute('data-trailing-label-overlaps')==='0', c.getAttribute('data-trailing-label-x'));
+check('badge drawn after marker labels (topmost)',
+  c._texts.findIndex(t=>t.includes('移動停利')) > c._texts.lastIndexOf('觀察'),
+  JSON.stringify(c._texts));
+check('badge shifted left of chip', +c.getAttribute('data-trailing-label-x') < 200, c.getAttribute('data-trailing-label-x'));
 console.log(`\n${pass} pass, ${fail} fail`); process.exit(fail?1:0);
