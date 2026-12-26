@@ -81,6 +81,9 @@ jobs:
           # LINE 加重提醒 push (secrets only; missing = safe skip in scan)
           LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
           LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
+          # 互動盯股 webhook (unset secrets = feature off)
+          LINE_WATCH_URL: ${{ secrets.LINE_WATCH_URL }}
+          LINE_WATCH_KEY: ${{ secrets.LINE_WATCH_KEY }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

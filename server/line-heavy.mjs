@@ -141,7 +141,7 @@ export function applyMarks(ledger, today, plan) {
   for (const h of plan.markCapped) day.capped[h.code] = h.triggerEpoch;
 }
 
-export function formatMessage(h) {
+export function formatMessage(h, opts = {}) {
   // Attack multiple: prefer the reason's 量比 (bar vs baseline as the
   // user reads it in the signal list); volMult on merged markers can
   // be <1 and would mislead. Unknown -> 連續攻擊量 wording.
@@ -155,8 +155,12 @@ export function formatMessage(h) {
   parts.push(mult != null ? '攻擊量 ' + mult.toFixed(1) + ' 倍' : '連續攻擊量');
   if (h.gapPct != null) parts.push('開口 ' + (h.gapPct >= 0 ? '+' : '') + h.gapPct.toFixed(2) + '%');
   if (h.score != null) parts.push('分數 ' + h.score);
+  // 互動盯股 line only when webhook receiver is live (env flag);
+  // inviting replies before then would strand the user.
+  const watchLine = opts.watchEnabled
+    ? '\n要買入並特別盯這檔，請回覆股號代碼：' + h.code : '';
   return '🔴加重提醒｜' + h.name + ' ' + h.code + '\n' + parts.join('・') + '\n' +
-    SITE_URL + '?code=' + h.code + '\n虛擬訊號・非投資建議';
+    SITE_URL + '?code=' + h.code + watchLine + '\n虛擬訊號・非投資建議';
 }
 
 export async function sendLine(text, { token, userId, fetchImpl }) {
@@ -202,7 +206,8 @@ export async function processHeavyPush({ feed, state, today, nowSec, env, fetchI
   const sent = [];
   for (const h of plan.toSend) {
     try {
-      await sendLine(formatMessage(h), { token, userId, fetchImpl });
+      await sendLine(formatMessage(h, { watchEnabled: !!(env && env.LINE_WATCH_URL) }),
+        { token, userId, fetchImpl });
       day.sent[h.code] = { time: h.time, price: h.price, triggerEpoch: h.triggerEpoch, sentEpoch: nowSec };
       delete day.failed[h.code];
       const month = today.slice(0, 7);

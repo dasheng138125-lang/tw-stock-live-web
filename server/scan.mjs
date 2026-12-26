@@ -17,6 +17,7 @@ import { execFileSync } from 'node:child_process';
 import { loadEngines, flushLocalStorage, WEB_DIR, STATE_DIR } from './loader.mjs';
 import { createPaperValidation } from './paper-validation.mjs';
 import { processHeavyPush } from './line-heavy.mjs';
+import { processWatchPush, fetchWatchlist } from './line-watch.mjs';
 
 const E = loadEngines();
 const { TT, D } = E;
@@ -931,6 +932,15 @@ async function main() {
             await processHeavyPush({ feed, state: st, today, nowSec: nowSec(),
               env: process.env, log, persist: () => saveState(st) });
           } catch (e) { log('line-heavy failed: ' + e.message); }
+          // 互動盯股：only when webhook worker configured (env set);
+          // absent env = feature off, zero behaviour change.
+          if (process.env.LINE_WATCH_URL && process.env.LINE_WATCH_KEY) {
+            try {
+              const watchlist = await fetchWatchlist({ env: process.env, today });
+              await processWatchPush({ feed, state: st, today, nowSec: nowSec(),
+                env: process.env, log, persist: () => saveState(st), watchlist });
+            } catch (e) { log('line-watch failed: ' + e.message); }
+          }
         }
         mark('tail');
         st.lastFeedAt = nowSec();
