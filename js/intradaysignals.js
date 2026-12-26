@@ -1627,12 +1627,35 @@
     return { list, fresh, notify, removed };
   }
 
+  // One stock, one truth (user 2026-12-26 南電 8046): ranking rows,
+  // 突破買排行, 加重提醒, LINE and the penguin all read the server
+  // feed signals (causal replay: each signal as first seen live).
+  // The detail page used to recompute locally with compute() over
+  // the full day — hindsight rewrites history (南電 feed 突破買
+  // 10:48@442.5 vanished locally, a ~11:52 one appeared instead).
+  // Detail markers/list/trailing anchor must therefore come from
+  // the feed whenever the feed is displayed, the stock is in it,
+  // and the chart session is the feed's date. Returns null when
+  // local recompute is the fallback (no feed / stock not in feed /
+  // different session date on screen).
+  function detailFeedSignals(feed, code, sessDateIso) {
+    if (!feed || !feed.signalsByCode || !code || !sessDateIso) return null;
+    if (feed.date !== sessDateIso) return null;
+    const e = feed.signalsByCode[String(code).toUpperCase()];
+    if (!e || !Array.isArray(e.signals)) return null;
+    return e.signals.filter(s => s && isFinite(s.epochSec))
+      .slice().sort((a, b) => a.epochSec - b.epochSec);
+  }
+  function isBreakoutBuySignal(s) {
+    return !!(s && s.attackBreakout && !s.gapFlip && s.type !== '開口翻多');
+  }
+
   function describe(m, indexMode, hm) {
     const side = indexMode ? (m.buy ? '轉強' : '轉弱') : (m.buy ? '買點' : '賣點');
     return hm + ' ' + side + '・' + m.type + '・價 ' + fmtPrice(m.price) + '・' + m.reason;
   }
 
-  const api = { BUCKET_SEC, compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, gapLongEntry, gapLongEntryInfo, isHeavyTech, isEtfCode, HEAVY_TECH8, GAP_LONG_MIN_PCT, HEAVY_MIN_VOL_RATIO, GAP_LONG_ENTRY_WINDOW_SEC, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, applyGapLane, applyGapFlip, applyAttackBreakout, attackBarFlags, layoutMarkerChips, describe, fmtPrice, fmtMult, paceFractionAtMinute, EARLY_ATTACK_RATIO, EARLY_SELL_ENABLED,
+  const api = { BUCKET_SEC, compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, gapLongEntry, gapLongEntryInfo, isHeavyTech, isEtfCode, HEAVY_TECH8, GAP_LONG_MIN_PCT, HEAVY_MIN_VOL_RATIO, GAP_LONG_ENTRY_WINDOW_SEC, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, applyGapLane, applyGapFlip, applyAttackBreakout, attackBarFlags, layoutMarkerChips, describe, detailFeedSignals, isBreakoutBuySignal, fmtPrice, fmtMult, paceFractionAtMinute, EARLY_ATTACK_RATIO, EARLY_SELL_ENABLED,
     WHIPSAW_SEC, WHIPSAW_VOL_MULT, WHIPSAW_VWAP_DIST, RANGE_PCT_MAX, RANGE_VWAP_DIST, BREAKOUT_BEYOND, UPGRADE_WINDOW_SEC, UPGRADE_MOVE, MA_CONFIRM_SEC, EARLY_END_SEC, EARLY_HANDOFF_SEC, EARLY_TYPES, GAP_EXPAND_PCT, GAP_REARM_PCT, GAP_FLAT_MIN_PCT, GAP_NEAR_HIGH_PP, GAP_EXPAND_TYPE, GAP_EXIT_TYPE, GAP_WATCH_TYPE, PULLBACK_TYPE, GAP_FLIP_TYPE, GAP_FLIP_NEG_PCT, GAP_FLIP_CONFIRM_PCT, ATTACK_BREAKOUT_TYPE, ATTACK_VOL_RATIO, ATTACK_CONSOL_BARS, GAP_WATCH_PEAK_FRAC, GAP_EXIT_PEAK_FRAC, GAP_EXIT_MAX_PCT, rangeThresholdPct, VWAP_CROSS_TYPES, PRICE_CROSS_TYPES, MA_CROSS_TYPES, BREAKOUT_TYPES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.IntradaySignals = api;

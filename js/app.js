@@ -315,11 +315,26 @@
     const sessPts = sess.points;
     let signals = [];
     if (show && sessPts.length >= 10 && window.IntradaySignals) {
-      // Denominator resolved against the displayed session date so a
-      // previous-day chart keeps its 搶買 marker (see prevDayVolumeLotsOf).
-      const pdv = typeof opts.prevDayVolumeLotsOf === 'function'
-        ? opts.prevDayVolumeLotsOf(sess.dateIso) : opts.prevDayVolumeLots;
-      signals = window.IntradaySignals.compute(sessPts, sess.start, { prevClose, earlyLane: true, gapLane: true, prevDayVolumeLots: pdv });
+      // One stock, one truth (user 2026-12-26 南電 8046: ranking row
+      // 突破買 10:48@442.5 but detail chart showed ~11:52): when the
+      // server feed is displayed and this stock/session is in it,
+      // detail markers, the signal list and the trailing-stop anchor
+      // all use the feed signals — identical time/price to the
+      // ranking row, 突破買排行 and 加重提醒. Local full-day
+      // recompute (hindsight; later bars rewrite earlier signals)
+      // is only the fallback when there is no matching feed entry.
+      const feedSigs = (!opts.indexMode && opts.detailCode && feedDisplay())
+        ? window.IntradaySignals.detailFeedSignals(S.feed, opts.detailCode, sess.dateIso)
+        : null;
+      if (feedSigs) {
+        signals = feedSigs;
+      } else {
+        // Denominator resolved against the displayed session date so a
+        // previous-day chart keeps its 搶買 marker (see prevDayVolumeLotsOf).
+        const pdv = typeof opts.prevDayVolumeLotsOf === 'function'
+          ? opts.prevDayVolumeLotsOf(sess.dateIso) : opts.prevDayVolumeLots;
+        signals = window.IntradaySignals.compute(sessPts, sess.start, { prevClose, earlyLane: true, gapLane: true, prevDayVolumeLots: pdv });
+      }
     }
     const chartMarkers = (!opts.indexMode && !showGrayBuyPref())
       ? signals.filter(m => !isGrayBuyMarker(m)) : signals;
@@ -4923,7 +4938,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     const renderDetailMinutes = (points, dateIso) => {
       const mc = $('minutes-canvas');
       if (!mc) return;
-      renderMinutesWithSignals(mc, points, q ? q.prevClose : null, { listEl: $('sig-list'), listKey: d.code, prevDayVolumeLotsOf: iso => prevDayVolumeLotsOf(d.code, iso) });
+      renderMinutesWithSignals(mc, points, q ? q.prevClose : null, { listEl: $('sig-list'), listKey: d.code, detailCode: d.code, prevDayVolumeLotsOf: iso => prevDayVolumeLotsOf(d.code, iso) });
       const note = $('minutes-note');
       if (note) {
         note.textContent = points && points.length
@@ -5514,7 +5529,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js').then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.168（2026-12-26）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.169（2026-12-26）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
@@ -5734,7 +5749,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       if (S.detail && S.detail.kind === 'tw') {
         const cur = MinuteStore.latest(S.detail.code);
         const mc = $('minutes-canvas');
-        if (cur && mc) renderMinutesWithSignals(mc, cur.points, (quoteOf(S.detail.code) || {}).prevClose, { listEl: $('sig-list'), listKey: S.detail.code, prevDayVolumeLotsOf: iso => prevDayVolumeLotsOf(S.detail.code, iso) });
+        if (cur && mc) renderMinutesWithSignals(mc, cur.points, (quoteOf(S.detail.code) || {}).prevClose, { listEl: $('sig-list'), listKey: S.detail.code, detailCode: S.detail.code, prevDayVolumeLotsOf: iso => prevDayVolumeLotsOf(S.detail.code, iso) });
       }
     }, 250);
   });
