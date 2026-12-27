@@ -56,6 +56,43 @@
     // draw: {shape:'poly'|'curve'|'lines', pts:[{i,p}], lines:[[{i,p},{i,p}]]}
     // emitted as back-offset from last bar so chart can map any bar count.
     const bp = q => ({ back: n - 1 - q.i, p: q.p });
+    // 未來投影 (user 2026-12-27): dashed path in the chart's future
+    // zone showing what price must reach for the pattern to complete
+    // (形成中 -> 成立價=頸線) or the measured-move target once broken
+    // (頸線±形態高度). Condition illustration, NOT a forecast.
+    function projection(name, dir, level, status, draw) {
+      const pts = (draw && draw.pts) || [];
+      const extreme = pts.length
+        ? (dir > 0 ? Math.min(...pts.map(q => q.p)) : Math.max(...pts.map(q => q.p)))
+        : level;
+      const height = Math.abs(level - extreme) || Math.abs(level) * 0.05;
+      const broken = status !== '形成中';
+      const target = level + dir * height;
+      let endPrice = broken ? target : level;
+      if (broken && dir > 0) endPrice = Math.max(endPrice, price * 1.005);
+      if (broken && dir < 0) endPrice = Math.min(endPrice, price * 0.995);
+      const FUT = 10; // future bars spanned by the projection
+      const arc = /圓弧|杯柄/.test(name), hs = /頭肩/.test(name);
+      const conv = /三角|楔形|旗/.test(name);
+      const out = [];
+      for (let s = 0; s <= 20; s++) {
+        const t = s / 20;
+        let f; // progress price -> endPrice
+        if (arc) f = Math.pow(t, 1.55); // arc keeps curving up to rim
+        else if (conv) f = t < 0.55 ? 0.12 * t : 0.066 + 0.934 * Math.pow((t - 0.55) / 0.45, 1.3);
+        else f = Math.pow(t, 1.2);
+        let p = price + (endPrice - price) * f;
+        if (hs && !broken) p -= dir * height * 0.10 * Math.sin(Math.PI * Math.min(1, t * 1.4)); // right-shoulder dip first
+        else if (!arc && !conv) p -= dir * height * 0.04 * Math.sin(Math.PI * t); // small pullback en route
+        if (conv) p += dir * height * 0.05 * Math.sin(t * Math.PI * 3) * (1 - t); // narrowing swings
+        out.push({ fwd: +(t * FUT).toFixed(2), p });
+      }
+      out[out.length - 1].p = endPrice;
+      return { pts: out, futureBars: FUT, broken,
+        confirmPrice: level, targetPrice: broken ? endPrice : target,
+        measuredTarget: target, height, endPrice,
+        label: (broken ? '目標 ' : '成立價 ') };
+    }
     function add(name, dir, simRaw, level, startI, note, draw) {
       const sim = simRaw - 8; // calibration: raw geometric scores run hot
       if (!(sim >= MIN_SIM) || !(level > 0)) return;
@@ -73,6 +110,7 @@
       }
       found.push({ name, dir, sim: Math.round(clamp(sim, MIN_SIM, 98)), level,
         status, bars: n - 1 - startI, note: note || '',
+        projection: projection(name, dir, level, status, draw),
         draw: draw ? { shape: draw.shape || 'poly',
           pts: (draw.pts || []).map(bp),
           lines: (draw.lines || []).map(l => l.map(bp)) } : null });

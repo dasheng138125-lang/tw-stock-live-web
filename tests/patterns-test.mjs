@@ -72,7 +72,7 @@ check('最多2個', r.length <= 2);
 // wiring
 check('app.js 接形態行', app.includes('Patterns.detect') && app.includes('形態'));
 check('index 載入 patterns.js', idx.includes('js/patterns.js'));
-check('版本 v1.1.178', app.includes('v1.1.178'));
+check('版本 v1.1.179', app.includes('v1.1.179'));
 // 門檻70: imperfect double bottom (lows 3.4% apart, sim~64) must NOT show
 const weak = gen([[0,120],[20,100],[35,112],[50,103.4],[62,108]], 63);
 check('相似度<70不顯示(弱雙重底)', !has(weak, '雙重底'), show(weak));
@@ -86,5 +86,32 @@ check('圖上描繪細線1.3半透明', chartSrc.includes('patternOverlay') && c
   chartSrc.includes('data-pattern'));
 check('app只在日K傳形態', app.includes("kPeriod === 'day' ? patternOverlayFor") &&
   app.includes("homePeriod === 'day' ? patternOverlayFor"));
+// 未來投影: forming 圓弧底 -> 成立價=頸線, path ends at neckline
+const arc = P.detect(parabola(1)).find(f => f.name === '圓弧底');
+check('投影圓弧底形成中成立價=頸線', arc && arc.projection && !arc.projection.broken &&
+  Math.abs(arc.projection.endPrice - arc.level) < 1e-9 &&
+  Math.abs(arc.projection.confirmPrice - arc.level) < 1e-9 &&
+  arc.projection.label.includes('成立價') &&
+  arc.projection.pts[arc.projection.pts.length - 1].p === arc.level &&
+  arc.projection.pts[0].fwd === 0 && arc.projection.pts.at(-1).fwd === arc.projection.futureBars,
+  JSON.stringify(arc && arc.projection));
+// 已突破雙重底: price just above neckline 112 -> 目標=頸線+高度(112-100=12)=124
+const brk = P.detect(gen([[0,120],[20,100],[35,112],[50,100.5],[60,113.5]], 61))
+  .find(f => f.name === '雙重底');
+check('投影已突破目標=頸線+高度', brk && brk.projection.broken &&
+  Math.abs(brk.projection.measuredTarget - (brk.level + brk.projection.height)) < 1e-9 &&
+  brk.projection.endPrice >= brk.level + brk.projection.height - 1e-9 &&
+  brk.projection.label.includes('目標'), JSON.stringify(brk));
+// 看跌鏡像: 雙重頂形成中成立價=頸線, 投影向下
+const bear = P.detect(gen([[0,80],[20,100],[35,88],[50,99.5],[62,92]], 63))
+  .find(f => f.name === '雙重頂');
+check('投影看跌鏡像向下至頸線', bear && bear.dir < 0 && !bear.projection.broken &&
+  Math.abs(bear.projection.endPrice - bear.level) < 1e-9 &&
+  bear.projection.pts.at(-1).p < bear.projection.pts[0].p, JSON.stringify(bear));
+// chart future zone wiring
+check('圖未來區+投影虛線接線', chartSrc.includes('data-future-zone') &&
+  chartSrc.includes('data-pattern-projection') && chartSrc.includes('未來') &&
+  chartSrc.includes('setLineDash([5, 4])'));
+check('app註明投影非預測', app.includes('虛線投影為成立條件示意非預測'));
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

@@ -4626,7 +4626,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     let list = [];
     try { list = window.Patterns.detect(bars); } catch (_) { return ''; }
     if (!list.length) return '';
-    return '<div class="pattern-line" title="形態參考・相似度為幾何契合度非勝率・非投資建議">形態 ' +
+    return '<div class="pattern-line" title="形態參考・相似度為幾何契合度非勝率・虛線投影為成立條件示意非預測・非投資建議">形態 ' +
       list.map(f => '<span class="pat-tag ' + (f.dir > 0 ? 'pat-bull' : 'pat-bear') + '">' +
         esc(f.name) + ' ' + f.sim + '%・' + esc(f.status) +
         '・' + (f.dir > 0 ? '突破' : '跌破') + Fmt.price(f.level) + '</span>').join(' ') + '</div>';
@@ -5707,7 +5707,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.178（2026-12-27）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.179（2026-12-27）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

@@ -277,8 +277,14 @@
       const subH = h - mainH - 18;
       const start = Math.max(0, viewEnd - viewCount);
       const end = Math.min(bars.length, viewEnd);
-      const slot = (w - padL - padR) / Math.max(1, end - start);
-      return { w, h, padL, padR, padT, mainH, subH, start, end, slot, subTop: padT + mainH + 6 };
+      // 未來投影區 (user 2026-12-27): reserve ~15% width right of the
+      // last bar only when a pattern projection is shown at the right
+      // edge; no pattern / panned back = original layout, no shrink.
+      const pat0 = patternOverlay && patternOverlay[0];
+      const future = (pat0 && pat0.projection && end >= bars.length)
+        ? Math.max(7, Math.round((end - start) * 0.16)) : 0;
+      const slot = (w - padL - padR) / Math.max(1, end - start + future);
+      return { w, h, padL, padR, padT, mainH, subH, start, end, slot, future, subTop: padT + mainH + 6 };
     }
 
     function draw() {
@@ -322,6 +328,12 @@
         if (targetPrice != null && isFinite(targetPrice)) { hi = Math.max(hi, targetPrice); lo = Math.min(lo, targetPrice); }
         if (stopPrice != null && isFinite(stopPrice)) { hi = Math.max(hi, stopPrice); lo = Math.min(lo, stopPrice); }
       }
+      // pattern 成立價/目標 must be visible in the future zone
+      const patR = patternOverlay && patternOverlay[0];
+      if (patR && m.future) {
+        hi = Math.max(hi, patR.level, patR.projection.endPrice);
+        lo = Math.min(lo, patR.level, patR.projection.endPrice);
+      }
       const pad = (hi - lo) * 0.06 || 1;
       hi += pad; lo -= pad;
       const yOf = v => m.padT + (hi - v) / (hi - lo) * m.mainH;
@@ -335,6 +347,21 @@
         ctx.strokeStyle = GRID; ctx.beginPath(); ctx.moveTo(m.padL, y); ctx.lineTo(w - m.padR, y); ctx.stroke();
         ctx.fillStyle = TEXT; ctx.fillText(fmtP(v), w - m.padR + 4, y + 3);
       }
+
+      // 未來區淡底色 + 分隔虛線 + 「未來」小字 (projection zone,
+      // clearly not real candles)
+      if (m.future) {
+        const fx = xOf(bars.length - 1) + m.slot / 2;
+        ctx.fillStyle = 'rgba(240,180,41,0.045)';
+        ctx.fillRect(fx, m.padT, w - m.padR - fx, m.mainH);
+        ctx.strokeStyle = 'rgba(240,180,41,0.35)'; ctx.lineWidth = 1;
+        ctx.setLineDash([3, 4]);
+        ctx.beginPath(); ctx.moveTo(fx, m.padT); ctx.lineTo(fx, m.padT + m.mainH); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(240,180,41,0.75)'; ctx.font = '9px sans-serif';
+        ctx.fillText('未來', fx + 3, m.padT + 10);
+        if (canvas.setAttribute) canvas.setAttribute('data-future-zone', String(m.future));
+      } else if (canvas.removeAttribute) canvas.removeAttribute('data-future-zone');
 
       // Bollinger band
       ctx.strokeStyle = BOLL_COLOR; ctx.lineWidth = 1;
@@ -499,6 +526,34 @@
             ctx.strokeStyle = 'rgba(' + col + ',0.9)'; ctx.lineWidth = 1.1; ctx.stroke();
           }
         }
+        // 未來投影虛線: from last close through the future zone to
+        // 成立價 (forming) / 量測目標 (broken); thin dashed, end dot.
+        if (pat.projection && m.future) {
+          const pp = pat.projection.pts;
+          const PX = q => xOf(bars.length - 1 + q.fwd * (m.future / pat.projection.futureBars));
+          ctx.strokeStyle = 'rgba(' + col + ',0.9)'; ctx.lineWidth = 1.3;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath(); ctx.moveTo(PX(pp[0]), yOf(pp[0].p));
+          for (let i = 1; i < pp.length - 1; i++) {
+            const mx = (PX(pp[i]) + PX(pp[i + 1])) / 2, my = (yOf(pp[i].p) + yOf(pp[i + 1].p)) / 2;
+            ctx.quadraticCurveTo(PX(pp[i]), yOf(pp[i].p), mx, my);
+          }
+          const lastP = pp[pp.length - 1];
+          ctx.lineTo(PX(lastP), yOf(lastP.p)); ctx.stroke(); ctx.setLineDash([]);
+          // end dot + small arrowhead along final direction
+          const ex = PX(lastP), ey = yOf(lastP.p);
+          const pvP = pp[pp.length - 3];
+          const ang = Math.atan2(ey - yOf(pvP.p), ex - PX(pvP));
+          ctx.fillStyle = 'rgba(' + col + ',0.95)';
+          ctx.beginPath(); ctx.arc(ex, ey, 2.6, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(ex + Math.cos(ang) * 7, ey + Math.sin(ang) * 7);
+          ctx.lineTo(ex + Math.cos(ang + 2.5) * 6, ey + Math.sin(ang + 2.5) * 6);
+          ctx.lineTo(ex + Math.cos(ang - 2.5) * 6, ey + Math.sin(ang - 2.5) * 6);
+          ctx.closePath(); ctx.fill();
+          if (canvas.setAttribute) canvas.setAttribute('data-pattern-projection',
+            pat.projection.label.trim() + ' ' + fmtP(pat.projection.endPrice));
+        } else if (canvas.removeAttribute) canvas.removeAttribute('data-pattern-projection');
         ctx.restore();
         // label chip: try neckline-right above/below, then corners,
         // avoiding stop/target label rows (labelYs)
@@ -516,7 +571,8 @@
         ];
         let spot = cands.find(c => c.y >= m.padT && c.y + 14 <= m.padT + m.mainH &&
           !labelYs.some(used => Math.abs(c.y + 10 - used) < 14)) || cands[2];
-        spot = { x: Math.max(m.padL + 2, Math.min(w - m.padR - tw - 2, spot.x)),
+        const chipMaxX = m.future ? xOf(bars.length - 1) - tw + 2 : w - m.padR - tw - 2;
+        spot = { x: Math.max(m.padL + 2, Math.min(chipMaxX, spot.x)),
                  y: Math.max(m.padT + 2, Math.min(m.padT + m.mainH - 16, spot.y)) };
         ctx.fillStyle = 'rgba(13,17,23,0.8)';
         ctx.beginPath();
@@ -525,6 +581,32 @@
         ctx.strokeStyle = 'rgba(' + col + ',0.7)'; ctx.lineWidth = 1; ctx.stroke();
         ctx.fillStyle = pat.dir > 0 ? '#ffb3ab' : '#8ff0c0';
         ctx.fillText(text, spot.x + 5, spot.y + 10.5);
+        // 成立價/目標 label at projection end, inside future zone,
+        // offset away from end dot and stop/target label rows
+        if (pat.projection && m.future) {
+          const ptext = pat.projection.label + fmtP(pat.projection.endPrice);
+          ctx.font = 'bold 10px sans-serif';
+          const ptw = ctx.measureText(ptext).width + 10;
+          const ex = w - m.padR - 6;
+          const ey2 = yOf(pat.projection.endPrice);
+          let py = ey2 + (pat.dir > 0 ? -20 : 8);
+          if (py < m.padT + 12) py = ey2 + 8; // near top: label below line
+          if (py > m.padT + m.mainH - 16) py = ey2 - 20;
+          for (const used of labelYs) if (Math.abs(py + 10 - used) < 15) py = used + 6;
+          if (Math.abs(py - spot.y) < 16 && ex - ptw < spot.x + tw) py = spot.y + 18;
+          py = Math.max(m.padT + 2, Math.min(m.padT + m.mainH - 16, py));
+          // right-aligned to future-zone edge; on mobile the label is
+          // wider than the zone, so let it extend left (dark chip)
+          // instead of clipping at the price axis
+          const px = Math.max(m.padL + 2, ex - ptw);
+          ctx.fillStyle = 'rgba(13,17,23,0.85)';
+          ctx.beginPath();
+          if (ctx.roundRect) ctx.roundRect(px, py, ptw, 14, 4); else ctx.rect(px, py, ptw, 14);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(' + col + ',0.85)'; ctx.lineWidth = 1; ctx.stroke();
+          ctx.fillStyle = pat.dir > 0 ? '#ffb3ab' : '#8ff0c0';
+          ctx.fillText(ptext, px + 5, py + 10.5);
+        }
       }
 
       // Red/green prev-limit warning arrow on YESTERDAY's candle
