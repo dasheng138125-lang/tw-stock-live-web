@@ -249,7 +249,7 @@ canvas.mini-kbars.drawn { opacity: 1; }
 .dh-hold-badge { font-size: 13px; white-space: normal; }
 /* 大盤留單 badge right of period buttons (user 2026-12-26): wraps
    below the buttons on narrow screens instead of squeezing them. */
-#home-hold-badge { display: inline-flex; align-items: center; margin-left: auto; }
+#home-hold-badge { display: inline-flex; align-items: center; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; }
 .home-hold-badge { display: inline-flex; align-items: center; gap: 5px; margin-left: 0;
   font-size: 13px; white-space: normal; }
 .home-hold-badge .hold-reason { font-weight: 600; opacity: .85; }
@@ -838,3 +838,10 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
   .stock-row:has(.s-hold-slot) .s-main { flex-basis: 118px; min-width: 114px; }
   .stock-row:has(.s-hold-slot) .s-name { font-size: 12.5px; }
 }
+/* 形態學標示 (user 2026-12-27): red bullish / green bearish tags. */
+.pattern-line { margin-top: 6px; font-size: 13px; font-weight: 700; color: var(--muted);
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pat-tag { border: 1px solid; border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+.pat-bull { color: #ff6b6b; border-color: rgba(248,81,73,.65); background: rgba(248,81,73,.12); }
+.pat-bear { color: #3fb950; border-color: rgba(63,185,80,.65); background: rgba(63,185,80,.12); }
+.home-pattern { margin-top: 0; margin-left: 8px; }

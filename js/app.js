@@ -407,7 +407,8 @@
     el.innerHTML = '<span class="hold-badge home-hold-badge ' + cls + '" title="' + esc(title) + '">' +
       '大盤留單 ' + holdSymSvg(r.level) +
       (r.score != null ? '<span class="home-hold-score">' + r.score + '分</span>' : '') +
-      '<span class="hold-reason">' + esc(r.reason) + '</span></span>';
+      '<span class="hold-reason">' + esc(r.reason) + '</span></span>' +
+      patternLineHtml(live).replace('pattern-line', 'pattern-line home-pattern');
   }
   const HOLD_LEGEND_HTML = '<span class="hold-legend"><span class="bk-badge bk-legend" aria-hidden="true"></span>突破買 <span class="bk-badge streak bk-legend" aria-hidden="true">🔥</span>連續突破買｜留單 <span class="hl-yes">' + holdSymSvg('yes') + '</span>可留 <span class="hl-caution">' + holdSymSvg('caution') + '</span>謹慎 <span class="hl-no">' + holdSymSvg('no') + '</span>不留</span>';
   const holdComputeTried = new Set();
@@ -4612,12 +4613,25 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     }
     return line;
   }
-  function verdictHtml(v) {
+  // 形態學標示 (user 2026-12-27): geometric pattern fit on daily bars,
+  // similarity is shape fit not win rate. Red bullish / green bearish.
+  function patternLineHtml(bars) {
+    if (!window.Patterns || !bars || bars.length < 30) return '';
+    let list = [];
+    try { list = window.Patterns.detect(bars); } catch (_) { return ''; }
+    if (!list.length) return '';
+    return '<div class="pattern-line" title="形態參考・相似度為幾何契合度非勝率・非投資建議">形態 ' +
+      list.map(f => '<span class="pat-tag ' + (f.dir > 0 ? 'pat-bull' : 'pat-bear') + '">' +
+        esc(f.name) + ' ' + f.sim + '%・' + esc(f.status) +
+        '・' + (f.dir > 0 ? '突破' : '跌破') + Fmt.price(f.level) + '</span>').join(' ') + '</div>';
+  }
+  function verdictHtml(v, bars) {
     if (!v) return '<div class="loading">線型評比計算中…</div>';
     // APK 簡潔 default: two clean lines + advice; detail behind a tap.
     let html = '<div class="verdict-head">' + esc(v.pattern) + '<span class="rating ' + ratingClass(v.ratingLevel) + '">' + esc(v.rating) + '</span></div>';
     html += '<div class="combine-line">' + esc(v.lineOpportunity) + '</div>';
     html += '<div class="combine-line">' + combineLineHtml(v) + '</div>';
+    html += patternLineHtml(bars);
     const a = v.priceAdvice;
     if (a) {
       const sugCls = (a.category === 'BUY' || a.category === 'POSITION') ? 'up' : (a.category === 'WAIT' ? 'flat' : 'down');
@@ -4936,7 +4950,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       '<button class="chip-btn" id="chart-reset">重置縮放</button></div>' +
       '<div class="note" id="k-levels-note">紅漲綠跌・虛擬參考</div></div>';
     // verdict + score
-    sideHtml += '<div class="card"><div class="card-head"><h2>老王線型評比</h2><span class="muted">十日線一條線判讀</span></div>' + verdictHtml(c.verdict) + '</div>';
+    sideHtml += '<div class="card"><div class="card-head"><h2>老王線型評比</h2><span class="muted">十日線一條線判讀</span></div>' + verdictHtml(c.verdict, c.liveBars || c.bars) + '</div>';
     sideHtml += '<div class="card">' + scoreCardHtml('多空評分（0–100）', c.score, c.dataDate) +
       '<div class="note">線型趨勢 40＋量能 20＋籌碼 20＋動能 20。' + (c.chips && c.chips.tier === 'INSUFFICIENT' ? '籌碼資料不足，以中性計（不猜測）。' : '') + '虛擬參考，非投資建議。</div></div>';
     // 法人近20日（無資料時不顯示空卡）
@@ -5401,7 +5415,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
           '<canvas class="chart" id="k-canvas"></canvas><div class="ohlc-readout" id="ohlc-readout"></div></div>';
         const idxSide = $('index-side');
         if (idxSide) idxSide.innerHTML =
-          '<div class="card"><div class="card-head"><h2>老王線型評比（指數）</h2></div>' + verdictHtml(verdict) + '</div>' +
+          '<div class="card"><div class="card-head"><h2>老王線型評比（指數）</h2></div>' + verdictHtml(verdict, liveBars) + '</div>' +
           '<div class="card">' + scoreCardHtml('大盤多空評分（0–100）', score, liveBars.length ? liveBars[liveBars.length - 1].date : null) + '</div>';
         S.chart = window.KChart.create($('k-canvas'), {
           onSelect: bar => { $('ohlc-readout').innerHTML = '<b>' + Fmt.dateSlash(bar.date) + '</b> 開 <b>' + Fmt.price(bar.open) + '</b> 高 <b>' + Fmt.price(bar.high) + '</b> 低 <b>' + Fmt.price(bar.low) + '</b> 收 <b>' + Fmt.price(bar.close) + '</b>' + barStateSuffix(bar); }
@@ -5440,7 +5454,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
             '<canvas class="chart" id="k-canvas"></canvas><div class="ohlc-readout" id="ohlc-readout"></div></div>';
           const otcSide = $('index-side');
           if (otcSide) otcSide.innerHTML =
-            '<div class="card"><div class="card-head"><h2>老王線型評比（指數）</h2></div>' + verdictHtml(verdict) + '</div>' +
+            '<div class="card"><div class="card-head"><h2>老王線型評比（指數）</h2></div>' + verdictHtml(verdict, liveBars) + '</div>' +
             '<div class="card">' + scoreCardHtml('櫃買多空評分（0–100）', score, liveBars[liveBars.length - 1].date) + '</div>';
           S.chart = window.KChart.create($('k-canvas'), {
             onSelect: bar => { $('ohlc-readout').innerHTML = '<b>' + Fmt.dateSlash(bar.date) + '</b> 開 <b>' + Fmt.price(bar.open) + '</b> 高 <b>' + Fmt.price(bar.high) + '</b> 低 <b>' + Fmt.price(bar.low) + '</b> 收 <b>' + Fmt.price(bar.close) + '</b>' + barStateSuffix(bar); }
@@ -5570,7 +5584,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       '<div class="note">美股日K來源：FinMind。紅漲綠跌（台股慣例）。</div></div>';
     const usSide = $('us-side');
     if (usSide) usSide.innerHTML =
-      '<div class="card"><div class="card-head"><h2>老王線型評比</h2></div>' + verdictHtml(verdict) + '</div>' +
+      '<div class="card"><div class="card-head"><h2>老王線型評比</h2></div>' + verdictHtml(verdict, bars) + '</div>' +
       '<div class="card">' + scoreCardHtml('多空評分（0–100）', score, bars[bars.length - 1].date) +
       '<div class="market-oneliner">' + esc(trendTxt) + '</div>' +
       '<div class="note">美股無三大法人籌碼資料，籌碼以中性計。虛擬參考，非投資建議。</div></div>';
@@ -5685,7 +5699,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.176（2026-12-26）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.177（2026-12-26）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
