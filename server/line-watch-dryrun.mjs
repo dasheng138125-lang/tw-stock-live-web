@@ -10,10 +10,18 @@ const feedPath = process.argv[2] || path.join(process.cwd(), 'data', 'live_feed.
 const code = process.argv[3] || '3037';
 const full = JSON.parse(fs.readFileSync(feedPath, 'utf8'));
 const entry = full.signalsByCode[code];
-const bk = (entry.signals || []).find(s => s.attackBreakout && s.attackStreak);
-const replyEpoch = bk.epochSec + 120; // user replies 2 min after push
+const bk = (entry.signals || []).find(s => s.attackBreakout && s.attackStreak)
+  || (entry.signals || []).find(s => s.gapLong) || (entry.signals || [])[0];
+// arg4 = reply HH:MM Taipei (for non-heavy 開口多股 simulation)
+const replyArg = process.argv[4];
+let replyEpoch = bk.epochSec + 120;
+if (replyArg) {
+  const [hh, mm] = replyArg.split(':').map(Number);
+  const dayStart0 = Math.floor((bk.epochSec + 8 * 3600) / 86400) * 86400 - 8 * 3600;
+  replyEpoch = dayStart0 + hh * 3600 + mm * 60;
+}
 const hm = e => new Date((e + 8 * 3600) * 1000).toISOString().slice(11, 16);
-console.log('simulate reply', code, entry.name, 'at', hm(replyEpoch), '(heavy', bk.time, '@' + bk.price + ')');
+console.log('simulate reply', code, entry.name, 'at', hm(replyEpoch), '(anchor signal', bk.time, bk.type || '', '@' + bk.price + ')');
 console.log('signals after reply:', (entry.signals || []).filter(s => s.epochSec > replyEpoch)
   .map(s => s.time + ' ' + s.type).join(' / ') || 'none');
 

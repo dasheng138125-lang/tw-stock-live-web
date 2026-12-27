@@ -1,5 +1,5 @@
 // 互動盯股 tests: triggers, dedupe, cap, heavy-only gate, message.
-import { watchTriggers, trailingLevel, processWatchPush, formatWatchMessage, WATCH_DAILY_CAP } from '../line-watch.mjs';
+import { watchTriggers, trailingLevel, processWatchPush, formatWatchMessage, WATCH_DAILY_CAP, WATCH_MAX } from '../line-watch.mjs';
 import { formatMessage, emptyLedger } from '../line-heavy.mjs';
 
 let pass = 0, fail = 0;
@@ -25,7 +25,7 @@ ok('gapExit fires', tg.some(t => t.kind === 'gapExit'));
 ok('trailing fires', tg.some(t => t.kind === 'trailing'));
 ok('pullback off by default', !tg.some(t => t.kind === 'pullback'));
 tg = watchTriggers({ entry, watch: { code: '3037', sinceEpoch: T0 + 60 }, nowSec: T0 + 1260, pullbackNotify: true });
-ok('pullback on with flag', tg.some(t => t.kind === 'pullback'));
+ok('breakout stock pullback never (2026-12-27)', !tg.some(t => t.kind === 'pullback'));
 // reply after the sell signal: no backfill
 tg = watchTriggers({ entry: { ...entry, price: 560 }, watch: { code: '3037', sinceEpoch: T0 + 700 }, nowSec: T0 + 760 });
 ok('no backfill before reply', tg.length === 0);
@@ -40,7 +40,23 @@ ok('heavy msg no watch line by default', !formatMessage({ name: '欣興', code: 
 ok('heavy msg watch line when enabled', formatMessage({ name: '欣興', code: '3037', time: '11:50', price: 548 }, { watchEnabled: true })
   .includes('請回覆股號代碼：3037'));
 
-// process: heavy-sent gate + dedupe + monthly ledger
+// no-breakout: pullback+gapExit only, NO trailing (2026-12-27 user)
+const nb = { name: '開口多股', price: 97,
+  signals: [
+    { epochSec: T0 + 300, time: '10:00', price: 99, pullback: true, reason: '回檔觀察' },
+    { epochSec: T0 + 600, time: '10:05', price: 97, gapExit: true, reason: '縮口賣' },
+  ],
+  bars5: [[100, 99, 99, T0, 10], [102, 100, 100, T0 + 300, 10], [97, 100, 100, T0 + 600, 10]] };
+ok('no-breakout trailingLevel null', trailingLevel(nb) === null);
+let tgw = watchTriggers({ entry: nb, watch: { code: '2383', sinceEpoch: T0 }, nowSec: T0 + 660 });
+ok('no-breakout pullback fires', tgw.some(t => t.kind === 'pullback'));
+ok('no-breakout gapExit fires', tgw.some(t => t.kind === 'gapExit'));
+ok('no-breakout NO trailing', !tgw.some(t => t.kind === 'trailing'));
+// with breakout: pullback does NOT fire even if flag on
+let tgb = watchTriggers({ entry, watch: { code: '3037', sinceEpoch: T0 + 60 }, nowSec: T0 + 1260, pullbackNotify: true });
+ok('breakout pullback not pushed', !tgb.some(t => t.kind === 'pullback'));
+
+// process: any code honored (2026-12-27) + dedupe + monthly ledger
 const feed = { date: '2026-12-24', signalsByCode: { '3037': entry, '9999': entry } };
 const state = { lineHeavy: emptyLedger() };
 state.lineHeavy.byDate['2026-12-24'] = { sent: { '3037': {} }, capped: {}, stale: {}, failed: {} };
@@ -49,12 +65,30 @@ const fetchImpl = async (url, opts) => { pushed.push(JSON.parse(opts.body).messa
 const env = { LINE_CHANNEL_ACCESS_TOKEN: 't', LINE_USER_ID: 'u' };
 let r = await processWatchPush({ feed, state, today: '2026-12-24', nowSec: T0 + 660, env, fetchImpl,
   watchlist: [{ code: '3037', sinceEpoch: T0 + 60 }, { code: '9999', sinceEpoch: T0 }] });
-ok('pushes gapExit+trailing only for heavy stock', r.sent.length === 2 && pushed.length === 2);
-ok('monthly ledger +2', state.lineHeavy.byMonth['2026-12'] === 2);
+ok('non-heavy code also honored (9999 same entry)', r.sent.length === 4 && pushed.length === 4);
+ok('monthly ledger +4', state.lineHeavy.byMonth['2026-12'] === 4);
 r = await processWatchPush({ feed, state, today: '2026-12-24', nowSec: T0 + 720, env, fetchImpl,
   watchlist: [{ code: '3037', sinceEpoch: T0 + 60 }] });
-ok('dedupe same kind same day', r.sent.length === 0 && pushed.length === 2);
-ok('cap constant', WATCH_DAILY_CAP === 5);
+ok('dedupe same kind same day', r.sent.length === 0 && pushed.length === 4);
+ok('cap constant', WATCH_DAILY_CAP === 5 && WATCH_MAX === 5);
+// not in pool: recorded, no push, no quota
+const st2 = { lineHeavy: emptyLedger() };
+st2.lineHeavy.byDate['2026-12-24'] = { sent: {}, capped: {}, stale: {}, failed: {} };
+let r2 = await processWatchPush({ feed, state: st2, today: '2026-12-24', nowSec: T0 + 660, env, fetchImpl,
+  watchlist: [{ code: '1234', sinceEpoch: T0 }] });
+ok('not-pool no push', r2.sent.length === 0 && r2.notPool.includes('1234') &&
+  st2.lineWatch.byDate['2026-12-24'].notPool['1234'] > 0);
+// watch list capped at 5 in scanner too
+const many = Array.from({ length: 7 }, (_, i) => ({ code: '900' + i, sinceEpoch: T0 }));
+let r3 = await processWatchPush({ feed, state: st2, today: '2026-12-24', nowSec: T0 + 660, env, fetchImpl, watchlist: many });
+ok('scanner caps watchlist at 5', r3.notPool.length === 5);
+// worker source: any code, cap, cancel
+import fs from 'node:fs';
+const wk = fs.readFileSync(new URL('../line-webhook-worker/worker.js', import.meta.url), 'utf8');
+ok('worker any-code', !wk.includes('不在今日加重提醒名單，未加入') && wk.includes('任一檔都可以'));
+ok('worker cap 5', wk.includes('WATCH_MAX = 5') && wk.includes('同時緊盯上限'));
+ok('worker cancel kept', wk.includes('取消') && wk.includes('已取消關注'));
+ok('worker not-pool note', wk.includes('不在今日掃描池'));
 
 console.log(`line-watch-test: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

@@ -158,7 +158,7 @@ export function formatMessage(h, opts = {}) {
   // 互動盯股 line only when webhook receiver is live (env flag);
   // inviting replies before then would strand the user.
   const watchLine = opts.watchEnabled
-    ? '\n要買入並特別盯這檔，請回覆股號代碼：' + h.code : '';
+    ? '\n要買入並特別盯這檔，請回覆股號代碼：' + h.code + '（也可回覆任一代號緊盯）' : '';
   return '🔴加重提醒｜' + h.name + ' ' + h.code + '\n' + parts.join('・') + '\n' +
     SITE_URL + '?code=' + h.code + watchLine + '\n虛擬訊號・非投資建議';
 }

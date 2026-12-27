@@ -15,6 +15,7 @@
 import { sendLine, monthUsed, LINE_MONTHLY_QUOTA, SITE_URL } from './line-heavy.mjs';
 
 export const WATCH_DAILY_CAP = 5;
+export const WATCH_MAX = 5;
 export const WATCH_FRESH_SEC = 900;
 
 export function emptyWatchLedger() { return { byDate: {} }; }
@@ -30,7 +31,7 @@ function dayWatch(ledger, date) {
 // disclosed in message as 移動停利參考）.
 export function trailingLevel(entry) {
   const bk = (entry.signals || []).filter(s => s.attackBreakout && isFinite(s.epochSec));
-  if (!bk.length) return null;
+  if (!bk.length) return null; // 無突破買不通知移動停利 (2026-12-27 user)
   const last = bk.reduce((a, b) => (b.epochSec > a.epochSec ? b : a));
   let hi = last.price || -Infinity;
   for (const b of entry.bars5 || []) {
@@ -38,7 +39,7 @@ export function trailingLevel(entry) {
     if (b[3] >= last.epochSec && isFinite(b[0])) hi = Math.max(hi, b[0]);
   }
   if (!isFinite(hi)) return null;
-  return { level: hi * 0.98, postHigh: hi, breakoutEpoch: last.epochSec, breakoutPrice: last.price };
+  return { level: hi * 0.98, postHigh: hi, basis: 'breakout', breakoutEpoch: last.epochSec, breakoutPrice: last.price };
 }
 
 // Pure trigger check for one watched stock at one tick.
@@ -46,16 +47,20 @@ export function trailingLevel(entry) {
 export function watchTriggers({ entry, watch, nowSec, pullbackNotify = false }) {
   const out = [];
   if (!entry) return out;
+  // 2026-12-27 user rule: 無突破買 -> 只通知回檔觀察+縮口真賣，
+  // 不通知移動停利；有突破買 -> 縮口真賣+移動停利，觀察不推.
+  const hasBreakout = (entry.signals || []).some(x => x.attackBreakout);
+  if (!hasBreakout) pullbackNotify = true;
   for (const s of entry.signals || []) {
     if (s.epochSec <= watch.sinceEpoch) continue;          // only after user replied
     if (nowSec - s.epochSec > WATCH_FRESH_SEC) continue;   // live only, no backfill
     if (s.gapExit) out.push({ kind: 'gapExit', time: s.time, price: s.price, epochSec: s.epochSec, reason: s.reason || '' });
-    else if (pullbackNotify && s.pullback) out.push({ kind: 'pullback', time: s.time, price: s.price, epochSec: s.epochSec, reason: s.reason || '' });
+    else if (pullbackNotify && !hasBreakout && s.pullback) out.push({ kind: 'pullback', time: s.time, price: s.price, epochSec: s.epochSec, reason: s.reason || '' });
   }
   const tr = trailingLevel(entry);
   const price = entry.price;
   if (tr && price != null && price <= tr.level && watch.sinceEpoch >= tr.breakoutEpoch - 86400) {
-    out.push({ kind: 'trailing', price, level: tr.level, postHigh: tr.postHigh, epochSec: nowSec });
+    out.push({ kind: 'trailing', price, level: tr.level, postHigh: tr.postHigh, basis: 'breakout', epochSec: nowSec });
   }
   return out;
 }
@@ -63,15 +68,18 @@ export function watchTriggers({ entry, watch, nowSec, pullbackNotify = false }) 
 export function formatWatchMessage(name, code, t) {
   const head = t.kind === 'trailing' ? '🟠移動停利觸發' : t.kind === 'pullback' ? '🟡縮口回檔觀察' : '🟢縮口賣訊號';
   const body = t.kind === 'trailing'
-    ? '現價 ' + t.price + ' 已觸及移動停利 ' + t.level.toFixed(2) + '（突破後高 ' + t.postHigh + ' -2%）'
+    ? '現價 ' + t.price + ' 已觸及移動停利 ' + t.level.toFixed(2) + '（' +
+'突破後高 ' + t.postHigh + ' -2%）'
     : (t.time || '') + ' @' + t.price + (t.reason ? '・' + t.reason : '');
   return head + '｜' + name + ' ' + code + '\n' + body + '\n' + SITE_URL + '?code=' + code +
     '\n虛擬訊號・非投資建議・賣不賣自己判斷';
 }
 
 // One tick. watchlist = [{code, sinceEpoch}] from webhook worker.
-// Only stocks in today's heavy sent ledger are honored (user reply
-// must match a pushed heavy alert) — others ignored silently.
+// 2026-12-27: ANY code honored (not only heavy-sent); max WATCH_MAX.
+// Codes outside feed pool have no signals: recorded once in ledger
+// (notPool) + logged; worker confirm already told user 掃描池為準,
+// no quota spent on a not-pool push.
 export async function processWatchPush({ feed, state, today, nowSec, env, fetchImpl, log, persist, watchlist }) {
   const say = log || (() => {});
   const token = env && env.LINE_CHANNEL_ACCESS_TOKEN;
@@ -81,16 +89,20 @@ export async function processWatchPush({ feed, state, today, nowSec, env, fetchI
   if (!state.lineWatch) state.lineWatch = emptyWatchLedger();
   if (!state.lineHeavy) return { skipped: 'no-heavy-ledger', sent: [] };
   const day = dayWatch(state.lineWatch, today);
-  const heavySent = (state.lineHeavy.byDate[today] || {}).sent || {};
   const sentToday = Object.keys(day.sent).length;
   let remaining = Math.min(WATCH_DAILY_CAP - sentToday,
     LINE_MONTHLY_QUOTA - monthUsed(state.lineHeavy, today));
   const sent = [];
-  for (const w of watchlist) {
+  const notPool = [];
+  for (const w of watchlist.slice(0, WATCH_MAX)) {
     const code = String(w.code);
-    if (!heavySent[code]) { say('line-watch: ' + code + ' not in today heavy sent, ignore'); continue; }
     day.watching[code] = w.sinceEpoch;
     const entry = feed.signalsByCode && feed.signalsByCode[code];
+    if (!entry) {
+      day.notPool = day.notPool || {};
+      if (!day.notPool[code]) { day.notPool[code] = nowSec; say('line-watch: ' + code + ' 不在掃描池，暫無訊號資料'); }
+      notPool.push(code); continue;
+    }
     const triggers = watchTriggers({ entry, watch: w, nowSec,
       pullbackNotify: env.LINE_WATCH_PULLBACK === '1' });
     for (const t of triggers) {
@@ -108,7 +120,7 @@ export async function processWatchPush({ feed, state, today, nowSec, env, fetchI
       } catch (e) { say('line-watch: push failed ' + key + ': ' + e.message); }
     }
   }
-  return { sent };
+  return { sent, notPool };
 }
 
 // Poll webhook worker for today's watchlist. env LINE_WATCH_URL +

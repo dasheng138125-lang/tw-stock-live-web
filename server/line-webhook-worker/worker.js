@@ -10,13 +10,14 @@
 //     https://<worker>.workers.dev/webhook, Verify, enable Use webhook.
 // Secrets are pasted by the user in dashboards only, never via chat.
 //
-// Behaviour: user replies a stock code (e.g. 3037) -> verify it is in
-// today's heavy list (public feed) -> store watch in KV -> free Reply
-// confirmation. 「取消3037」 removes. Scanner polls GET /watchlist.
+// Behaviour (2026-12-27 expanded): user replies ANY stock code
+// (4-6 digits, e.g. 3037) -> store watch in KV (max 5/day) -> free
+// Reply confirmation. Not limited to heavy list: 開口多/自選股也可盯.
+// Scanner only has signals for feed pool Top200; confirm message says
+// so. 「取消3037」 removes. Scanner polls GET /watchlist.
 
 const FEED_URL = 'https://dasheng138125-lang.github.io/tw-stock-live-web/data/live_feed.json';
-const TECH8 = new Set(['半導體業', '電腦及週邊設備業', '光電業', '通信網路業',
-  '電子零組件業', '電子通路業', '資訊服務業', '其他電子業']);
+const WATCH_MAX = 5;
 
 async function verifySignature(rawBody, signature, secret) {
   if (!signature || !secret) return false;
@@ -34,15 +35,11 @@ function taipeiDate(epochSec) {
   return new Date((epochSec + 8 * 3600) * 1000).toISOString().slice(0, 10);
 }
 
-async function heavyToday(code) {
+async function lookupName(code) {
   try {
     const feed = await (await fetch(FEED_URL)).json();
     const entry = feed.signalsByCode && feed.signalsByCode[code];
-    if (!entry) return null;
-    const hit = (entry.signals || []).some(s => s.attackBreakout && s.attackStreak &&
-      s.gapLong === true && (s.heavyVolRatio == null || s.heavyVolRatio >= 0.9) &&
-      TECH8.has(s.industry || entry.industry) && !/^00/.test(code));
-    return hit ? { name: entry.name || code, date: feed.date } : null;
+    return entry ? (entry.name || code) : null;
   } catch (e) { return null; }
 }
 
@@ -88,17 +85,20 @@ export default {
         await reply(env, ev.replyToken, '已取消關注 ' + cancel[1]);
       } else if (add) {
         const code = add[1];
-        const heavy = await heavyToday(code);
-        if (!heavy || heavy.date !== date) {
-          await reply(env, ev.replyToken, code + ' 不在今日加重提醒名單，未加入關注。請回覆加重提醒訊息上的股號代碼。');
+        if (!list.some(w => w.code === code) && list.length >= WATCH_MAX) {
+          await reply(env, ev.replyToken, '同時緊盯上限 ' + WATCH_MAX + ' 檔，目前：' +
+            list.map(w => w.code).join('、') + '\n請先取消一檔（回覆「取消+代碼」）再加入 ' + code + '。');
         } else {
+          const name = await lookupName(code);
           if (!list.some(w => w.code === code)) list.push({ code, sinceEpoch: nowSec });
           await env.WATCH_KV.put(key, JSON.stringify(list), { expirationTtl: 86400 });
-          await reply(env, ev.replyToken, '✅已特別關注 ' + heavy.name + ' ' + code +
-            '\n盤中出現縮口賣訊號或觸及移動停利（突破後高-2%）會LINE通知你。\n今日收盤自動解除；取消請回覆「取消' + code + '」。\n虛擬盯股・非下單・非投資建議');
+          await reply(env, ev.replyToken, '✅已緊盯 ' + (name ? name + ' ' : '') + code +
+            '\n盤中通知：有突破買→縮口賣/移動停利（突破後高-2%）；無突破買→回檔觀察/縮口賣（不通知移動停利）。' +
+            (name ? '' : '\n⚠️此代號不在今日掃描池（成交值前200），暫無訊號資料，通知以掃描池為準。') +
+            '\n今日收盤自動解除；取消請回覆「取消' + code + '」。\n虛擬盯股・非下單・非投資建議');
         }
       } else {
-        await reply(env, ev.replyToken, '要特別關注哪一檔？請直接回覆股號代碼（例如 3037），限今日加重提醒名單內的股票。');
+        await reply(env, ev.replyToken, '要緊盯哪一檔？請直接回覆股號代碼（例如 3037），任一檔都可以，不限加重提醒名單。同時上限 ' + WATCH_MAX + ' 檔。');
       }
     }
     return new Response('ok');
