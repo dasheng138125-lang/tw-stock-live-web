@@ -7,6 +7,7 @@ const P = require('../js/patterns.js');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const app = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
 const idx = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+const src = fs.readFileSync(path.join(ROOT, 'js/patterns.js'), 'utf8');
 let pass = 0, fail = 0;
 const check = (n, c, x = '') => { c ? (pass++, console.log('PASS', n)) : (fail++, console.log('FAIL', n, x)); };
 // build bars from waypoints [index, price] linear interp + tiny noise
@@ -42,14 +43,14 @@ check('下降楔形', has(gen([[0,120],[15,104],[25,112],[38,100],[48,106],[58,9
   show(gen([[0,120],[15,104],[25,112],[38,100],[48,106],[58,98],[66,102]], 67)));
 check('上升楔形', has(gen([[0,80],[15,96],[25,88],[38,100],[48,94],[58,102],[66,98]], 67), '上升楔形'));
 // 旗形
-check('牛旗', has(gen([[0,100],[20,102],[28,118],[38,114],[48,116]], 49), '牛旗'),
-  show(gen([[0,100],[20,102],[28,118],[38,114],[48,116]], 49)));
-check('熊旗', has(gen([[0,120],[20,118],[28,102],[38,106],[48,104]], 49), '熊旗'));
+check('牛旗', has(gen([[0,100],[20,102],[28,124],[38,120],[48,122]], 49), '牛旗'),
+  show(gen([[0,100],[20,102],[28,124],[38,120],[48,122]], 49)));
+check('熊旗', has(gen([[0,120],[20,118],[28,96],[38,100],[48,98]], 49), '熊旗'));
 // 杯柄: U shape via many waypoints
-const cupPts = [[0,100],[8,99],[20,88],[32,82],[44,88],[54,99],[60,95],[66,98]];
-check('看漲杯柄', has(gen(cupPts, 67), '看漲杯柄'), show(gen(cupPts, 67)));
+const cupPts = [[0,100],[10,99],[24,88],[38,82],[52,88],[64,99],[70,95],[76,98]];
+check('看漲杯柄', has(gen(cupPts, 77), '看漲杯柄'), show(gen(cupPts, 77)));
 const invCup = cupPts.map(([i,p]) => [i, 200-p]);
-check('看跌杯柄', has(gen(invCup, 67), '看跌杯柄'), show(gen(invCup, 67)));
+check('看跌杯柄', has(gen(invCup, 77), '看跌杯柄'), show(gen(invCup, 77)));
 // 圓弧: parabola
 function parabola(dirSign) {
   const bars = [];
@@ -66,11 +67,24 @@ check('圓弧頂', has(parabola(-1), '圓弧頂'), show(parabola(-1)));
 check('直線上升不誤報杯柄/圓弧底', !has(gen([[0,80],[60,120]], 61), '看漲杯柄'));
 check('資料不足回空', P.detect(gen([[0,100],[10,101]], 11)).length === 0);
 const r = P.detect(gen([[0,120],[20,100],[35,112],[50,100.5],[62,108]], 63));
-check('輸出含相似度/狀態/突破價', r.length && r[0].sim >= 60 && r[0].status && r[0].level > 0, JSON.stringify(r));
+check('輸出含相似度/狀態/突破價', r.length && r[0].sim >= 70 && r[0].status && r[0].level > 0, JSON.stringify(r));
 check('最多2個', r.length <= 2);
 // wiring
 check('app.js 接形態行', app.includes('Patterns.detect') && app.includes('形態'));
 check('index 載入 patterns.js', idx.includes('js/patterns.js'));
-check('版本 v1.1.177', app.includes('v1.1.177'));
+check('版本 v1.1.178', app.includes('v1.1.178'));
+// 門檻70: imperfect double bottom (lows 3.4% apart, sim~64) must NOT show
+const weak = gen([[0,120],[20,100],[35,112],[50,103.4],[62,108]], 63);
+check('相似度<70不顯示(弱雙重底)', !has(weak, '雙重底'), show(weak));
+check('門檻常數70', src.includes('MIN_SIM = 70'));
+// 描繪點位: every shown pattern carries draw geometry (back-offset pts)
+const dbl = P.detect(gen([[0,120],[20,100],[35,112],[50,100.5],[62,108]], 63));
+check('描繪點位輸出', dbl.length && dbl[0].draw && dbl[0].draw.pts.length >= 3 &&
+  dbl[0].draw.pts.every(q => q.back >= 0 && q.p > 0), JSON.stringify(dbl[0] && dbl[0].draw));
+const chartSrc = fs.readFileSync(path.join(ROOT, 'js/chart.js'), 'utf8');
+check('圖上描繪細線1.3半透明', chartSrc.includes('patternOverlay') && chartSrc.includes('lineWidth = 1.3') &&
+  chartSrc.includes('data-pattern'));
+check('app只在日K傳形態', app.includes("kPeriod === 'day' ? patternOverlayFor") &&
+  app.includes("homePeriod === 'day' ? patternOverlayFor"));
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

@@ -183,6 +183,7 @@
     let targetLabel = '停利'; // 移動停利 replaces 停利 for breakout stocks (one target line only)
     let stopLabel = '止損'; // may carry source: 止損（均價線/十日線/硬停損-5%）
     let keyLevels = []; // 花枝丸關鍵價 horizontal lines [{price,label}]
+    let patternOverlay = []; // 形態描繪 (daily only, app-gated) Patterns.detect output
     let showDailySignals = false; // 日K買賣點 (detail day period only, app-gated)
     let subplot = 'volume';
     let viewCount = 60;         // visible bars
@@ -207,6 +208,7 @@
       stopLabel = extras.stopLabel || '止損';
       breakoutTargetPrice = extras.breakoutTargetPrice ?? null;
       keyLevels = extras.keyLevels || [];
+      patternOverlay = extras.patterns || [];
       showDailySignals = !!extras.showDailySignals;
       viewEnd = bars.length;
       viewCount = Math.min(60, bars.length || 60);
@@ -232,6 +234,8 @@
         if ('stopLabel' in extras) stopLabel = extras.stopLabel || '止損';
         if ('breakoutTargetPrice' in extras) breakoutTargetPrice = extras.breakoutTargetPrice ?? null;
         if ('keyLevels' in extras) keyLevels = extras.keyLevels || [];
+        if ('patterns' in extras) patternOverlay = extras.patterns || [];
+        if ('showDailySignals' in extras) showDailySignals = !!extras.showDailySignals;
       }
       viewEnd = wasAtEnd ? bars.length : Math.min(viewEnd, bars.length);
       selected = wasLastSel ? bars.length - 1 : Math.min(selected, bars.length - 1);
@@ -442,6 +446,85 @@
       if (loIdx >= 0) {
         ctx.fillStyle = DOWN;
         ctx.fillText('▼ ' + fmtP(bars[loIdx].low), Math.min(xOf(loIdx) + 4, w - m.padR - 52), yOf(bars[loIdx].low) + 11);
+      }
+
+
+      // 形態描繪 overlay (user 2026-12-27): top pattern only, thin
+      // translucent lines over candles (never thick, never covering
+      // the price action), neckline dashed + small label chip placed
+      // clear of stop/target labels. Bullish red / bearish green.
+      const pat = patternOverlay && patternOverlay[0];
+      if (pat && pat.draw && canvas.setAttribute) canvas.setAttribute('data-pattern', pat.name + ' ' + pat.sim + '%');
+      else if (canvas.removeAttribute) canvas.removeAttribute('data-pattern');
+      if (pat && pat.draw) {
+        const col = pat.dir > 0 ? '255,82,82' : '0,200,120';
+        const X = q => xOf(bars.length - 1 - q.back);
+        const inView = q => { const i = bars.length - 1 - q.back; return i >= m.start - 2 && i < m.end + 2; };
+        ctx.save();
+        ctx.beginPath(); ctx.rect(m.padL, m.padT, w - m.padL - m.padR, m.mainH); ctx.clip();
+        // neckline / breakout level, fine dashed
+        if (pat.level >= lo && pat.level <= hi) {
+          const ny = yOf(pat.level);
+          const x0 = pat.draw.pts.length ? Math.max(m.padL, X(pat.draw.pts[0])) : m.padL;
+          ctx.strokeStyle = 'rgba(' + col + ',0.55)'; ctx.lineWidth = 1;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath(); ctx.moveTo(x0, ny); ctx.lineTo(w - m.padR, ny); ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        ctx.strokeStyle = 'rgba(' + col + ',0.85)'; ctx.lineWidth = 1.3;
+        ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+        const pts = (pat.draw.pts || []).filter(inView);
+        if (pat.draw.shape === 'lines') {
+          for (const l of pat.draw.lines || []) {
+            ctx.beginPath(); ctx.moveTo(X(l[0]), yOf(l[0].p)); ctx.lineTo(X(l[1]), yOf(l[1].p)); ctx.stroke();
+          }
+        } else if (pts.length > 1) {
+          ctx.beginPath(); ctx.moveTo(X(pts[0]), yOf(pts[0].p));
+          if (pat.draw.shape === 'curve') {
+            for (let i = 1; i < pts.length - 1; i++) {
+              const mx = (X(pts[i]) + X(pts[i + 1])) / 2, my = (yOf(pts[i].p) + yOf(pts[i + 1].p)) / 2;
+              ctx.quadraticCurveTo(X(pts[i]), yOf(pts[i].p), mx, my);
+            }
+            ctx.lineTo(X(pts[pts.length - 1]), yOf(pts[pts.length - 1].p));
+          } else {
+            for (let i = 1; i < pts.length; i++) ctx.lineTo(X(pts[i]), yOf(pts[i].p));
+          }
+          ctx.stroke();
+        }
+        // key points: small hollow dots (poly/lines only; curve stays clean)
+        if (pat.draw.shape !== 'curve') {
+          for (const q of pts) {
+            ctx.beginPath(); ctx.arc(X(q), yOf(q.p), 2.2, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(13,17,23,0.9)'; ctx.fill();
+            ctx.strokeStyle = 'rgba(' + col + ',0.9)'; ctx.lineWidth = 1.1; ctx.stroke();
+          }
+        }
+        ctx.restore();
+        // label chip: try neckline-right above/below, then corners,
+        // avoiding stop/target label rows (labelYs)
+        const text = pat.name + ' ' + pat.sim + '%・' + (pat.dir > 0 ? '突破' : '跌破') + fmtP(pat.level);
+        ctx.font = 'bold 10px sans-serif';
+        const tw = ctx.measureText(text).width + 10;
+        const ny = (pat.level >= lo && pat.level <= hi) ? yOf(pat.level) : m.padT + 16;
+        const xStart = pat.draw.pts.length ? X(pat.draw.pts[0]) : m.padL;
+        const cands = [
+          { x: xStart + 6, y: ny - 18 },
+          { x: xStart + 6, y: ny + 5 },
+          { x: m.padL + 6, y: m.padT + 4 },
+          { x: m.padL + 6, y: m.padT + m.mainH - 18 },
+          { x: w - m.padR - tw - 58, y: ny - 18 },
+        ];
+        let spot = cands.find(c => c.y >= m.padT && c.y + 14 <= m.padT + m.mainH &&
+          !labelYs.some(used => Math.abs(c.y + 10 - used) < 14)) || cands[2];
+        spot = { x: Math.max(m.padL + 2, Math.min(w - m.padR - tw - 2, spot.x)),
+                 y: Math.max(m.padT + 2, Math.min(m.padT + m.mainH - 16, spot.y)) };
+        ctx.fillStyle = 'rgba(13,17,23,0.8)';
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(spot.x, spot.y, tw, 14, 4); else ctx.rect(spot.x, spot.y, tw, 14);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(' + col + ',0.7)'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = pat.dir > 0 ? '#ffb3ab' : '#8ff0c0';
+        ctx.fillText(text, spot.x + 5, spot.y + 10.5);
       }
 
       // Red/green prev-limit warning arrow on YESTERDAY's candle

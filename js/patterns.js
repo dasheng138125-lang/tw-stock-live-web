@@ -4,10 +4,11 @@
 // bearish=green. Patterns: 對稱三角（看漲/看跌）、雙重底/頂、
 // 牛旗/熊旗、下降楔形（看漲）/上升楔形（看跌）、三重底/頂、
 // 頭肩底/頂、杯柄（看漲/看跌）、圓弧底/頂.
-// Only similarity>=60 shown, best 1-2, none forced.
+// Only similarity>=70 shown (user 2026-12-27 raised 60->70), best 1-2, none forced.
 (function (global) {
   'use strict';
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const MIN_SIM = 70; // display threshold, shared by stock detail + index card
   function pivots(bars, k) {
     const out = [];
     for (let i = k; i < bars.length - k; i++) {
@@ -52,9 +53,12 @@
     const lows = pv.filter(p => p.t === 'L'), highs = pv.filter(p => p.t === 'H');
     const found = [];
     const pct = (a, b) => Math.abs(a / b - 1) * 100;
-    function add(name, dir, simRaw, level, startI, note) {
+    // draw: {shape:'poly'|'curve'|'lines', pts:[{i,p}], lines:[[{i,p},{i,p}]]}
+    // emitted as back-offset from last bar so chart can map any bar count.
+    const bp = q => ({ back: n - 1 - q.i, p: q.p });
+    function add(name, dir, simRaw, level, startI, note, draw) {
       const sim = simRaw - 8; // calibration: raw geometric scores run hot
-      if (!(sim >= 60) || !(level > 0)) return;
+      if (!(sim >= MIN_SIM) || !(level > 0)) return;
       if (pct(level, price) > 25) return; // stale neckline far from price
       // status vs breakout level; invalidated if far past opposite side
       let status = '形成中';
@@ -67,8 +71,11 @@
         status = recent ? (dir > 0 ? '剛突破' : '剛跌破') : '已突破';
         if (!recent && pct(price, level) > 6) return; // long gone
       }
-      found.push({ name, dir, sim: Math.round(clamp(sim, 60, 98)), level,
-        status, bars: n - 1 - startI, note: note || '' });
+      found.push({ name, dir, sim: Math.round(clamp(sim, MIN_SIM, 98)), level,
+        status, bars: n - 1 - startI, note: note || '',
+        draw: draw ? { shape: draw.shape || 'poly',
+          pts: (draw.pts || []).map(bp),
+          lines: (draw.lines || []).map(l => l.map(bp)) } : null });
     }
     const between = (a, b, t) => pv.filter(p => p.i > a.i && p.i < b.i && p.t === t);
     // --- Double / triple bottom & top, head-and-shoulders ---
@@ -85,7 +92,8 @@
         const depth = (neck / lo - 1) * 100;
         if (depth < 6) continue;
         if (price < lo * 0.98) continue;
-        add(name, 1, (count===3?95:92) - pct(hi, lo) * 6 - Math.max(0, 6 - depth) * 2, neck, g[0].i);
+        add(name, 1, (count===3?95:92) - pct(hi, lo) * 6 - Math.max(0, 6 - depth) * 2, neck, g[0].i, '',
+          { pts: [...g, ...peaks].sort((a, b) => a.i - b.i) });
         return;
       }
     }
@@ -102,7 +110,8 @@
         const depth = (1 - neck / hi) * 100;
         if (depth < 6) continue;
         if (price > hi * 1.02) continue;
-        add(name, -1, (count===3?95:92) - pct(hi, lo) * 6 - Math.max(0, 6 - depth) * 2, neck, g[0].i);
+        add(name, -1, (count===3?95:92) - pct(hi, lo) * 6 - Math.max(0, 6 - depth) * 2, neck, g[0].i, '',
+          { pts: [...g, ...troughs].sort((a, b) => a.i - b.i) });
         return;
       }
     }
@@ -117,7 +126,8 @@
           const peaks = between(a, c, 'H');
           if (peaks.length >= 2) {
             const neck = peaks.reduce((x, y) => x + y.p, 0) / peaks.length;
-            if (price >= b.p) add('頭肩底', 1, 96 - pct(a.p, c.p) * 4, neck, a.i);
+            if (price >= b.p) add('頭肩底', 1, 96 - pct(a.p, c.p) * 4, neck, a.i, '',
+              { pts: [a, b, c, ...peaks].sort((x, y) => x.i - y.i) });
           }
           break;
         }
@@ -129,7 +139,8 @@
           const tr = between(a, c, 'L');
           if (tr.length >= 2) {
             const neck = tr.reduce((x, y) => x + y.p, 0) / tr.length;
-            if (price <= b.p) add('頭肩頂', -1, 96 - pct(a.p, c.p) * 4, neck, a.i);
+            if (price <= b.p) add('頭肩頂', -1, 96 - pct(a.p, c.p) * 4, neck, a.i, '',
+              { pts: [a, b, c, ...tr].sort((x, y) => x.i - y.i) });
           }
           break;
         }
@@ -157,14 +168,17 @@
       const sim = 55 + fit * 38;
       const startI = n - 1 - span;
       const prior = bars[Math.max(0, startI - 15)].close;
+      const bnd = { shape: 'lines', pts: [...rh, ...rl].sort((a, b) => a.i - b.i),
+        lines: [[{ i: startI, p: fh.at(startI) }, { i: n - 1, p: fh.at(n - 1) }],
+                [{ i: startI, p: fl.at(startI) }, { i: n - 1, p: fl.at(n - 1) }]] };
       if (sh < -0.02 && sl > 0.02) { // symmetrical triangle, dir by prior trend
         const up = bars[startI].close > prior;
         add(up ? '看漲三角' : '看跌三角', up ? 1 : -1, sim,
-          up ? fh.at(n - 1) : fl.at(n - 1), startI);
+          up ? fh.at(n - 1) : fl.at(n - 1), startI, '', bnd);
       } else if (sh < -0.02 && sl < -0.02 && sl > sh) {
-        add('下降楔形', 1, sim, fh.at(n - 1), startI); // falling wedge bullish
+        add('下降楔形', 1, sim, fh.at(n - 1), startI, '', bnd); // falling wedge bullish
       } else if (sh > 0.02 && sl > 0.02 && sh < sl) {
-        add('上升楔形', -1, sim, fl.at(n - 1), startI); // rising wedge bearish
+        add('上升楔形', -1, sim, fl.at(n - 1), startI, '', bnd); // rising wedge bearish
       }
     })();
     // --- Flag: sharp pole then tight counter consolidation ---
@@ -182,8 +196,14 @@
         if (move > 0 && drift < -Math.abs(move) * 0.4) continue;
         if (move < 0 && drift > Math.abs(move) * 0.4) continue;
         const sim = 68 + Math.min(20, Math.abs(move)) - range;
-        if (move > 0) add('牛旗', 1, sim, hi, poleStart);
-        else add('熊旗', -1, sim, lo, poleStart);
+        if (sim - 8 < MIN_SIM) continue; // keep searching for a stronger pole
+        const fd = { shape: 'lines',
+          pts: [{ i: poleStart, p: bars[poleStart].close }, { i: poleEnd, p: bars[poleEnd].close }],
+          lines: [[{ i: poleStart, p: bars[poleStart].close }, { i: poleEnd, p: bars[poleEnd].close }],
+                  [{ i: poleEnd, p: hi }, { i: n - 1, p: hi }],
+                  [{ i: poleEnd, p: lo }, { i: n - 1, p: lo }]] };
+        if (move > 0) add('牛旗', 1, sim, hi, poleStart, '', fd);
+        else add('熊旗', -1, sim, lo, poleStart, '', fd);
         return;
       }
     })();
@@ -192,6 +212,10 @@
       for (const len of [70, 55, 42]) {
         if (n < len + 5) continue;
         const seg = bars.slice(n - len);
+        const curvePts = [];
+        for (let j = 0; j < len; j += 4) curvePts.push({ i: n - len + j, p: seg[j].close });
+        curvePts.push({ i: n - 1, p: price });
+        const cd = { shape: 'curve', pts: curvePts };
         const closes = seg.map(b => b.close);
         const rimL = Math.max(...closes.slice(0, Math.floor(len * 0.2)));
         const rimR = Math.max(...closes.slice(Math.floor(len * 0.75)));
@@ -202,7 +226,7 @@
           const tail = closes.slice(-8);
           const handleDip = (1 - Math.min(...tail) / rimR) * 100;
           add('看漲杯柄', 1, 93 - pct(rimL, rimR) * 4 - Math.abs(depth - 20) * 0.4,
-            Math.max(rimL, rimR), n - len, handleDip > 1 ? '柄部整理' : '');
+            Math.max(rimL, rimR), n - len, handleDip > 1 ? '柄部整理' : '', cd);
           return;
         }
         const topL = Math.min(...closes.slice(0, Math.floor(len * 0.2)));
@@ -211,7 +235,7 @@
         const hgt = (top / Math.min(topL, topR) - 1) * 100;
         if (hgt >= 10 && hgt <= 45 && pct(topL, topR) < 6 && price < top * 0.97) {
           add('看跌杯柄', -1, 93 - pct(topL, topR) * 4 - Math.abs(hgt - 20) * 0.4,
-            Math.min(topL, topR), n - len);
+            Math.min(topL, topR), n - len, '', cd);
           return;
         }
       }
@@ -246,11 +270,13 @@
         if (r2 < 0.86 || Math.abs(curve) < 4) continue;
         const rim = Math.max(...seg.slice(-10));
         const sim = 45 + r2 * 45;
+        const rd = { shape: 'curve', pts: xs.filter((_, j) => j % 4 === 0 || j === len - 1)
+          .map(x => ({ i: n - len + Math.round((x + 1) / 2 * (len - 1)), p: c0 + c1 * x + c2 * x * x })) };
         if (curve > 0 && price > Math.min(...seg) * 1.02) {
-          add('圓弧底', 1, sim, rim, n - len); return;
+          add('圓弧底', 1, sim, rim, n - len, '', rd); return;
         }
         if (curve < 0 && price < Math.max(...seg) * 0.98) {
-          add('圓弧頂', -1, sim, Math.min(...seg.slice(-10)), n - len); return;
+          add('圓弧頂', -1, sim, Math.min(...seg.slice(-10)), n - len, '', rd); return;
         }
       }
     })();

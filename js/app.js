@@ -1593,9 +1593,11 @@
             $('home-ohlc').innerHTML = '<b>' + Fmt.dateSlash(bar.date) + '</b> 開 <b>' + Fmt.price(bar.open) + '</b> 高 <b>' + Fmt.price(bar.high) + '</b> 低 <b>' + Fmt.price(bar.low) + '</b> 收 <b class="' + chgClass(chgPct) + '">' + Fmt.price(bar.close) + '（' + Fmt.pct(chgPct) + '）</b>' + barStateSuffix(bar);
           }
         });
-        homeChart.setData(agg, { keyLevels: homePeriod === 'day' ? hzwLevels() : [] });
+        homeChart.setData(agg, { keyLevels: homePeriod === 'day' ? hzwLevels() : [],
+          patterns: homePeriod === 'day' ? patternOverlayFor(live) : [] });
       } else {
-        homeChart.updateBars(agg, { keyLevels: homePeriod === 'day' ? hzwLevels() : [] });
+        homeChart.updateBars(agg, { keyLevels: homePeriod === 'day' ? hzwLevels() : [],
+          patterns: homePeriod === 'day' ? patternOverlayFor(live) : [] });
       }
       status.textContent = '加權指數' + (homePeriod === 'day' ? '日K' : homePeriod === 'week' ? '週K' : '月K') +
         '・' + chartDataLabel(live) +
@@ -4615,6 +4617,10 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
   }
   // 形態學標示 (user 2026-12-27): geometric pattern fit on daily bars,
   // similarity is shape fit not win rate. Red bullish / green bearish.
+  function patternOverlayFor(bars) {
+    if (!window.Patterns || !bars || bars.length < 30) return [];
+    try { return window.Patterns.detect(bars); } catch (_) { return []; }
+  }
   function patternLineHtml(bars) {
     if (!window.Patterns || !bars || bars.length < 30) return '';
     let list = [];
@@ -5041,6 +5047,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     const applyKData = () => {
       const lv = kLevels();
       S.chart.setData(kBars, { instiByDate, holderByDate, showDailySignals: kPeriod === 'day' && showDailySignalsPref(),
+        patterns: kPeriod === 'day' ? patternOverlayFor(c.chartBars || c.liveBars) : [],
         ...lv, breakoutTargetPrice: advice ? advice.breakoutTargetPrice : null });
       const note = $('k-levels-note');
       if (note) note.textContent = (lv.targetLabel !== '停利' && lv.targetPrice != null)
@@ -5061,6 +5068,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       cc.chartBars = fresh;
       kBars = aggregateBars(fresh, kPeriod);
       S.chart.updateBars(kBars, { instiByDate, holderByDate, showDailySignals: kPeriod === 'day' && showDailySignalsPref(),
+        patterns: kPeriod === 'day' ? patternOverlayFor(fresh) : [],
         ...kLevels(), breakoutTargetPrice: advice ? advice.breakoutTargetPrice : null });
       const lbl = $('k-data-date');
       if (lbl) lbl.textContent = chartDataLabel(fresh);
@@ -5422,7 +5430,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
         });
         const adv = verdict.priceAdvice;
         S.chart.setData(chartBars, { stopPrice: adv ? adv.stopPrice : null,
-          targetPrice: adv ? adv.targetPrice : null,
+          targetPrice: adv ? adv.targetPrice : null, patterns: patternOverlayFor(chartBars),
           breakoutTargetPrice: adv ? adv.breakoutTargetPrice : null });
         return true;
       };
@@ -5461,7 +5469,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
           });
           const adv = verdict.priceAdvice;
           S.chart.setData(chartBars, { stopPrice: adv ? adv.stopPrice : null,
-            targetPrice: adv ? adv.targetPrice : null,
+            targetPrice: adv ? adv.targetPrice : null, patterns: patternOverlayFor(chartBars),
             breakoutTargetPrice: adv ? adv.breakoutTargetPrice : null });
           } else {
           $('index-body').innerHTML = '<div class="card"><div class="note">櫃買指數日K資料來源未開放（TPEx 封鎖跨站讀取），僅顯示分時走勢。</div></div>';
@@ -5600,7 +5608,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       }
     });
     const applyUs = () => {
-      S.chart.setData(usBars, { stopPrice: advice ? advice.stopPrice : null, targetPrice: advice ? advice.targetPrice : null, breakoutTargetPrice: advice ? advice.breakoutTargetPrice : null });
+      S.chart.setData(usBars, { stopPrice: advice ? advice.stopPrice : null, targetPrice: advice ? advice.targetPrice : null, patterns: usPeriod === 'day' ? patternOverlayFor(bars) : [], breakoutTargetPrice: advice ? advice.breakoutTargetPrice : null });
     };
     applyUs();
     $('us-period-tools').querySelectorAll('[data-up]').forEach(btn => {
@@ -5699,7 +5707,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.177（2026-12-26）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.178（2026-12-27）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
