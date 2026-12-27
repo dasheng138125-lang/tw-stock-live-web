@@ -46,7 +46,7 @@ check('short series empty', window.KChart.dailySignals(up.slice(0, 10)).length =
 // wiring: toggle persisted default on, day-period only, legend + readout
 check('pref persisted show_daily_signals default on',
   app.includes("LS.get('show_daily_signals', true) !== false") && app.includes("LS.set('show_daily_signals', !showDailySignalsPref())"));
-check('toggle button in k-card head', app.includes('id="daily-sig-toggle"') && app.includes("'日K買賣：'"));
+check('toggle button renamed 買賣：開/關', app.includes('id="daily-sig-toggle"') && app.includes("'買賣：'") && !app.includes('日K買賣：'));
 check('day period only gate', (app.match(/showDailySignals: kPeriod === 'day' && showDailySignalsPref\(\)/g) || []).length === 2);
 check('legend buy/sell', app.includes('▲買點') && app.includes('▼賣點'));
 console.log(pass + ' pass / ' + fail + ' fail');

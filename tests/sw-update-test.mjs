@@ -17,10 +17,10 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const gitShow = f => execSync(`git show HEAD:${f}`, { cwd: ROOT }).toString();
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
-const bump = s => s.replaceAll('v1.1.179', 'v1.1.180').replaceAll('twstock-web-v189', 'twstock-web-v190')
-  .replaceAll('app.js?v=153', 'app.js?v=154').replaceAll('app.css?v=116', 'app.css?v=117');
-const down = s => s.replaceAll('v1.1.179', 'v1.1.178').replaceAll('twstock-web-v189', 'twstock-web-v188')
-  .replaceAll('app.js?v=153', 'app.js?v=152').replaceAll('app.css?v=116', 'app.css?v=115');
+const bump = s => s.replaceAll('v1.1.180', 'v1.1.181').replaceAll('twstock-web-v190', 'twstock-web-v191')
+  .replaceAll('app.js?v=154', 'app.js?v=155').replaceAll('app.css?v=117', 'app.css?v=118');
+const down = s => s.replaceAll('v1.1.180', 'v1.1.179').replaceAll('twstock-web-v190', 'twstock-web-v189')
+  .replaceAll('app.js?v=154', 'app.js?v=153').replaceAll('app.css?v=117', 'app.css?v=116');
 const PHASES = [
   { 'index.html': down(read('index.html')), 'sw.js': down(read('sw.js')), 'js/app.js': down(read('js/app.js')) },
   { 'index.html': read('index.html'), 'sw.js': read('sw.js'), 'js/app.js': read('js/app.js') },
@@ -63,26 +63,26 @@ async function waitVersion(want, timeout = 20000) {
 }
 
 await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
-check('phase1 old version loads', await waitVersion('v1.1.178'), await version());
+check('phase1 old version loads', await waitVersion('v1.1.179'), await version());
 await page.waitForFunction(() => navigator.serviceWorker && navigator.serviceWorker.controller, null, { timeout: 20000 }).catch(() => {});
 check('phase1 SW controlling', await page.evaluate(() => !!navigator.serviceWorker.controller));
 // Simulate: this tab already auto-reloaded for an earlier deploy.
 await page.evaluate(() => sessionStorage.setItem('sw-reloaded-v11', '1'));
 
-phase = 1; // deploy v1.1.179
+phase = 1; // deploy v1.1.180
 let ok = false;
 for (let i = 1; i <= 2 && !ok; i++) {
   await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
-  ok = await waitVersion('v1.1.179', 12000);
+  ok = await waitVersion('v1.1.180', 12000);
   console.log(`  after reload ${i}:`, await version());
 }
-check('returning visitor reaches v1.1.179 within 2 normal reloads', ok, await version());
+check('returning visitor reaches v1.1.180 within 2 normal reloads', ok, await version());
 
-phase = 2; // deploy v1.1.180 (marker)
+phase = 2; // deploy v1.1.181 (marker)
 ok = false;
 for (let i = 1; i <= 2 && !ok; i++) {
   await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
-  ok = await waitVersion('v1.1.180', 12000);
+  ok = await waitVersion('v1.1.181', 12000);
   console.log(`  after reload ${i}:`, await version());
 }
 check('second deploy also reaches visitor within 2 reloads', ok, await version());

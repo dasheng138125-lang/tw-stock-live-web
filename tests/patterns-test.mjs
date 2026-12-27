@@ -72,7 +72,7 @@ check('最多2個', r.length <= 2);
 // wiring
 check('app.js 接形態行', app.includes('Patterns.detect') && app.includes('形態'));
 check('index 載入 patterns.js', idx.includes('js/patterns.js'));
-check('版本 v1.1.179', app.includes('v1.1.179'));
+check('版本 v1.1.180', app.includes('v1.1.180'));
 // 門檻70: imperfect double bottom (lows 3.4% apart, sim~64) must NOT show
 const weak = gen([[0,120],[20,100],[35,112],[50,103.4],[62,108]], 63);
 check('相似度<70不顯示(弱雙重底)', !has(weak, '雙重底'), show(weak));
@@ -113,5 +113,15 @@ check('圖未來區+投影虛線接線', chartSrc.includes('data-future-zone') &
   chartSrc.includes('data-pattern-projection') && chartSrc.includes('未來') &&
   chartSrc.includes('setLineDash([5, 4])'));
 check('app註明投影非預測', app.includes('虛線投影為成立條件示意非預測'));
+// 型態開關 (user 2026-12-27): persisted default on, gates overlay
+// (drawing/projection/future zone) everywhere patternOverlayFor is
+// used; text 形態 line stays.
+check('型態開關按鈕+持久化預設開', app.includes('id="pattern-toggle"') &&
+  app.includes("'型態：'") &&
+  app.includes("LS.get('show_patterns', true) !== false") &&
+  app.includes("LS.set('show_patterns', !showPatternsPref())"));
+check('型態關閘門patternOverlayFor', app.includes('if (!showPatternsPref() || !window.Patterns'));
+check('形態文字行保留', app.includes('function patternLineHtml(bars)') &&
+  !/function patternLineHtml[\s\S]{0,200}showPatternsPref/.test(app));
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

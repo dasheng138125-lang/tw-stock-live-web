@@ -243,6 +243,10 @@
   // 日K買賣點開關 (user 2026-12-25 試做): daily-K buy/sell markers
   // on the detail day chart only; persisted, default on.
   function showDailySignalsPref() { return LS.get('show_daily_signals', true) !== false; }
+  // 型態開關 (user 2026-12-27): pattern drawing/projection/future zone
+  // on daily-K charts (detail + home/index share the pref); the text
+  // 形態 line stays for reference. Persisted, default on.
+  function showPatternsPref() { return LS.get('show_patterns', true) !== false; }
   function isGrayBuyMarker(m) {
     return !!(m && m.buy && !m.attackBreakout && !m.gapWatch && (m.rangeBound || m.gapFlat || m.notifyEligible === false));
   }
@@ -4618,7 +4622,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
   // 形態學標示 (user 2026-12-27): geometric pattern fit on daily bars,
   // similarity is shape fit not win rate. Red bullish / green bearish.
   function patternOverlayFor(bars) {
-    if (!window.Patterns || !bars || bars.length < 30) return [];
+    if (!showPatternsPref() || !window.Patterns || !bars || bars.length < 30) return [];
     try { return window.Patterns.detect(bars); } catch (_) { return []; }
   }
   function patternLineHtml(bars) {
@@ -4942,9 +4946,11 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       '<canvas class="minutes" id="minutes-canvas"></canvas><div id="sig-list"></div></div>';
     // K chart
     const savedSub = LS.get('detail_subplot', 'volume');
-    mainHtml += '<div class="card" id="k-card"><div class="card-head"><h2>技術線型評比</h2><span class="muted" id="k-data-date">' + chartDataLabel(c.chartBars || c.liveBars) + '</span>' +
-      '<button class="mini-btn" id="daily-sig-toggle">日K買賣：' + (showDailySignalsPref() ? '開' : '關') + '</button>' +
-      '<button class="mini-btn" id="chart-full">全螢幕</button></div>' +
+    mainHtml += '<div class="card" id="k-card"><div class="card-head k-card-head"><h2>技術線型評比</h2><span class="muted" id="k-data-date">' + chartDataLabel(c.chartBars || c.liveBars) + '</span>' +
+      '<span class="k-head-actions">' +
+      '<button class="mini-btn" id="daily-sig-toggle">買賣：' + (showDailySignalsPref() ? '開' : '關') + '</button>' +
+      '<button class="mini-btn" id="pattern-toggle">型態：' + (showPatternsPref() ? '開' : '關') + '</button>' +
+      '<button class="mini-btn" id="chart-full">全螢幕</button></span></div>' +
       '<div class="period-tools" id="k-period-tools">' +
       '<button data-kp="min">即時</button><button data-kp="day" class="active">日</button><button data-kp="week">週</button><button data-kp="month">月</button></div>' +
       '<div class="ma-legend"><span><span class="sw" style="background:#f2cc60"></span>MA5</span><span><span class="sw" style="background:#58a6ff"></span>MA10（十日線）</span><span><span class="sw" style="background:#bc8cff"></span>MA20（月線）</span><span><span class="sw" style="background:#8b949e"></span>MA60（季線）</span><span><span class="sw" style="background:#22d3ee"></span>布林通道（20,2σ）</span><span class="amber">┄ 止損/停利・移動停利（突破買）</span><span style="color:#FF2D20">▲買點</span><span style="color:#00C853">▼賣點</span></div>' +
@@ -5099,7 +5105,13 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     const dailySigToggle = $('daily-sig-toggle');
     if (dailySigToggle) dailySigToggle.addEventListener('click', () => {
       LS.set('show_daily_signals', !showDailySignalsPref());
-      dailySigToggle.textContent = '日K買賣：' + (showDailySignalsPref() ? '開' : '關');
+      dailySigToggle.textContent = '買賣：' + (showDailySignalsPref() ? '開' : '關');
+      applyKData();
+    });
+    const patternToggle = $('pattern-toggle');
+    if (patternToggle) patternToggle.addEventListener('click', () => {
+      LS.set('show_patterns', !showPatternsPref());
+      patternToggle.textContent = '型態：' + (showPatternsPref() ? '開' : '關');
       applyKData();
     });
     $('chart-full').addEventListener('click', () => {
@@ -5707,7 +5719,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.179（2026-12-27）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.180（2026-12-27）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
