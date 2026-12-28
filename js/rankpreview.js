@@ -179,7 +179,7 @@
   function cacheSet(code, e) {
     try {
       const all = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}');
-      all[code] = { at: Date.now(), price: e.price, prevClose: e.prevClose, bars5: e.bars5, signals: e.signals };
+      all[code] = { at: Date.now(), price: e.price, prevClose: e.prevClose, bars5: e.bars5, signals: e.signals, dateIso: e.dateIso || null };
       const keys = Object.keys(all);
       if (keys.length > 60) keys.sort((a, b) => all[a].at - all[b].at).slice(0, keys.length - 60).forEach(k => delete all[k]);
       localStorage.setItem(CACHE_KEY, JSON.stringify(all));
@@ -220,12 +220,32 @@
       fetchActive < 3 ? run() : fetchQueue.push(run);
     });
   }
+  // Weekday at/after 09:00 Taipei: the chart must be TODAY's session.
+  // Bug 2026-12-28 09:01: feed was still prev-session carry (12/24,
+  // first scan slot 09:15) and entryFor used its bars5 unconditionally,
+  // so ranking rows showed live today prices over yesterday's full-day
+  // chart + yesterday's signal dots. When feed.date !== today during
+  // the trading day, fetch today's minutes directly (fallbackEntry);
+  // prev-session feed chart is only for pre-open/weekend/holiday
+  // display. Returns today iso, or null when prev-session display is OK.
+  function tradingTodayIso() {
+    const TT = window.TaipeiTime;
+    if (!TT) return null;
+    const now = Math.floor(Date.now() / 1000);
+    const p = TT.taipeiParts(now);
+    if (p.dow >= 6 || p.h * 60 + p.mi < 9 * 60) return null;
+    return TT.taipeiDateIso(now);
+  }
   async function entryFor(code, ex) {
+    const todayIso = tradingTodayIso();
     const hit = memCache.get(code);
-    if (hit && Date.now() - hit.at < 120000) return hit.entry;
+    if (hit && Date.now() - hit.at < (hit.ttl || 120000) &&
+        (!todayIso || hit.entry.dateIso === todayIso)) return hit.entry;
     const f = await loadFeed();
     const e = f && f.signalsByCode && f.signalsByCode[String(code).toUpperCase()];
-    if (e && e.bars5 && e.bars5.length) {
+    const feedIsToday = !todayIso || (f && f.date === todayIso);
+    if (e && e.bars5 && e.bars5.length && feedIsToday) {
+      e.dateIso = f.date || e.dateIso || null;
       // Older feeds lack bar volume: merge from cache, else direct
       // fetch (visible rows only, capped) so volume bars show tonight.
       if (!e.bars5.some(b => (b.vol != null ? b.vol : b.volume) > 0)) {
@@ -245,11 +265,24 @@
     try {
       const fb = await capped(() => fallbackEntry(code, ex));
       if (fb && fb.bars5.length) {
-        cacheSet(code, fb); memCache.set(code, { at: Date.now(), entry: fb }); return fb;
+        // Holiday (weekday, no today session): minutes' latest session
+        // is the prev trading day — prefer the server feed entry for
+        // that same day (server signals, one truth) when available.
+        if (todayIso && fb.dateIso !== todayIso && e && e.bars5 && e.bars5.length) {
+          e.dateIso = f.date || fb.dateIso;
+          cacheSet(code, e); memCache.set(code, { at: Date.now(), entry: e }); return e;
+        }
+        cacheSet(code, fb);
+        // Local today entry: shorter TTL so the server feed takes over
+        // soon after the first scan slot publishes today's bars5.
+        memCache.set(code, { at: Date.now(), entry: fb, ttl: 60000 }); return fb;
       }
     } catch (err) { /* fall to cache */ }
     const cached = cacheGet(code);
-    if (cached && cached.bars5 && cached.bars5.length) {
+    // During the trading day a cached prev-session chart must never
+    // pose as today (old caches carry no dateIso): show 未到 instead.
+    if (cached && cached.bars5 && cached.bars5.length &&
+        (!todayIso || cached.dateIso === todayIso)) {
       memCache.set(code, { at: Date.now(), entry: cached }); return cached;
     }
     return null;
@@ -318,6 +351,10 @@
       ctx.strokeStyle = bars[i].close >= prev ? '#F85149' : '#3FB950'; ctx.beginPath();
       ctx.moveTo(X(bars[i - 1].endEpoch), Y(bars[i - 1].close));
       ctx.lineTo(X(bars[i].endEpoch), Y(bars[i].close)); ctx.stroke();
+    }
+    if (bars.length === 1) { // just after open: one bar, draw its point
+      ctx.beginPath(); ctx.arc(X(bars[0].endEpoch), Y(bars[0].close), 3, 0, Math.PI * 2);
+      ctx.fillStyle = bars[0].close >= prev ? '#F85149' : '#3FB950'; ctx.fill();
     }
     // Colored dots (shades kept): center exactly ON the price line
     // at the signal time. 突破買 instead gets the ONLY red ▲
@@ -433,4 +470,6 @@
   window.__rankTopSignals = topSignals; // test hook
   window.__rankLinePriceAt = linePriceAt; // test hook
   window.__rankAttackVolFlags = attackVolFlags; // test hook
+  window.__rankTradingTodayIso = tradingTodayIso; // test hook
+  window.__rankEntryFor = entryFor; // test hook
 })();
