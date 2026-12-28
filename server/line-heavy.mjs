@@ -7,7 +7,8 @@
 //    LINE (「突破買開口為正就推，不等兩線往上」); ETF/金融 still
 //    excluded, industry must be known. Web 加重 label keeps
 //    gapLong; penguin buys keep streak+tech+gapLong (opts).
-//  - Same stock once per day; daily cap 10, first-triggered first.
+//  - Same stock once per day; daily cap 15 (user 2026-12-28: raised
+//    10 -> 15 so today's full cap gets 5 more; can revert), first-triggered first.
 //  - Live triggers only: a signal first seen >15 min after its trigger
 //    (replay / missed scan / scanner restart) is marked stale, never
 //    pushed, never backfilled.
@@ -22,7 +23,7 @@
 // no-op with NO ledger mutation (VM standby has no secrets and must
 // not mark signals stale/capped for the Actions writer).
 
-export const LINE_DAILY_CAP = 10;
+export const LINE_DAILY_CAP = 15;
 export const LINE_MONTHLY_QUOTA = 200;
 export const LINE_FRESH_WINDOW_SEC = 900;      // live-trigger window
 export const LINE_RETRY_WINDOW_SEC = 1800;     // failed sends may retry within 30 min of trigger

@@ -57,7 +57,7 @@ sentCodes.sort((a, b) => firstHeavyByCode.get(a).triggerEpoch - firstHeavyByCode
     (okRow ? ' ✓加重名單內' : ' ✗AUDIT FAIL'));
 });
 console.log('audit:', auditFail === 0 ? 'all pushed eligible ✓' : auditFail + ' FAIL');
-console.log('capped by daily-10:', Object.entries(day.capped)
+console.log('capped by daily cap:', Object.entries(day.capped)
   .sort((a, b) => a[1] - b[1])
   .map(([c, e]) => { const h = firstHeavyByCode.get(c); return hm(e) + ' ' + c + ' ' + (h ? h.name + ' ' + volPct(h.heavyVolRatio) : ''); })
   .join(', '));

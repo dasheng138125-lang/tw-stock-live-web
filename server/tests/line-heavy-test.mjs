@@ -86,13 +86,13 @@ const TODAY = '2026-12-28';
 // dedupe + daily cap first-come
 {
   const recs = [];
-  for (let i = 0; i < 13; i++) recs.push(rec(String(3000 + i), { epochSec: T0 + i * 60, gapLongEpochSec: T0 + i * 60 }));
+  for (let i = 0; i < 18; i++) recs.push(rec(String(3000 + i), { epochSec: T0 + i * 30, gapLongEpochSec: T0 + i * 30 }));
   recs.push(rec('3000', { epochSec: T0 + 900, gapLongEpochSec: T0 + 900, time: '10:15' })); // same stock again
   const ledger = emptyLedger();
-  const p = planPushes({ feed: feedOf(recs), ledger, today: TODAY, nowSec: T0 + 900 });
-  ok(p.toSend.length === 10, 'daily cap 10');
-  ok(p.toSend[0].code === '3000' && p.toSend[9].code === '3009', 'first-triggered first');
-  ok(p.markCapped.map(h => h.code).join() === '3010,3011,3012', 'over-cap marked capped');
+  const p = planPushes({ feed: feedOf(recs), ledger, today: TODAY, nowSec: T0 + 510 });
+  ok(p.toSend.length === 15, 'daily cap 15');
+  ok(p.toSend[0].code === '3000' && p.toSend[14].code === '3014', 'first-triggered first');
+  ok(p.markCapped.map(h => h.code).join() === '3015,3016,3017', 'over-cap marked capped');
 }
 // process: sends once, second tick dedupes; quota counted
 {
