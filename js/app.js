@@ -1188,7 +1188,10 @@
   function setTxf(q) {
     S.txf = q;
     if (!q || q.price == null) return;
-    const sess = txfSession();
+    // Cache by the quote's own session (trade time), so opening the
+    // page at 07:00 still records the night close for the day-session
+    // tile instead of keeping an older cached night price.
+    const sess = D.txfQuoteSession(q, txfSession(), taipeiNowMinutes());
     if (sess === '休市') return;
     const cache = D.LS.get('txf_sessions_v1', {}) || {};
     const key = sess === '日盤' ? 'day' : 'night';
@@ -1199,8 +1202,9 @@
     const t00 = quoteOf('t00'), o00 = quoteOf('o00');
     const nowT = TT.hms(D.nowSec());
     const sess = txfSession();
-    const tq = D.txfTileQuotes(S.txf, sess, D.LS.get('txf_sessions_v1', {}), D.todayIso());
+    const tq = D.txfTileQuotes(S.txf, sess, D.LS.get('txf_sessions_v1', {}), D.todayIso(), taipeiNowMinutes());
     const basis = (tq.day && t00 && t00.price != null) ? tq.day.price - t00.price : null;
+    const nightBasis = (sess !== '日盤' && tq.night && t00 && t00.price != null) ? tq.night.price - t00.price : null;
     const txfTile = (name, q, sub) => q && q.price != null
       ? '<div class="tile" data-open="txf"><div class="t-name">' + name + '</div>' +
         '<div class="t-price ' + chgClass(q.change) + '">' + Fmt.price(q.price) + '</div>' +
@@ -1232,7 +1236,7 @@
       tileHtml('t00', '台灣加權指數', t00, (t00 && t00.date ? '資料日 ' + Fmt.mmdd(D.rocToIso(t00.date)) + '・' : '') + sessionLabel() + ' ' + nowT) +
       tileHtml('o00', '櫃買指數', o00, sessionLabel() + ' ' + nowT) +
       txfTile('台指期近月', tq.day, (basis != null ? '基差（期貨−現貨） ' + (basis >= 0 ? '+' : '') + basis.toFixed(1) + '・' : '') + (tq.day && tq.day.live ? '日盤 ' + nowT : '日盤收盤')) +
-      txfTile('電子盤台指期', tq.night, tq.night && tq.night.live ? '夜盤交易中・' + nowT : '夜盤 15:00–05:00' + (tq.night ? '・夜盤收盤' : '・目前' + sess)) +
+      txfTile('電子盤台指期', tq.night, (nightBasis != null ? '基差（期貨−現貨） ' + (nightBasis >= 0 ? '+' : '') + nightBasis.toFixed(1) + '・' : '') + (tq.night && tq.night.live ? '夜盤交易中・' + nowT : '夜盤 15:00–05:00' + (tq.night ? '・夜盤收盤' : '・目前' + sess))) +
       usTile('QQQ', '美國那斯達克100') +
       jpkrTile();
     document.querySelectorAll('#index-tiles .tile').forEach(el => {
@@ -5739,7 +5743,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.188（2026-12-28）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.189（2026-12-29）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

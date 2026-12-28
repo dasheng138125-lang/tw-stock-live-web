@@ -31,6 +31,23 @@ check('day: night tile cached close', r.night.price === 37713 && !r.night.live);
 r = f({ price: 37364, change: 0, changePct: 0, prevSettlement: 37364 }, '休市',
   { day: { date: '2026-12-23', price: 37370, change: -1200, changePct: -3.11 } }, '2026-12-23');
 check('break: day tile cached close', r.day.price === 37370);
+
+// Morning break 05:00-08:45 (user 2026-12-29 07:17 screenshot): tile
+// showed stale cached night 37,988 while detail showed live 38,627.
+// Quote epoch 04:59:58 Taipei = night close -> night tile = live quote.
+r = f({ price: 38627, change: 644, changePct: 1.7, prevSettlement: 37983, epochSec: 1798491598 }, '休市',
+  { night: { date: '2026-12-28', price: 37988, change: -299, changePct: -0.78 } }, '2026-12-29', 7 * 60 + 17);
+check('morning: night tile = night close 38627 not stale cache', r.night.price === 38627 && r.night.changePct === 1.7, JSON.stringify(r.night));
+check('morning: night tile not live', r.night.live === false);
+check('morning: day tile = prev settlement 37983', r.day.price === 37983, JSON.stringify(r.day));
+// Same without epochSec: clock fallback before 08:45 = night close
+r = f({ price: 38627, change: 644, changePct: 1.7, prevSettlement: 37983 }, '休市',
+  { night: { date: '2026-12-28', price: 37988, change: -299, changePct: -0.78 } }, '2026-12-29', 7 * 60 + 17);
+check('morning no-epoch: night tile = 38627', r.night.price === 38627, JSON.stringify(r.night));
+// Afternoon break with day-close epoch (13:44 Taipei 2026-12-28)
+r = f({ price: 37983, change: -287, changePct: -0.75, prevSettlement: 38270, epochSec: 1798436640 }, '休市',
+  { night: { date: '2026-12-27', price: 38000, change: 10, changePct: 0.03 } }, '2026-12-28', 14 * 60);
+check('afternoon break: day tile = day close 37983', r.day.price === 37983 && r.day.live === false, JSON.stringify(r.day));
 const app = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
 check('app caches per-session quotes', app.includes("txf_sessions_v1") && app.includes('setTxf'));
 check('day tile labeled 日盤收盤 off-session', app.includes('日盤收盤'));

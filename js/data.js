@@ -1084,15 +1084,40 @@
   // session's tile uses the last quote cached while that session was
   // live; day tile after 13:45 falls back to prevSettlement (the day
   // session settlement) — never the night price.
-  function txfTileQuotes(txf, sess, cache, today) {
+  // Which session a TXF quote belongs to, by its own trade time
+  // (epochSec), not by the clock when the page happens to open.
+  // Root cause of the recurring stale 電子盤 tile (user 2026-12-29
+  // 07:17: tile 37,988 vs detail 38,627): at 05:00-08:45 sess is
+  // 休市, so the tile fell back to the per-session cache (last seen
+  // whenever the page was open during the night) while the detail
+  // showed the live Cnyes quote — the night close. The quote itself
+  // is the single source: its epoch says which session it is.
+  function txfQuoteSession(txf, sess, nowMins) {
+    if (txf && txf.epochSec) {
+      const tp = TT.taipeiParts(txf.epochSec);
+      const m = tp.h * 60 + tp.mi;
+      if (m >= 8 * 60 + 45 && m < 13 * 60 + 45) return '日盤';
+      if (m >= 15 * 60 || m < 5 * 60) return '電子盤（夜盤）';
+      return sess;
+    }
+    if (sess === '休市' && nowMins != null) {
+      // No trade time: before the day session the quote is the night
+      // close; in the 13:45-15:00 break it is the day close.
+      if (nowMins < 8 * 60 + 45) return '電子盤（夜盤）';
+      if (nowMins >= 13 * 60 + 45 && nowMins < 15 * 60) return '日盤';
+    }
+    return sess;
+  }
+  function txfTileQuotes(txf, sess, cache, today, nowMins) {
     cache = cache || {};
     const live = txf && txf.price != null ? txf : null;
+    const qSess = txfQuoteSession(live, sess, nowMins);
     let day = null, night = null;
-    if (sess === '日盤' && live) day = { price: live.price, change: live.change, changePct: live.changePct, live: true };
+    if (qSess === '日盤' && live) day = { price: live.price, change: live.change, changePct: live.changePct, live: sess === '日盤' };
     else if (cache.day && cache.day.date === today) day = { price: cache.day.price, change: cache.day.change, changePct: cache.day.changePct, live: false };
-    else if (live && live.prevSettlement != null && sess !== '日盤') day = { price: live.prevSettlement, change: null, changePct: null, live: false };
+    else if (live && live.prevSettlement != null && qSess !== '日盤') day = { price: live.prevSettlement, change: null, changePct: null, live: false };
     else if (cache.day) day = { price: cache.day.price, change: cache.day.change, changePct: cache.day.changePct, live: false, date: cache.day.date };
-    if (sess === '電子盤（夜盤）' && live) night = { price: live.price, change: live.change, changePct: live.changePct, live: true };
+    if (qSess === '電子盤（夜盤）' && live) night = { price: live.price, change: live.change, changePct: live.changePct, live: sess === '電子盤（夜盤）' };
     else if (cache.night) night = { price: cache.night.price, change: cache.night.change, changePct: cache.night.changePct, live: false, date: cache.night.date };
     return { day, night };
   }
@@ -2134,7 +2159,7 @@
     parseFinmindBars, fetchT86Day, t86NegHit, loadOtcSnapIndex,
     loadSectors, sectorUniverse, loadIndustryMap,
     fetchBars, cachedBars, fetchPrevDayVolumeLots, fetchIndexBars, cachedIndexBars, snapshotIndexBars, mergeBars, expectedLastBarDate, expectedInstiDate,
-    fetchMinutes, fetchTwMinutes, fetchTaiexMinutes, fetchOtcMinutes, fetchTxfMinutes, fetchTxfQuote, txfTileQuotes, fetchOtcIndexBars,
+    fetchMinutes, fetchTwMinutes, fetchTaiexMinutes, fetchOtcMinutes, fetchTxfMinutes, fetchTxfQuote, txfTileQuotes, txfQuoteSession, fetchOtcIndexBars,
     fetchInstiSeries, cachedInstiSeries, prefetchInstiForPool, fetchLatestInstiDay, fetchLatestTrust, fetchLatestBfi82u,
     fetchMarginSnapshot, fetchMarginStockFinmind, fetchLatestSbl, fetchBreadth,
     fetchHolderChanges, computeBigHolderRankings, loadTdccSnapshot,
