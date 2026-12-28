@@ -860,13 +860,16 @@ async function main() {
     // Warm the T86 day-cache for the pool (app boot parity) so per-stock
     // insti series are complete and consistent.
     try {
+      // Intraday ticks skip insti prefetch (daily data, unchanged in
+      // session) — it ran every tick and delayed LINE evaluation.
+      if (nowMin >= 555 && nowMin <= 815) throw new Error('skip-intraday');
       const idxBars = await D.fetchIndexBars();
       indexBarsCache = idxBars;
       if (idxBars && idxBars.length) {
         await D.prefetchInstiForPool(pool.filter(p => p.ex === 'tse').map(p => p.code),
           idxBars.slice(-40).map(b => b.date)).catch(() => {});
       }
-    } catch (e) { log('insti prefetch failed: ' + e.message); }
+    } catch (e) { if (e.message !== 'skip-intraday') log('insti prefetch failed: ' + e.message); }
     mark('work');
 
     if (tradingDay) {
@@ -917,7 +920,7 @@ async function main() {
       }
       // Feed refresh cadence: every tick in session if stale >4 min.
       const inSession = nowMin >= 540 && nowMin <= 820;
-      const stale = nowSec() - (st.lastFeedAt || 0) > 240;
+      const stale = nowSec() - (st.lastFeedAt || 0) > 90; // 2026-12-28 LINE latency: was 240 (feed/LINE only every 4-6m)
       // Evening deploy overlay: after a code deploy the published feed
       // still carries old-engine signals until 21:05; republish when
       // the feed is >30 min old so overlays (e.g. 開盤搶先 replay)
