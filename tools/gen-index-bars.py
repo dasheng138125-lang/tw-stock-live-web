@@ -46,6 +46,16 @@ def roc_to_iso(s):
 
 today = date.today()
 bars = {}   # iso -> [o,h,l,c,v]
+# Merge existing snapshot first: TWSE MI_5MINS_HIST returned 0 bars for
+# 2026-11/12 (2026-12-28), which made the guard restore the stale file.
+# Fetched bars overwrite; snapshot-only recent days survive.
+try:
+    prev = json.load(open(OUT, encoding='utf-8'))
+    for i, d in enumerate(prev['dates']):
+        bars[d] = [prev['o'][i], prev['h'][i], prev['l'][i], prev['c'][i], prev['v'][i]]
+    print('merged existing snapshot', len(bars), 'days ->', prev['dates'][-1], flush=True)
+except Exception as e:
+    print('no existing snapshot to merge:', e, flush=True)
 for back in range(MONTHS):
     y = today.year + (today.month - 1 - back) // 12
     m = (today.month - 1 - back) % 12 + 1
@@ -80,6 +90,23 @@ for back in range(MONTHS):
                 got += 1
     print(ymd, 'bars', got, flush=True)
     time.sleep(0.2)
+
+# OpenAPI FMTQIK fallback (current month close+volume) for months where
+# MI_5MINS_HIST returns nothing; OHL falls back to close for new days.
+oa = fetch_json('https://openapi.twse.com.tw/v1/exchangeReport/FMTQIK')
+if isinstance(oa, list):
+    added = 0
+    for r in oa:
+        ds = str(r.get('Date', ''))
+        if len(ds) != 7: continue
+        d = f'{int(ds[:3]) + 1911:04d}-{ds[3:5]}-{ds[5:7]}'
+        c = num(r.get('TAIEX')); v = num(r.get('TradeVolume'))
+        if c is None: continue
+        if d in bars:
+            if v is not None: bars[d][4] = int(v)
+        else:
+            bars[d] = [c, c, c, c, int(v) if v is not None else 0]; added += 1
+    print('openapi FMTQIK rows', len(oa), 'added', added, flush=True)
 
 dates = sorted(bars.keys())[-KEEP_DAYS:]
 if len(dates) < 60:
