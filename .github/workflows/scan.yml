@@ -111,9 +111,28 @@ jobs:
             if git diff --cached --quiet; then return 0; fi
             git commit -q -m "scan $(TZ=Asia/Taipei date '+%Y-%m-%d %H:%M') [skip ci]"
             for i in 1 2 3; do
-              if git push -q; then return 0; fi
-              echo "push failed, rebasing (attempt $i)"
-              git pull --rebase -q || true
+              # checkout is detached HEAD: push explicitly to main.
+              if git push -q origin HEAD:main; then return 0; fi
+              echo "push failed, rebasing onto origin/main (attempt $i)"
+              git fetch -q origin main || true
+              if ! git pull --rebase -q origin main; then
+                # feed/state conflict: this session's scan commit wins.
+                # In a rebase, --theirs is the commit being replayed
+                # (our local scan commit), --ours is origin/main.
+                git checkout --theirs -- data/live_feed.json \
+                  data/paper_validation.json \
+                  server/state/server_state.json \
+                  server/state/paper-validation.json \
+                  server/paper-reports 2>/dev/null || true
+                git add data/live_feed.json data/paper_validation.json \
+                  server/state/server_state.json \
+                  server/state/paper-validation.json \
+                  server/paper-reports
+                if ! GIT_EDITOR=true git rebase --continue; then
+                  git rebase --abort || true
+                  return 1
+                fi
+              fi
               sleep 5
             done
             echo "push failed after retries" >&2
