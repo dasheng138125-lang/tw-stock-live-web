@@ -440,6 +440,9 @@
   // 開口多排除金融股 (user 2026-12-24 16:17 「多方開口刪除金融股」):
   // official 產業別 金融保險 leaves 開口多; 開口空 unchanged.
   const GAP_LONG_EXCLUDED_INDUSTRY = '金融保險';
+  // 開口多排除 ETF (user 2026-12-28 「開口多會排除ETF」): 00xxxx codes
+  // leave 開口多 (00632R 元大台 entered this morning); 開口空 unchanged.
+  // Same ETF test as IntradaySignals.isEtfCode / LINE heavy gate.
   // 開口多 both-lines-rising (user 2026-12-28): 4-min MA above VWAP
   // AND both MA and VWAP rising vs 3 bars ago (~12 min; early session
   // nearest comparable bar). Mirrors IntradaySignals.gapLinesRising —
@@ -497,11 +500,12 @@
   }
   function gapRankings(rows, gapOf, volumeRatioOf, industryOf, slopeOf) {
     const long = [], short = [];
-    let excludedLongVolume = 0, excludedLongFinancial = 0, excludedLongSlope = 0;
+    let excludedLongVolume = 0, excludedLongFinancial = 0, excludedLongSlope = 0, excludedLongEtf = 0;
     (rows || []).forEach((r, i) => {
       const g = gapOf ? gapOf(r.code) : null;
       if (g == null || !isFinite(g) || Math.abs(g) < GAP_RANK_MIN_PCT) return;
       if (g > 0) {
+        if (/^00/.test(String(r.code || ''))) { excludedLongEtf++; return; }
         if (industryOf && industryOf(r.code) === GAP_LONG_EXCLUDED_INDUSTRY) {
           excludedLongFinancial++;
           return;
@@ -524,7 +528,7 @@
     });
     const asc = (a, b) => (Math.abs(a.gap) - Math.abs(b.gap)) || (a.i - b.i);
     long.sort(asc); short.sort(asc);
-    return { long, short, excludedLongVolume, excludedLongFinancial, excludedLongSlope };
+    return { long, short, excludedLongVolume, excludedLongFinancial, excludedLongSlope, excludedLongEtf };
   }
 
   function buildTurnoverPool(listed, otc, size) {

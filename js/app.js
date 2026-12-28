@@ -2012,6 +2012,8 @@
           ? '・量縮逾30%已排除 ' + gr.excludedLongVolume + ' 檔' : '') +
         (isLong && gr.excludedLongFinancial
           ? '・金融股已排除 ' + gr.excludedLongFinancial + ' 檔' : '') +
+        (isLong && gr.excludedLongEtf
+          ? '・ETF已排除 ' + gr.excludedLongEtf + ' 檔' : '') +
         (isLong && gr.excludedLongSlope
           ? '・兩線未往上已排除 ' + gr.excludedLongSlope + ' 檔' : '') + '）' +
         (isLong ? HOLD_LEGEND_HTML : '') + '</div>';
@@ -2024,6 +2026,8 @@
                 ? '・量縮逾30%已排除 ' + gr.excludedLongVolume + ' 檔' : '') +
               (isLong && gr.excludedLongFinancial
                 ? '・金融股已排除 ' + gr.excludedLongFinancial + ' 檔' : '') +
+              (isLong && gr.excludedLongEtf
+                ? '・ETF已排除 ' + gr.excludedLongEtf + ' 檔' : '') +
               (isLong && gr.excludedLongSlope
                 ? '・兩線未往上已排除 ' + gr.excludedLongSlope + ' 檔' : '') + '）的股票</div>');
         bindStockRows(el, ordered);
@@ -5730,7 +5734,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.184（2026-12-28）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.185（2026-12-28）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
