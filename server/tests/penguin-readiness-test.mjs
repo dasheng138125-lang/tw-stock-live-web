@@ -61,7 +61,7 @@ ok(E.PaperScan.SLOTS_MIN.length === 43 && E.PaperScan.SLOTS_MIN[0] === 570, 'loc
 // scan.mjs source carries the 09:15 server override + pre-start guard.
 const scan = fs.readFileSync(new URL('../scan.mjs', import.meta.url), 'utf8');
 ok(scan.includes('serverPaperSlots = today => E.AlertScan.slotsForDate(today)'), 'scan.mjs server paper slots = date grid');
-ok(scan.includes("MARKET_CLOSED_DATES = new Set(['2026-12-25'])"), '12/25 holiday guard');
+ok(scan.includes("'2027-01-01'") && scan.includes("'2027-12-31'"), 'TWSE 2027 holiday guard');
 ok(scan.includes('SERVER_TRADE_START_MIN = 555'), 'server trade window starts 09:15');
 ok(scan.includes("nextScan: '09:15'"), 'pending penguin nextScan 09:15');
 ok(scan.includes("if (today < PENGUIN_START)"), 'scan.mjs pre-start guard');
