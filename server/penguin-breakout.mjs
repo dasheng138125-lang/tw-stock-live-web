@@ -1,6 +1,7 @@
 // Server penguin breakout rules (user approved 2026-12-26 「照預設規劃
 // 實作」): simulated auto-order test, virtual only, no real money.
-// Buy ONLY 加重提醒-eligible 突破買 (same predicate as LINE heavy push)
+// Buy ONLY 加重提醒-eligible 突破買, tech-only (LINE heavy lifted
+// tech gate 2026-12-28; penguin buys did NOT)
 // after a recorded 線型 checklist; sell on trailing stop (post-entry
 // seen high -2%, carried overnight), 縮口真賣 gapExit, -5% hard stop,
 // or overnight MA10 break. Odd-lot sizing ~assets/5, max 5 holdings.
@@ -207,7 +208,7 @@ export function decidePenguinBreakout({ penguin, feed, candidates, today, nowSec
   const seenKeys = new Set(p.trades.filter(t => t.idempotencyKey).map(t => t.idempotencyKey));
   const seenCode = new Set();
   if (!brake) {
-    for (const hvy of extractHeavy(feed)) {
+    for (const hvy of extractHeavy(feed, { techOnly: true })) { // penguin tech-only (LINE lifted 2026-12-28, penguin not)
       if (seenCode.has(hvy.code)) continue; // earliest trigger per stock wins
       seenCode.add(hvy.code);
       const code = hvy.code;

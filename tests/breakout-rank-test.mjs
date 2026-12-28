@@ -13,7 +13,7 @@ t('gapLong rows pink circle when breakout', app.includes('breakoutStreakFor(x.r.
 const cssBk=fs.readFileSync('css/app.css','utf8');
 t('bk-badge solid pink circle css', cssBk.includes('.bk-badge {') && cssBk.includes('border-radius:50%') && cssBk.includes('background:#d6336c'));
 t('old strong head gone', !app.includes('強勢延續（'));
-t('version bump', app.includes('v1.1.183') && idx.includes('app.js?v=157') && idx.includes('app.css?v=117'));
+t('version bump', app.includes('v1.1.184') && idx.includes('app.js?v=158') && idx.includes('app.css?v=117'));
 const css=fs.readFileSync('css/app.css','utf8');
 t('heavy bell in topbar beside brand', idx.indexOf('id="heavy-bell"') > idx.indexOf('id="topbar"') && idx.indexOf('id="heavy-bell"') < idx.indexOf('class="top-actions"'));
 t('heavy bell not sticky/full-width', !css.includes('.heavy-bell { position: sticky;') && css.includes('.heavy-bell { display: inline-flex;'));

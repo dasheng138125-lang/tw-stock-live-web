@@ -1471,18 +1471,26 @@
   function isHeavyTech(industry, code) {
     return !isEtfCode(code) && industry != null && HEAVY_TECH8.has(industry);
   }
-  // THE 加重提醒 predicate (user 2026-12-28 全球傳動 4540: detail chip
-  // said 🔔加重提醒 on attackStreak alone while LINE correctly blocked
-  // it — 電機機械 non-tech + gapLong false). Every surface that says
-  // 加重 (detail chip, penguin 🔔 list, title bell count, sound/banner)
-  // must use this, identical to server/line-heavy.mjs isHeavyRecord:
-  // 突破買 + 連續攻擊量 + 開口多 gapLong (both-lines-rising stamp, incl.
-  // 30-min catch-up via gapLongEntryInfo) + 量比>=0.9 (unknown kept) +
-  // tech-only non-金融 non-ETF. Non-eligible = 突破買 only, never 加重.
+  // 加重 industry gate (user 2026-12-28 「賴通知如果是突破加重突破買，
+  // 不是科技股也可以」): LINE/web heavy no longer tech-only; 金融保險
+  // and ETF still excluded (user did not lift those), industry must be
+  // known so a financial can never slip through unlabeled. Server
+  // penguin buys keep tech-only via isHeavyTech (unchanged).
+  function isHeavyIndustry(industry, code) {
+    return !isEtfCode(code) && industry != null && industry !== '金融保險';
+  }
+  // THE 加重提醒 predicate (user 2026-12-28 全球傳動 4540 + same-day
+  // rule change: non-tech heavy breakout MAY push LINE). Every surface
+  // that says 加重 (detail chip, penguin 🔔 list, title bell count,
+  // sound/banner) must use this, identical to server/line-heavy.mjs
+  // isHeavyRecord: 突破買 + 連續攻擊量 + 開口多 gapLong (both-lines-
+  // rising stamp, incl. 30-min catch-up via gapLongEntryInfo) +
+  // 量比>=0.9 (unknown kept) + non-金融 non-ETF (tech NOT required).
+  // Non-eligible = 突破買 only, never 加重.
   function isHeavyEligible(rec, industry) {
     if (!rec || !rec.attackBreakout || !rec.attackStreak || rec.gapLong !== true) return false;
     if (rec.heavyVolRatio != null && rec.heavyVolRatio < HEAVY_MIN_VOL_RATIO) return false;
-    return isHeavyTech(industry != null ? industry : rec.industry, rec.code);
+    return isHeavyIndustry(industry != null ? industry : rec.industry, rec.code);
   }
   function gapLongEntryInfo(bars, epochSec, opts) {
     opts = opts || {};
@@ -1688,7 +1696,7 @@
     return hm + ' ' + side + '・' + m.type + '・價 ' + fmtPrice(m.price) + '・' + m.reason;
   }
 
-  const api = { BUCKET_SEC, compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, gapLongEntry, gapLongEntryInfo, gapLinesRising, GAP_SLOPE_LOOKBACK, isHeavyTech, isHeavyEligible, isEtfCode, HEAVY_TECH8, GAP_LONG_MIN_PCT, HEAVY_MIN_VOL_RATIO, GAP_LONG_ENTRY_WINDOW_SEC, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, applyGapLane, applyGapFlip, applyAttackBreakout, attackBarFlags, layoutMarkerChips, describe, detailFeedSignals, isBreakoutBuySignal, fmtPrice, fmtMult, paceFractionAtMinute, EARLY_ATTACK_RATIO, EARLY_SELL_ENABLED,
+  const api = { BUCKET_SEC, compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, gapLongEntry, gapLongEntryInfo, gapLinesRising, GAP_SLOPE_LOOKBACK, isHeavyTech, isHeavyIndustry, isHeavyEligible, isEtfCode, HEAVY_TECH8, GAP_LONG_MIN_PCT, HEAVY_MIN_VOL_RATIO, GAP_LONG_ENTRY_WINDOW_SEC, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, applyGapLane, applyGapFlip, applyAttackBreakout, attackBarFlags, layoutMarkerChips, describe, detailFeedSignals, isBreakoutBuySignal, fmtPrice, fmtMult, paceFractionAtMinute, EARLY_ATTACK_RATIO, EARLY_SELL_ENABLED,
     WHIPSAW_SEC, WHIPSAW_VOL_MULT, WHIPSAW_VWAP_DIST, RANGE_PCT_MAX, RANGE_VWAP_DIST, BREAKOUT_BEYOND, UPGRADE_WINDOW_SEC, UPGRADE_MOVE, MA_CONFIRM_SEC, EARLY_END_SEC, EARLY_HANDOFF_SEC, EARLY_TYPES, GAP_EXPAND_PCT, GAP_REARM_PCT, GAP_FLAT_MIN_PCT, GAP_NEAR_HIGH_PP, GAP_EXPAND_TYPE, GAP_EXIT_TYPE, GAP_WATCH_TYPE, PULLBACK_TYPE, GAP_FLIP_TYPE, GAP_FLIP_NEG_PCT, GAP_FLIP_CONFIRM_PCT, ATTACK_BREAKOUT_TYPE, ATTACK_VOL_RATIO, ATTACK_CONSOL_BARS, GAP_WATCH_PEAK_FRAC, GAP_EXIT_PEAK_FRAC, GAP_EXIT_MAX_PCT, rangeThresholdPct, VWAP_CROSS_TYPES, PRICE_CROSS_TYPES, MA_CROSS_TYPES, BREAKOUT_TYPES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.IntradaySignals = api;

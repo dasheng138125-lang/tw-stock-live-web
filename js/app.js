@@ -3080,7 +3080,7 @@ for (const s of signals) {
   if (!s.attackBreakout) continue;
   const info = window.IntradaySignals.gapLongEntryInfo(localBars5, s.epochSec,
     { industry: S.industryMap[code] || null, prevDayVolumeLots: prevDayVolumeLotsOf(code, sess.dateIso), cumVolMissingLots, cumVolMissingFrac });
-  s.gapLong = info != null && window.IntradaySignals.isHeavyTech(S.industryMap[code] || null, code);
+  s.gapLong = info != null && window.IntradaySignals.isHeavyIndustry(S.industryMap[code] || null, code);
   s.gapLongEpochSec = info ? info.epochSec : null;
   s.heavyVolRatio = info ? info.projVolRatio : null;
 }
@@ -5730,7 +5730,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.183（2026-12-28）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.184（2026-12-28）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

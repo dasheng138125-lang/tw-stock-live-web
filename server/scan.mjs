@@ -573,7 +573,7 @@ async function buildSignalsByCode(st, candidatesByCode) {
       if (!rec.attackBreakout) continue;
       const info = E.IntradaySignals.gapLongEntryInfo(fullBars5, rec.epochSec,
         { industry: industryMap[code] || null, prevDayVolumeLots, cumVolMissingLots, cumVolMissingFrac });
-      rec.gapLong = info != null && E.IntradaySignals.isHeavyTech(industryMap[code] || null, code);
+      rec.gapLong = info != null && E.IntradaySignals.isHeavyIndustry(industryMap[code] || null, code); // 2026-12-28: non-tech heavy allowed (金融/ETF still out)
       rec.gapLongEpochSec = info ? info.epochSec : null;
       rec.heavyVolRatio = info && info.projVolRatio != null ? Math.round(info.projVolRatio * 1000) / 1000 : null;
     }

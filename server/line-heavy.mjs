@@ -1,8 +1,9 @@
 // LINE 加重提醒 push (user authorized 2026-12-25: OA「達達看盤」,
 // formal heavy-alert wiring). Design fixed with the user:
 //  - ONLY 加重提醒 (attackBreakout + attackStreak + 開口多 gapLong +
-//    projected volume >= 0.9x yesterday + tech-only, ETF/金融 excluded —
-//    the same predicate as the web heavy section / 12-24 replay 28).
+//    projected volume >= 0.9x yesterday; user 2026-12-28 lifted the
+//    tech-only gate for LINE — non-tech heavy breakouts push too;
+//    ETF/金融 still excluded, industry must be known).
 //  - Same stock once per day; daily cap 10, first-triggered first.
 //  - Live triggers only: a signal first seen >15 min after its trigger
 //    (replay / missed scan / scanner restart) is marked stale, never
@@ -32,13 +33,21 @@ const TECH8 = new Set(['半導體業', '電腦及週邊設備業', '光電業', 
 export function isHeavyTech(industry, code) {
   return !/^00/.test(String(code || '')) && industry != null && TECH8.has(industry);
 }
+// LINE/web heavy industry gate (2026-12-28): non-tech allowed;
+// 金融保險/ETF excluded, unknown industry excluded.
+export function isHeavyIndustry(industry, code) {
+  return !/^00/.test(String(code || '')) && industry != null && industry !== '金融保險';
+}
 
-// Heavy predicate identical to js/app.js heavyAlerts() feed branch.
-export function isHeavyRecord(rec, entry) {
+// Heavy predicate identical to js intradaysignals isHeavyEligible.
+// opts.techOnly: server penguin buys ONLY (user lifted tech gate for
+// LINE, not for penguin — penguin stays tech-only).
+export function isHeavyRecord(rec, entry, opts) {
   if (!rec || !rec.attackBreakout || !rec.attackStreak || rec.gapLong !== true) return false;
   if (rec.heavyVolRatio != null && rec.heavyVolRatio < 0.9) return false;
   const industry = rec.industry || (entry && entry.industry) || null;
-  return isHeavyTech(industry, rec.code);
+  return (opts && opts.techOnly) ? isHeavyTech(industry, rec.code)
+    : isHeavyIndustry(industry, rec.code);
 }
 
 // Effective trigger moment: breakout bar, or the 開口多 catch-up moment
@@ -48,13 +57,13 @@ export function triggerEpoch(rec) {
   return Math.max(rec.epochSec || 0, rec.gapLongEpochSec || 0);
 }
 
-export function extractHeavy(feed) {
+export function extractHeavy(feed, opts) {
   const out = [];
   if (!feed || !feed.signalsByCode) return out;
   for (const code of Object.keys(feed.signalsByCode)) {
     const entry = feed.signalsByCode[code];
     for (const rec of (entry && entry.signals) || []) {
-      if (!isHeavyRecord(rec, entry)) continue;
+      if (!isHeavyRecord(rec, entry, opts)) continue;
       out.push({
         code: String(rec.code || code), name: rec.name || entry.name || code,
         time: rec.time, price: rec.price, epochSec: rec.epochSec,
@@ -86,7 +95,7 @@ export function heavyGateFailures(rec, entry) {
   const industry = rec && (rec.industry || (entry && entry.industry)) || null;
   if (rec && /^00/.test(String(rec.code || ''))) fails.push('ETF');
   else if (rec && industry === '金融保險') fails.push('金融股');
-  else if (rec && !isHeavyTech(industry, rec.code)) fails.push('非科技股');
+  else if (rec && industry == null) fails.push('產業未知');
   return fails;
 }
 

@@ -13,6 +13,7 @@ const base = { code: '3037', attackBreakout: true, attackStreak: true, gapLong: 
 const cases = [
   ['eligible tech+gapLong+vol', base, true],
   ['4540-like non-tech gapLong=false', { ...base, code: '4540', industry: '電機機械', gapLong: false, heavyVolRatio: 3.082 }, false],
+  ['4540-like non-tech gapLong=true (2026-12-28 rule)', { ...base, code: '4540', industry: '電機機械', gapLong: true, heavyVolRatio: 3.082 }, true],
   ['tech but gapLong=false', { ...base, gapLong: false }, false],
   ['gapLong unstamped', { ...base, gapLong: null }, false],
   ['vol shrink >10%', { ...base, heavyVolRatio: 0.89 }, false],
@@ -43,7 +44,8 @@ for (const [code, e] of Object.entries(feed.signalsByCode || {})) {
 }
 check('today feed web==LINE all streak breakouts', agree);
 const s4540 = ((feed.signalsByCode['4540'] || {}).signals || []).find(s => s.attackBreakout);
-if (feed.date === '2026-12-28' && s4540) check('4540 not heavy-eligible', IS.isHeavyEligible(s4540, s4540.industry) === false);
+if (feed.date === '2026-12-28' && s4540) check('4540 eligible iff gapLong stamped (non-tech allowed)',
+  IS.isHeavyEligible(s4540, s4540.industry || '電機機械') === (s4540.gapLong === true));
 console.log('today streak breakouts: eligible', elig, 'not-eligible(was mislabeled on detail)', mis);
 // app surfaces use the predicate, no streak-only 加重 label left
 const app = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');

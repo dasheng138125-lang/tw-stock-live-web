@@ -1,7 +1,7 @@
 // LINE 加重提醒 push checks: dedupe, daily cap, replay/stale no-push,
 // non-heavy no-push, message format + deep link, missing secrets safe
 // skip, API failure retry discipline, monthly quota counting.
-import { planPushes, processHeavyPush, formatMessage, extractHeavy, emptyLedger, monthUsed, heavyGateFailures } from '../line-heavy.mjs';
+import { planPushes, processHeavyPush, formatMessage, extractHeavy, emptyLedger, monthUsed, heavyGateFailures, isHeavyRecord } from '../line-heavy.mjs';
 let pass = 0, fail = 0;
 const ok = (c, n) => { if (c) pass++; else { fail++; console.log('FAIL', n); } };
 
@@ -28,7 +28,19 @@ const TODAY = '2026-12-28';
     rec('2317', { attackStreak: false }), rec('2454', { gapLong: false }),
     rec('3037', { heavyVolRatio: 0.85 }), rec('2359', { attackBreakout: false })]);
   const h = extractHeavy(f);
-  ok(h.length === 1 && h[0].code === '2330', 'only heavy tech streak gapLong vol>=0.9 extracted');
+  ok(h.length === 1 && h[0].code === '2330', 'only heavy streak gapLong vol>=0.9 extracted (金融/ETF out)');
+  // user 2026-12-28: non-tech heavy breakout pushes LINE too (4540 電機機械);
+  // penguin techOnly extract still excludes it.
+  const nt = rec('4540', { name: '全球傳動', industry: '電機機械', heavyVolRatio: 3.082 });
+  ok(isHeavyRecord(nt, null) === true, 'non-tech 4540 heavy-eligible for LINE');
+  ok(extractHeavy(feedOf([nt])).length === 1, 'non-tech extracted for LINE');
+  ok(extractHeavy(feedOf([nt]), { techOnly: true }).length === 0, 'penguin techOnly still excludes non-tech');
+  ok(heavyGateFailures(nt, null).length === 0, 'non-tech passes all LINE gates');
+  ok(planPushes({ feed: feedOf([nt]), ledger: emptyLedger(), today: TODAY, nowSec: T0 + 300 }).toSend.length === 1,
+    'fresh non-tech heavy planned for LINE push');
+  ok(isHeavyRecord(rec('2881', { industry: '金融保險' }), null) === false, 'financial still excluded');
+  ok(isHeavyRecord(rec('0050', { industry: '半導體業' }), null) === false, 'ETF still excluded');
+  ok(isHeavyRecord(rec('4540', { industry: null }), null) === false, 'unknown industry excluded');
 }
 // message format + deep link
 {
