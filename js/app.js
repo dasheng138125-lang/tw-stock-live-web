@@ -498,7 +498,7 @@
             const flat = s.rangeBound || s.gapFlat;
             const isBk = !!(s.attackBreakout && !s.gapFlip && s.type !== '開口翻多');
             const chipCls = isBk ? 'up' : flat ? 'range' : s.gapFlip ? 'gap-flip' : s.gapExpand ? 'gap-up' : s.gapExit ? 'gap-down' : s.gapWatch ? 'range' : s.early ? (s.buy ? 'early-up' : 'early-down') : (s.buy ? 'up' : 'down');
-            const chipTxt = opts.indexMode ? (s.buy ? '轉強' : '轉弱') : isBk ? (s.attackStreak ? '🔔突破買・加重提醒' : '突破買') : s.gapFlip ? '翻多' : s.gapExpand ? '加碼買' : s.gapExit ? '賣出提醒' : s.pullback ? '回檔觀察' : s.gapWatch ? '觀察' : s.early ? '搶先買' : (s.buy ? '買點' : '賣點');
+            const chipTxt = opts.indexMode ? (s.buy ? '轉強' : '轉弱') : isBk ? (window.IntradaySignals.isHeavyEligible(s, s.industry || (opts.detailCode ? feedIndustryOf(opts.detailCode) : null)) ? '🔔突破買・加重提醒' : '突破買') : s.gapFlip ? '翻多' : s.gapExpand ? '加碼買' : s.gapExit ? '賣出提醒' : s.pullback ? '回檔觀察' : s.gapWatch ? '觀察' : s.early ? '搶先買' : (s.buy ? '買點' : '賣點');
             return '<div class="sig-row' + (flat ? ' range' : '') + '"><span class="sig-chip ' + chipCls + '">' + chipTxt + '</span>' +
               '<span class="sig-desc">' + esc(window.IntradaySignals.describe(s, !!opts.indexMode, hmOf(s.epochSec))) + '</span></div>';
           });
@@ -2149,13 +2149,13 @@
     // (merge updates in memory only) must still see the full replay
     // list (user 2026-12-25 02:06 section empty despite 68 in feed).
     const byId = new Map();
-    const volOk = a => (a.heavyVolRatio == null || a.heavyVolRatio >= window.IntradaySignals.HEAVY_MIN_VOL_RATIO) && window.IntradaySignals.isHeavyTech(a.industry || (S.feed.signalsByCode[a.code] || {}).industry || S.industryMap[a.code] || null, a.code);
+    const heavyOk = a => window.IntradaySignals.isHeavyEligible(a, a.industry || ((S.feed.signalsByCode || {})[a.code] || {}).industry || S.industryMap[a.code] || null);
     if (feedDisplay() && S.feed.signalsByCode) {
       const replayDay = feedPrevSession();
       for (const code of Object.keys(S.feed.signalsByCode)) {
         const entry = S.feed.signalsByCode[code];
         for (const rec of (entry.signals || [])) {
-          if (!(rec.attackBreakout && rec.attackStreak && rec.gapLong === true && volOk(rec))) continue;
+          if (!heavyOk(rec)) continue;
           const id = rec.id || sigNotifId(rec);
           if (byId.has(id)) continue;
           byId.set(id, Object.assign({}, rec, {
@@ -2166,7 +2166,7 @@
     }
     for (const a of signalAlertsState().list) {
       const id = a.id || sigNotifId(a);
-      if (!byId.has(id) && a.attackBreakout && a.attackStreak && a.gapLong === true && volOk(a)) byId.set(id, a);
+      if (!byId.has(id) && heavyOk(a)) byId.set(id, a);
     }
     return [...byId.values()].sort((x, y) => (x.epochSec || 0) - (y.epochSec || 0));
   }
@@ -3011,7 +3011,7 @@ function signalsFromFeed() {
     for (const a of merged.notify) {
       const title = (a.attackBreakout ? (a.attackStreak ? '攻擊量連續突破：' : '攻擊量突破整理：') : a.gapFlip ? '開口翻多：' : a.gapExit ? '開口縮小賣出提醒：' : a.gapExpand ? '開口擴大第二次買點：' : a.early && a.side === 'BUY' ? '搶買：' : a.side === 'BUY' ? '盤中轉強：' : '盤中轉弱：') + a.name + '（' + a.code + '）';
       toast(title + '・' + a.desc + '（虛擬參考）');
-      if (a.attackBreakout && a.attackStreak && !a.heavySuppress) heavyAlert(a);
+      if (window.IntradaySignals.isHeavyEligible(a, a.industry || S.industryMap[a.code] || null) && !a.heavySuppress) heavyAlert(a);
       if ('Notification' in window && Notification.permission === 'granted') {
         try { new Notification(title, { body: a.desc + (a.rr != null ? '・風險報酬比 約 ' + a.rr.toFixed(1) + ':1' : '') + '・虛擬參考，非投資建議' }); } catch (e) {}
       }
@@ -3113,7 +3113,7 @@ LS.set('signal_alerts', st);
 for (const a of merged.notify) {
 const title = (a.attackBreakout ? (a.attackStreak ? '攻擊量連續突破：' : '攻擊量突破整理：') : a.gapFlip ? '開口翻多：' : a.gapExit ? '開口縮小賣出提醒：' : a.gapExpand ? '開口擴大第二次買點：' : a.early && a.side === 'BUY' ? '搶買：' : a.side === 'BUY' ? '盤中轉強：' : '盤中轉弱：') + a.name + '（' + a.code + '）';
 toast(title + '・' + a.desc + '（虛擬參考）');
-      if (a.attackBreakout && a.attackStreak && !a.heavySuppress) heavyAlert(a);
+      if (window.IntradaySignals.isHeavyEligible(a, a.industry || S.industryMap[a.code] || null) && !a.heavySuppress) heavyAlert(a);
 if ('Notification' in window && Notification.permission === 'granted') {
 try { new Notification(title, { body: a.desc + (a.rr != null ? '・風險報酬比 約 ' + a.rr.toFixed(1) + ':1' : '') + '・虛擬參考，非投資建議' }); } catch (e) {}
 }
@@ -3243,7 +3243,7 @@ function applyTightSnapshot(code, snap) {
       if (ev && ev.epochSec != null && nowSec - ev.epochSec > window.IntradaySignals.NOTIFY_WINDOW_SEC) continue;
       const title = (a.side === 'UP' ? '緊盯轉強：' : '緊盯轉弱：') + a.name + '（' + a.code + '）';
       toast(title + '・' + a.desc + '（虛擬參考）');
-      if (a.attackBreakout && a.attackStreak && !a.heavySuppress) heavyAlert(a);
+      if (window.IntradaySignals.isHeavyEligible(a, a.industry || S.industryMap[a.code] || null) && !a.heavySuppress) heavyAlert(a);
       if ('Notification' in window && Notification.permission === 'granted') {
         try { new Notification(title, { body: a.desc + '・虛擬參考，非投資建議' }); } catch (e) {}
       }
@@ -5730,7 +5730,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.182（2026-12-28）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.183（2026-12-28）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

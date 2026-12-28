@@ -63,7 +63,7 @@ check('chart chip 突破買', chart.includes("isBreakoutBuy ? '突破買'"));
 check('pool-wide inclusion', app.includes('rec.attackBreakout'));
 check('heavy banner+sound+vibrate+repeat', app.includes('heavy-banner') && app.includes('navigator.vibrate') &&
   app.includes('AudioContext') && app.includes('180000') && app.includes('攻擊量連續突破'));
-check('heavy only on streak', app.includes('a.attackBreakout && a.attackStreak && !a.heavySuppress) heavyAlert(a)'));
+check('heavy only when eligible', app.includes('isHeavyEligible(a, a.industry || S.industryMap[a.code] || null) && !a.heavySuppress) heavyAlert(a)'));
 check('attack outranks wash/range', IS.notificationLevel({ attackBreakout: true, side: 'BUY', tech: true, rangeBound: true, gapFlat: true, quality: 'range' }) === 'normal');
 check('gray-buy toggle never hides attack', app.includes('!m.attackBreakout && !m.gapWatch'));
 check('chart never grays attack', chart.includes('!a.m.attackBreakout && (a.m.rangeBound'));
@@ -91,7 +91,7 @@ const g1 = IS.mergeSignals([], [{ id: 'g', side: 'BUY', attackBreakout: true, at
 check('pending heavy does not notify', g1.notify.length === 0);
 const g2 = IS.mergeSignals(g1.list, [{ id: 'g', side: 'BUY', attackBreakout: true, attackStreak: true, gapLong: true, gapLongEpochSec: 1240, epochSec: 1000, desc: 'd' }], 1300);
 check('entering 開口多 fires heavy', g2.notify.length === 1 && g2.list[0].gapLong === true);
-check('app heavy section gapLong+streak, feed union replay', app.includes('a.attackBreakout && a.attackStreak && a.gapLong === true') && app.includes('rec.attackBreakout && rec.attackStreak && rec.gapLong === true'));
+check('app heavy section eligible predicate, feed union replay', app.includes('const heavyOk = a => window.IntradaySignals.isHeavyEligible') && app.includes('if (!heavyOk(rec)) continue;'));
 check('detail list chip 突破買・加重提醒', app.includes('🔔突破買・加重提醒'));
 // 加重提醒量縮門檻 restored (user 2026-12-25 02:44 愛普 -22% must
 // be out): proj >= 0.9x, with 30-min catch-up recheck （大聯大 case)
