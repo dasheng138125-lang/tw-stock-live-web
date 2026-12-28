@@ -948,9 +948,14 @@
       lastFireIdx = i;
       legFired = true;
       belowVwapRun = 0; gapCollapseRun = 0; legPeakGap = Math.max(0, g0 || 0);
+      // Explicit true-vs-near flag for LINE (user 2026-12-28: only a
+      // real break of the consolidation high pushes; the gapStarting
+      // 「逼近整理高」 early trigger stays a web 突破買 marker only).
+      const attackNearHigh = !(b.close > hi);
       if (near) {
         if (fireEpoch < near.epochSec) { near.epochSec = fireEpoch; near.price = firePrice; }
         near.attackBreakout = true;
+        near.attackNearHigh = attackNearHigh;
         near.attackStreak = streak >= 2;
         near.attackBars = streak;
         near.consolHigh = hi;
@@ -965,7 +970,7 @@
       } else {
         out.push({
           epochSec: fireEpoch, buy: true, type: ATTACK_BREAKOUT_TYPE,
-          attackBreakout: true, attackStreak: streak >= 2, attackBars: streak,
+          attackBreakout: true, attackNearHigh, attackStreak: streak >= 2, attackBars: streak,
           consolHigh: hi, price: firePrice, volMult: b.volMult, strength: 3.0,
           notifyEligible: true, quality: 'attack-breakout',
           ma5: b.ma5, vwap: b.vwap, reason: note

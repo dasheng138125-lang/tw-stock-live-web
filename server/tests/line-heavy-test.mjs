@@ -1,7 +1,7 @@
 // LINE 加重提醒 push checks: dedupe, daily cap, replay/stale no-push,
 // non-heavy no-push, message format + deep link, missing secrets safe
 // skip, API failure retry discipline, monthly quota counting.
-import { planPushes, processHeavyPush, formatMessage, extractHeavy, emptyLedger, monthUsed, heavyGateFailures, isHeavyRecord } from '../line-heavy.mjs';
+import { planPushes, processHeavyPush, formatMessage, extractHeavy, emptyLedger, monthUsed, heavyGateFailures, isHeavyRecord, isTrueBreakout } from '../line-heavy.mjs';
 let pass = 0, fail = 0;
 const ok = (c, n) => { if (c) pass++; else { fail++; console.log('FAIL', n); } };
 
@@ -53,6 +53,29 @@ const TODAY = '2026-12-28';
   ok(isHeavyRecord(rec('2881', { industry: '金融保險' }), null) === false, 'financial still excluded');
   ok(isHeavyRecord(rec('0050', { industry: '半導體業' }), null) === false, 'ETF still excluded');
   ok(isHeavyRecord(rec('4540', { industry: null }), null) === false, 'unknown industry excluded');
+}
+// user 2026-12-28 （台虹 8039): LINE only on a REAL break of the
+// consolidation high; gapStarting 「逼近整理高」 early trigger no push.
+{
+  const near = rec('8039', { name: '台虹', price: 118.5, consolHigh: 118.5, attackNearHigh: true,
+    gapLong: false, heavyVolRatio: null, industry: '電子零組件業',
+    reason: '開口擴大＋攻擊量逼近整理高點 118.50（近24分鐘整理 117.50–118.50），量比—，連續攻擊量' });
+  ok(isTrueBreakout(near) === false && isHeavyRecord(near, null) === false, '台虹逼近整理高 not LINE-eligible');
+  ok(extractHeavy(feedOf([near])).length === 0, '逼近整理高 not extracted for LINE');
+  ok(planPushes({ feed: feedOf([near]), ledger: emptyLedger(), today: TODAY, nowSec: T0 + 60 }).toSend.length === 0,
+    '逼近整理高 never planned for push');
+  ok(heavyGateFailures(near, null).includes('逼近整理高未真正突破'), 'gate failure names 逼近未真正突破');
+  // Old feed without the flag: reason wording decides.
+  const nearOld = { ...near }; delete nearOld.attackNearHigh;
+  ok(isHeavyRecord(nearOld, null) === false, 'old-feed 逼近 reason excluded');
+  const realOld = rec('6213', { price: 412, consolHigh: 411, gapLong: false, heavyVolRatio: null,
+    reason: '攻擊量突破整理高點 411.00，量比—' });
+  ok(isTrueBreakout(realOld) === true && isHeavyRecord(realOld, null) === true, 'old-feed 真正突破 eligible');
+  const real = rec('6213', { price: 412, consolHigh: 411, attackNearHigh: false, gapLong: false });
+  ok(isHeavyRecord(real, null) === true, 'attackNearHigh=false eligible');
+  // Penguin opts unchanged: near-high still extractable there.
+  ok(extractHeavy(feedOf([{ ...near, gapLong: true }]), { techOnly: true, requireStreak: true }).length === 1,
+    'penguin near-high handling unchanged');
 }
 // message format + deep link
 {

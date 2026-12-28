@@ -7,6 +7,11 @@
 //    LINE (「突破買開口為正就推，不等兩線往上」); ETF/金融 still
 //    excluded, industry must be known. Web 加重 label keeps
 //    gapLong; penguin buys keep streak+tech+gapLong (opts).
+//  - LINE only (user 2026-12-28, 台虹 8039): the breakout must be a
+//    REAL break of the consolidation high at trigger time; the
+//    gapStarting 「逼近整理高」 early trigger does NOT push. Web
+//    突破買 markers/labels unchanged (near-high still marked), so
+//    web may show 突破買 with no LINE — intended difference.
 //  - Same stock once per day; daily cap 15 (user 2026-12-28: raised
 //    10 -> 15 so today's full cap gets 5 more; can revert), first-triggered first.
 //  - Live triggers only: a signal first seen >15 min after its trigger
@@ -51,14 +56,26 @@ export function gapPositive(rec) {
   if (rec.ma5 > 0 && rec.vwap > 0) return rec.ma5 > rec.vwap;
   return rec.gapLong === true;
 }
-// LINE predicate: breakout + 開口>0 + vol, NO streak, NO gapLong
-// wait (2026-12-28). opts.techOnly + opts.requireStreak: server
-// penguin buys ONLY (penguin keeps tech-only, 連續攻擊量 AND
-// gapLong; web 加重 label keeps gapLong — LINE looser than both).
+// Real-break proof for LINE: engine flag attackNearHigh when
+// present; older feeds fall back to the reason wording （逼近 vs
+// 突破整理高點）, then price vs consolHigh. Unproven = not real.
+export function isTrueBreakout(rec) {
+  if (!rec || !rec.attackBreakout) return false;
+  if (typeof rec.attackNearHigh === 'boolean') return !rec.attackNearHigh;
+  const reason = String(rec.reason || '');
+  if (reason.includes('逼近整理高')) return false;
+  if (reason.includes('突破整理高')) return true;
+  return rec.price > 0 && rec.consolHigh > 0 && rec.price > rec.consolHigh;
+}
+// LINE predicate: TRUE breakout + 開口>0 + vol, NO streak, NO
+// gapLong wait (2026-12-28). opts.techOnly + opts.requireStreak:
+// server penguin buys ONLY (penguin keeps tech-only, 連續攻擊量
+// AND gapLong, and its near-high handling is unchanged; web 加重
+// label keeps gapLong — LINE differs from both, see header).
 export function isHeavyRecord(rec, entry, opts) {
   if (!rec || !rec.attackBreakout) return false;
   if (opts && (opts.techOnly || opts.requireStreak)) { if (rec.gapLong !== true) return false; }
-  else if (!gapPositive(rec)) return false;
+  else if (!isTrueBreakout(rec) || !gapPositive(rec)) return false;
   if (opts && opts.requireStreak && !rec.attackStreak) return false;
   if (rec.heavyVolRatio != null && rec.heavyVolRatio < 0.9) return false;
   const industry = rec.industry || (entry && entry.industry) || null;
@@ -105,6 +122,7 @@ export function extractHeavy(feed, opts) {
 export function heavyGateFailures(rec, entry) {
   const fails = [];
   if (!rec || !rec.attackBreakout) fails.push('無突破買');
+  else if (!isTrueBreakout(rec)) fails.push('逼近整理高未真正突破');
   // 連續攻擊量 no longer a LINE gate (2026-12-28): one attack-volume
   // breakout suffices.
   if (!gapPositive(rec)) fails.push('開口非正');
