@@ -1,9 +1,12 @@
 // LINE 加重提醒 push (user authorized 2026-12-25: OA「達達看盤」,
 // formal heavy-alert wiring). Design fixed with the user:
-//  - ONLY 加重提醒 (attackBreakout + attackStreak + 開口多 gapLong +
-//    projected volume >= 0.9x yesterday; user 2026-12-28 lifted the
-//    tech-only gate for LINE — non-tech heavy breakouts push too;
-//    ETF/金融 still excluded, industry must be known).
+//  - 突破買 (attackBreakout, itself an attack-volume breakout) +
+//    開口多 gapLong + projected volume >= 0.9x yesterday. User
+//    2026-12-28: lifted tech-only gate (non-tech pushes too) and
+//    dropped the 連續攻擊量 attackStreak requirement for LINE
+//    (「只要有突破買加一次的攻擊量就可以通知」); ETF/金融 still
+//    excluded, industry must be known. Web 加重 label keeps the
+//    streak definition; penguin buys keep streak+tech (opts).
 //  - Same stock once per day; daily cap 10, first-triggered first.
 //  - Live triggers only: a signal first seen >15 min after its trigger
 //    (replay / missed scan / scanner restart) is marked stale, never
@@ -39,11 +42,13 @@ export function isHeavyIndustry(industry, code) {
   return !/^00/.test(String(code || '')) && industry != null && industry !== '金融保險';
 }
 
-// Heavy predicate identical to js intradaysignals isHeavyEligible.
-// opts.techOnly: server penguin buys ONLY (user lifted tech gate for
-// LINE, not for penguin — penguin stays tech-only).
+// LINE predicate: breakout + gapLong + vol, NO streak (2026-12-28).
+// opts.techOnly + opts.requireStreak: server penguin buys ONLY
+// (penguin keeps tech-only AND 連續攻擊量; web 加重 label also
+// keeps streak — LINE is intentionally looser than both).
 export function isHeavyRecord(rec, entry, opts) {
-  if (!rec || !rec.attackBreakout || !rec.attackStreak || rec.gapLong !== true) return false;
+  if (!rec || !rec.attackBreakout || rec.gapLong !== true) return false;
+  if (opts && opts.requireStreak && !rec.attackStreak) return false;
   if (rec.heavyVolRatio != null && rec.heavyVolRatio < 0.9) return false;
   const industry = rec.industry || (entry && entry.industry) || null;
   return (opts && opts.techOnly) ? isHeavyTech(industry, rec.code)
@@ -87,7 +92,8 @@ export function extractHeavy(feed, opts) {
 export function heavyGateFailures(rec, entry) {
   const fails = [];
   if (!rec || !rec.attackBreakout) fails.push('無突破買');
-  if (!rec || !rec.attackStreak) fails.push('非連續攻擊量');
+  // 連續攻擊量 no longer a LINE gate (2026-12-28): one attack-volume
+  // breakout suffices.
   if (!rec || rec.gapLong !== true) fails.push('不在開口多/量未追上');
   if (rec && rec.heavyVolRatio != null && rec.heavyVolRatio < 0.9) {
     fails.push('量縮逾10%(' + Math.round((rec.heavyVolRatio - 1) * 1000) / 10 + '%)');
@@ -153,7 +159,8 @@ export function applyMarks(ledger, today, plan) {
 export function formatMessage(h, opts = {}) {
   // Attack multiple: prefer the reason's 量比 (bar vs baseline as the
   // user reads it in the signal list); volMult on merged markers can
-  // be <1 and would mislead. Unknown -> 連續攻擊量 wording.
+  // be <1 and would mislead. Unknown -> 攻擊量突破 wording (streak
+  // no longer required, don't claim 連續）.
   let mult = null;
   if (h.reason) {
     const ms = [...String(h.reason).matchAll(/量比\s*([0-9.]+)×/g)].map(m => parseFloat(m[1]));
@@ -161,7 +168,7 @@ export function formatMessage(h, opts = {}) {
   }
   if (mult == null && h.volMult != null && h.volMult >= 1.5) mult = h.volMult;
   const parts = [h.time + ' @' + (h.price != null ? Number(h.price).toFixed(2).replace(/\.?0+$/, '') : '—')];
-  parts.push(mult != null ? '攻擊量 ' + mult.toFixed(1) + ' 倍' : '連續攻擊量');
+  parts.push(mult != null ? '攻擊量 ' + mult.toFixed(1) + ' 倍' : '攻擊量突破');
   if (h.gapPct != null) parts.push('開口 ' + (h.gapPct >= 0 ? '+' : '') + h.gapPct.toFixed(2) + '%');
   if (h.score != null) parts.push('分數 ' + h.score);
   // 互動盯股 line only when webhook receiver is live (env flag);

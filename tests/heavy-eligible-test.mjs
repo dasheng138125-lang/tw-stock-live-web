@@ -1,7 +1,7 @@
-// 加重提醒 one predicate everywhere (user 2026-12-28 全球傳動 4540:
-// detail chip said 🔔加重提醒 on attackStreak alone, LINE correctly
-// blocked 電機機械 non-tech + gapLong=false). Web predicate must equal
-// server line-heavy isHeavyRecord on every case incl. today's feed.
+// 加重提醒 web predicate (user 2026-12-28 全球傳動 4540). Web keeps
+// 連續攻擊量 streak; LINE dropped streak later that day
+// (「只要有突破買加一次的攻擊量就可以通知」) so web==LINE only
+// when attackStreak is true — no-streak divergence is intentional.
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
@@ -27,8 +27,11 @@ const cases = [
 ];
 for (const [n, r, want] of cases) {
   check(n, IS.isHeavyEligible(r, r.industry) === want);
-  check(n + ' == LINE', IS.isHeavyEligible(r, r.industry) === isHeavyRecord(r, { industry: r.industry }));
+  if (r.attackStreak) check(n + ' == LINE', IS.isHeavyEligible(r, r.industry) === isHeavyRecord(r, { industry: r.industry }));
 }
+// intentional divergence: no streak -> web 加重 false, LINE true
+check('no streak: LINE looser than web', isHeavyRecord({ ...base, attackStreak: false }, { industry: base.industry }) === true
+  && IS.isHeavyEligible({ ...base, attackStreak: false }, base.industry) === false);
 // industry fallback arg (detail chip: entry industry when rec lacks it)
 check('industry fallback', IS.isHeavyEligible({ ...base, industry: null }, '半導體業') === true);
 // today's feed: every streak breakout, web == LINE; 4540 not eligible

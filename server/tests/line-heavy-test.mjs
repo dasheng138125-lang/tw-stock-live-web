@@ -28,7 +28,14 @@ const TODAY = '2026-12-28';
     rec('2317', { attackStreak: false }), rec('2454', { gapLong: false }),
     rec('3037', { heavyVolRatio: 0.85 }), rec('2359', { attackBreakout: false })]);
   const h = extractHeavy(f);
-  ok(h.length === 1 && h[0].code === '2330', 'only heavy streak gapLong vol>=0.9 extracted (金融/ETF out)');
+  // 2026-12-28: LINE dropped 連續攻擊量 — single attack breakout
+  // (2317 attackStreak=false) now extracted too; 金融/ETF/gapLong/
+  // vol/no-breakout still out.
+  ok(h.length === 2 && h.map(x => x.code).join() === '2317,2330', 'breakout+gapLong+vol>=0.9 extracted, streak not required (金融/ETF out)');
+  ok(isHeavyRecord(rec('2317', { attackStreak: false }), null) === true, 'single attack-volume breakout eligible for LINE');
+  ok(extractHeavy(feedOf([rec('2317', { attackStreak: false })]), { techOnly: true, requireStreak: true }).length === 0,
+    'penguin requireStreak still excludes single attack');
+  ok(heavyGateFailures(rec('2317', { attackStreak: false }), null).length === 0, 'no-streak passes all LINE gates');
   // user 2026-12-28: non-tech heavy breakout pushes LINE too (4540 電機機械);
   // penguin techOnly extract still excludes it.
   const nt = rec('4540', { name: '全球傳動', industry: '電機機械', heavyVolRatio: 3.082 });

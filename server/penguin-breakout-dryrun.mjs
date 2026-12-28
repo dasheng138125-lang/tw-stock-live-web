@@ -44,7 +44,7 @@ for (let tick = dayStart + 9 * 3600 + 15 * 60; tick <= dayStart + 13 * 3600 + 30
   penguin = r.penguin;
   for (const s of r.skipped) skipCounts[s.reason] = (skipCounts[s.reason] || 0) + 1;
 }
-const heavy = extractHeavy(full, { techOnly: true });
+const heavy = extractHeavy(full, { techOnly: true, requireStreak: true });
 const heavyCodes = new Set(heavy.map(h => h.code));
 console.log('feed', date, '| heavy records', heavy.length, '| heavy stocks', heavyCodes.size);
 console.log('--- simulated trades (dry-run only, not performance) ---');

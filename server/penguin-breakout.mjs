@@ -208,7 +208,7 @@ export function decidePenguinBreakout({ penguin, feed, candidates, today, nowSec
   const seenKeys = new Set(p.trades.filter(t => t.idempotencyKey).map(t => t.idempotencyKey));
   const seenCode = new Set();
   if (!brake) {
-    for (const hvy of extractHeavy(feed, { techOnly: true })) { // penguin tech-only (LINE lifted 2026-12-28, penguin not)
+    for (const hvy of extractHeavy(feed, { techOnly: true, requireStreak: true })) { // penguin tech-only (LINE lifted 2026-12-28, penguin not)
       if (seenCode.has(hvy.code)) continue; // earliest trigger per stock wins
       seenCode.add(hvy.code);
       const code = hvy.code;
