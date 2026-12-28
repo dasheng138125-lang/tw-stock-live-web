@@ -113,9 +113,9 @@ const TODAY = '2026-12-28';
   recs.push(rec('3000', { epochSec: T0 + 900, gapLongEpochSec: T0 + 900, time: '10:15' })); // same stock again
   const ledger = emptyLedger();
   const p = planPushes({ feed: feedOf(recs), ledger, today: TODAY, nowSec: T0 + 510 });
-  ok(p.toSend.length === 15, 'daily cap 15');
-  ok(p.toSend[0].code === '3000' && p.toSend[14].code === '3014', 'first-triggered first');
-  ok(p.markCapped.map(h => h.code).join() === '3015,3016,3017', 'over-cap marked capped');
+  ok(p.toSend.length === 10, 'daily cap 10');
+  ok(p.toSend[0].code === '3000' && p.toSend[9].code === '3009', 'first-triggered first');
+  ok(p.markCapped.map(h => h.code).join() === '3010,3011,3012,3013,3014,3015,3016,3017', 'over-cap marked capped');
 }
 // process: sends once, second tick dedupes; quota counted
 {

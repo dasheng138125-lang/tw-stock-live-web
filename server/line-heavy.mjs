@@ -12,8 +12,8 @@
 //    gapStarting 「逼近整理高」 early trigger does NOT push. Web
 //    突破買 markers/labels unchanged (near-high still marked), so
 //    web may show 突破買 with no LINE — intended difference.
-//  - Same stock once per day; daily cap 15 (user 2026-12-28: raised
-//    10 -> 15 so today's full cap gets 5 more; can revert), first-triggered first.
+//  - Same stock once per day; daily cap 10 (user 2026-12-29: 15 on
+//    2026-12-28 was a one-day test, back to 10), first-triggered first.
 //  - Live triggers only: a signal first seen >15 min after its trigger
 //    (replay / missed scan / scanner restart) is marked stale, never
 //    pushed, never backfilled.
@@ -28,7 +28,7 @@
 // no-op with NO ledger mutation (VM standby has no secrets and must
 // not mark signals stale/capped for the Actions writer).
 
-export const LINE_DAILY_CAP = 15;
+export const LINE_DAILY_CAP = 10;
 export const LINE_MONTHLY_QUOTA = 200;
 export const LINE_FRESH_WINDOW_SEC = 900;      // live-trigger window
 export const LINE_RETRY_WINDOW_SEC = 1800;     // failed sends may retry within 30 min of trigger
