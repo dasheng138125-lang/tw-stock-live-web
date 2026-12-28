@@ -318,7 +318,7 @@
     if (!code || !feedDisplay()) return false;
     if (breakoutInfoFor(code)) return true;
     const rows = S.ranking.length ? S.ranking : (S.feed.pool || []);
-    const gr = D.gapRankings(rows, feedGapPctOf, feedProjectedVolumeRatioOf, feedIndustryOf);
+    const gr = D.gapRankings(rows, feedGapPctOf, feedProjectedVolumeRatioOf, feedIndustryOf, feedGapSlopeOf);
     return gr.long.some(x => String(x.r.code) === String(code));
   }
   function holdJudgeFor(code, q, c, eligibleKnown) {
@@ -1805,6 +1805,13 @@
   // gap: intraday pace-projected at the feed's generated time (not the
   // viewer's clock, so a minutes-old feed is not under-projected),
   // post-close / previous-session actual total. Null = unknown.
+  // 開口多兩線往上 (2026-12-28): same feed bars5, same definition as
+  // server gapLongEntryInfo — ranking/留單/heavy agree.
+  function feedGapSlopeOf(code) {
+    if (!feedDisplay() || !S.feed.signalsByCode) return false;
+    const e = S.feed.signalsByCode[String(code).toUpperCase()];
+    return e ? D.gapSlopeRisingOfBars(e.bars5, D.nowSec()) : false;
+  }
   function feedProjectedVolumeRatioOf(code) {
     if (!feedDisplay() || !S.feed.signalsByCode) return null;
     const e = S.feed.signalsByCode[String(code).toUpperCase()];
@@ -1985,7 +1992,7 @@
         if (head) head.outerHTML = bkHeadHtml;
       }
     } else if (S.rankMode === 'gapLong' || S.rankMode === 'gapShort') {
-      const gr = D.gapRankings(S.ranking, feedGapPctOf, feedProjectedVolumeRatioOf, feedIndustryOf);
+      const gr = D.gapRankings(S.ranking, feedGapPctOf, feedProjectedVolumeRatioOf, feedIndustryOf, feedGapSlopeOf);
       const isLong = S.rankMode === 'gapLong';
       const list = isLong ? gr.long : gr.short;
       // Ascending |gap| top 50 by default; the rest (already-wide gaps,
@@ -2004,7 +2011,9 @@
         (isLong && gr.excludedLongVolume
           ? '・量縮逾30%已排除 ' + gr.excludedLongVolume + ' 檔' : '') +
         (isLong && gr.excludedLongFinancial
-          ? '・金融股已排除 ' + gr.excludedLongFinancial + ' 檔' : '') + '）' +
+          ? '・金融股已排除 ' + gr.excludedLongFinancial + ' 檔' : '') +
+        (isLong && gr.excludedLongSlope
+          ? '・兩線未往上已排除 ' + gr.excludedLongSlope + ' 檔' : '') + '）' +
         (isLong ? HOLD_LEGEND_HTML : '') + '</div>';
       if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, gapByCode))) {
         el.innerHTML = gapHeadHtml +
@@ -2014,7 +2023,9 @@
               (isLong && gr.excludedLongVolume
                 ? '・量縮逾30%已排除 ' + gr.excludedLongVolume + ' 檔' : '') +
               (isLong && gr.excludedLongFinancial
-                ? '・金融股已排除 ' + gr.excludedLongFinancial + ' 檔' : '') + '）的股票</div>');
+                ? '・金融股已排除 ' + gr.excludedLongFinancial + ' 檔' : '') +
+              (isLong && gr.excludedLongSlope
+                ? '・兩線未往上已排除 ' + gr.excludedLongSlope + ' 檔' : '') + '）的股票</div>');
         bindStockRows(el, ordered);
         paintDayCandles(el);
         MiniDaily.refresh(el);
@@ -2048,7 +2059,7 @@
       ? '當日突破買（攻擊量突破整理）・量縮逾10%不列・金融/ETF不列・最新在前・伺服器掃描'
       : S.rankMode.startsWith('gap')
       ? '開口由小到大・<0.2% 不列・0.4–1.5% 甜蜜帶' +
-        (S.rankMode === 'gapLong' ? '・預估量<昨日0.7倍不列・金融股不列' : '') + '・伺服器掃描' +
+        (S.rankMode === 'gapLong' ? '・MA與均價線都往上・預估量<昨日0.7倍不列・金融股不列' : '') + '・伺服器掃描' +
         (feedPrevSession()
           ? '（' + feedDateLabel() + ' ' + S.feed.generatedAtHm + '）'
           : S.feed && S.feed.date === D.todayIso()
@@ -5719,7 +5730,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.181（2026-12-28）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.182（2026-12-28）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

@@ -440,6 +440,25 @@
   // 開口多排除金融股 (user 2026-12-24 16:17 「多方開口刪除金融股」):
   // official 產業別 金融保險 leaves 開口多; 開口空 unchanged.
   const GAP_LONG_EXCLUDED_INDUSTRY = '金融保險';
+  // 開口多 both-lines-rising (user 2026-12-28): 4-min MA above VWAP
+  // AND both MA and VWAP rising vs 3 bars ago (~12 min; early session
+  // nearest comparable bar). Mirrors IntradaySignals.gapLinesRising —
+  // ranking/留單 and heavy/LINE/penguin must agree （一股一真相）.
+  const GAP_SLOPE_LOOKBACK = 3;
+  function gapSlopeRisingOfBars(bars5, nowSec) {
+    if (!Array.isArray(bars5)) return false;
+    for (let i = bars5.length - 1; i >= 0; i--) {
+      const b = bars5[i];
+      if (!b || b.ma5 == null || !(b.vwap > 0)) continue;
+      if (nowSec != null && b.endEpoch != null && b.endEpoch > nowSec) continue;
+      for (let k = GAP_SLOPE_LOOKBACK; k >= 1; k--) {
+        const r = bars5[i - k];
+        if (r && r.ma5 != null && r.vwap > 0) return b.ma5 > r.ma5 && b.vwap > r.vwap;
+      }
+      return false;
+    }
+    return false;
+  }
   function gapPctOfBars(bars5, nowSec) {
     if (!Array.isArray(bars5)) return null;
     for (let i = bars5.length - 1; i >= 0; i--) {
@@ -476,9 +495,9 @@
     }
     return f;
   }
-  function gapRankings(rows, gapOf, volumeRatioOf, industryOf) {
+  function gapRankings(rows, gapOf, volumeRatioOf, industryOf, slopeOf) {
     const long = [], short = [];
-    let excludedLongVolume = 0, excludedLongFinancial = 0;
+    let excludedLongVolume = 0, excludedLongFinancial = 0, excludedLongSlope = 0;
     (rows || []).forEach((r, i) => {
       const g = gapOf ? gapOf(r.code) : null;
       if (g == null || !isFinite(g) || Math.abs(g) < GAP_RANK_MIN_PCT) return;
@@ -495,6 +514,9 @@
           excludedLongVolume++;
           return;
         }
+        // 兩線都往上才算開口多 (2026-12-28); slopeOf omitted = legacy
+        // callers/tests ungated, app always passes feedGapSlopeOf.
+        if (slopeOf && !slopeOf(r.code)) { excludedLongSlope++; return; }
         long.push({ r, i, gap: g, volumeRatio });
       } else {
         short.push({ r, i, gap: g });
@@ -502,7 +524,7 @@
     });
     const asc = (a, b) => (Math.abs(a.gap) - Math.abs(b.gap)) || (a.i - b.i);
     long.sort(asc); short.sort(asc);
-    return { long, short, excludedLongVolume, excludedLongFinancial };
+    return { long, short, excludedLongVolume, excludedLongFinancial, excludedLongSlope };
   }
 
   function buildTurnoverPool(listed, otc, size) {
@@ -2102,7 +2124,7 @@
     LS, num, longNum, rocToIso, todayIso, nowSec, addDaysIso, ymdOf, dowMon1, displaySessionIso, feedSessionState,
     fetchText, fetchJson, finmindUsable: () => finmindUsable,
     fetchQuotes, fetchCnyesQuotes, quoteChangePct, intradayAvgPrice, turnoverKey,
-    POOL_SIZE, buildTurnoverPool, sortRanking, gapPctOfBars, gapRankings, normalizeFeed,
+    POOL_SIZE, buildTurnoverPool, sortRanking, gapPctOfBars, gapSlopeRisingOfBars, GAP_SLOPE_LOOKBACK, gapRankings, normalizeFeed,
     GAP_RANK_MIN_PCT, GAP_SWEET_MIN_PCT, GAP_SWEET_MAX_PCT, GAP_LONG_MIN_VOLUME_RATIO, GAP_LONG_EXCLUDED_INDUSTRY,
     fetchNameIndex, fetchTurnoverPool, nameIndexAcceptable, nameIndexCoverage,
     parseFinmindBars, fetchT86Day, t86NegHit, loadOtcSnapIndex,

@@ -41,7 +41,7 @@ check('no industry callback = legacy behavior (financials listed)',
 // app wiring
 const app = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
 check('ranking passes industry into gapRankings',
-  app.includes('D.gapRankings(S.ranking, feedGapPctOf, feedProjectedVolumeRatioOf, feedIndustryOf)'));
+  app.includes('D.gapRankings(S.ranking, feedGapPctOf, feedProjectedVolumeRatioOf, feedIndustryOf, feedGapSlopeOf)'));
 check('industry from feed, industry_map fallback',
   app.includes('(e && e.industry) || S.industryMap[code] || null'));
 check('header shows 金融股已排除 count', app.includes('金融股已排除'));

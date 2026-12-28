@@ -1445,6 +1445,23 @@
   // gapLong = heavy-eligible. Unknown prev-day volume cannot prove
   // 量縮， kept (same as ranking filter).
   const GAP_LONG_MIN_PCT = 0.2, HEAVY_MIN_VOL_RATIO = 0.9, GAP_LONG_ENTRY_WINDOW_SEC = 1800;
+  // 開口多 both-lines-rising (user 2026-12-28 「MA比均價線高之外，兩個
+  // 的走勢都要往上才是開口多，兩個都一起往下還叫開口多嗎」): the
+  // 4-min MA (ma5) above VWAP is not enough — MA and VWAP must BOTH be
+  // rising vs GAP_SLOPE_LOOKBACK bars ago (~12 min, avoids single-bar
+  // noise, still intraday-timely; early session falls back to the
+  // nearest comparable bar). Flat = not rising. Same definition in
+  // data.js gapSlopeRisingOfBars (ranking/留單） — keep in sync.
+  const GAP_SLOPE_LOOKBACK = 3;
+  function gapLinesRising(bars, i) {
+    const b = bars && bars[i];
+    if (!b || b.ma5 == null || !(b.vwap > 0)) return false;
+    for (let k = GAP_SLOPE_LOOKBACK; k >= 1; k--) {
+      const r = bars[i - k];
+      if (r && r.ma5 != null && r.vwap > 0) return b.ma5 > r.ma5 && b.vwap > r.vwap;
+    }
+    return false;
+  }
   // 加重提醒 tech-only (user 2026-12-25): 電子八大類 only; ETF
   // (00xxxx codes) and 金融保險 never heavy, even if industry data
   // is missing/mislabeled.
@@ -1459,13 +1476,16 @@
     if (opts.industry === '金融保險') return null;
     const minVol = opts.minVolRatio != null ? opts.minVolRatio : HEAVY_MIN_VOL_RATIO;
     let cumVol = 0;
-    for (const b of bars || []) {
+    const list = bars || [];
+    for (let bi = 0; bi < list.length; bi++) {
+      const b = list[bi];
       if (!b) continue;
       cumVol += b.volume || 0;
       if (b.endEpoch == null || b.endEpoch < epochSec - BUCKET_SEC) continue;
       if (b.endEpoch > epochSec + GAP_LONG_ENTRY_WINDOW_SEC) break;
       if (!(b.vwap > 0) || b.ma5 == null) continue;
       if ((b.ma5 / b.vwap - 1) * 100 < GAP_LONG_MIN_PCT) continue;
+      if (!gapLinesRising(list, bi)) continue;
       let proj = null;
       if (opts.prevDayVolumeLots > 0) {
         const minute = Math.floor(((b.endEpoch + 8 * 3600) % 86400) / 60);
@@ -1655,7 +1675,7 @@
     return hm + ' ' + side + '・' + m.type + '・價 ' + fmtPrice(m.price) + '・' + m.reason;
   }
 
-  const api = { BUCKET_SEC, compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, gapLongEntry, gapLongEntryInfo, isHeavyTech, isEtfCode, HEAVY_TECH8, GAP_LONG_MIN_PCT, HEAVY_MIN_VOL_RATIO, GAP_LONG_ENTRY_WINDOW_SEC, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, applyGapLane, applyGapFlip, applyAttackBreakout, attackBarFlags, layoutMarkerChips, describe, detailFeedSignals, isBreakoutBuySignal, fmtPrice, fmtMult, paceFractionAtMinute, EARLY_ATTACK_RATIO, EARLY_SELL_ENABLED,
+  const api = { BUCKET_SEC, compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, gapLongEntry, gapLongEntryInfo, gapLinesRising, GAP_SLOPE_LOOKBACK, isHeavyTech, isEtfCode, HEAVY_TECH8, GAP_LONG_MIN_PCT, HEAVY_MIN_VOL_RATIO, GAP_LONG_ENTRY_WINDOW_SEC, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, applyGapLane, applyGapFlip, applyAttackBreakout, attackBarFlags, layoutMarkerChips, describe, detailFeedSignals, isBreakoutBuySignal, fmtPrice, fmtMult, paceFractionAtMinute, EARLY_ATTACK_RATIO, EARLY_SELL_ENABLED,
     WHIPSAW_SEC, WHIPSAW_VOL_MULT, WHIPSAW_VWAP_DIST, RANGE_PCT_MAX, RANGE_VWAP_DIST, BREAKOUT_BEYOND, UPGRADE_WINDOW_SEC, UPGRADE_MOVE, MA_CONFIRM_SEC, EARLY_END_SEC, EARLY_HANDOFF_SEC, EARLY_TYPES, GAP_EXPAND_PCT, GAP_REARM_PCT, GAP_FLAT_MIN_PCT, GAP_NEAR_HIGH_PP, GAP_EXPAND_TYPE, GAP_EXIT_TYPE, GAP_WATCH_TYPE, PULLBACK_TYPE, GAP_FLIP_TYPE, GAP_FLIP_NEG_PCT, GAP_FLIP_CONFIRM_PCT, ATTACK_BREAKOUT_TYPE, ATTACK_VOL_RATIO, ATTACK_CONSOL_BARS, GAP_WATCH_PEAK_FRAC, GAP_EXIT_PEAK_FRAC, GAP_EXIT_MAX_PCT, rangeThresholdPct, VWAP_CROSS_TYPES, PRICE_CROSS_TYPES, MA_CROSS_TYPES, BREAKOUT_TYPES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.IntradaySignals = api;

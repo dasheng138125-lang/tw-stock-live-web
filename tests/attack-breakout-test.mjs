@@ -79,10 +79,10 @@ console.log(pass + ' pass / ' + fail + ' fail');
 // 加重提醒 scope: only inside 開口多 (user 2026-12-25 01:57)
 check('outside 開口多 list-only', IS.notificationLevel({ attackBreakout: true, side: 'BUY', tech: true, gapLong: false }) === 'lowRR');
 check('inside 開口多 pushes', IS.notificationLevel({ attackBreakout: true, side: 'BUY', tech: true, gapLong: true }) === 'normal');
-const glBars = [
-  { endEpoch: 1000, vwap: 100, ma5: 100.1, volume: 500 },
+const glBars = [ // both lines rising (2026-12-28 開口多 rule)
+  { endEpoch: 1000, vwap: 99.9, ma5: 100.0, volume: 500 },
   { endEpoch: 1240, vwap: 100, ma5: 100.3, volume: 500 },
-  { endEpoch: 1480, vwap: 100, ma5: 100.5, volume: 500 }
+  { endEpoch: 1480, vwap: 100.1, ma5: 100.5, volume: 500 }
 ];
 check('gapLong entry within 30m', IS.gapLongEntry(glBars, 1000, { industry: '半導體業' }) === 1240);
 check('financial excluded from 開口多', IS.gapLongEntry(glBars, 1000, { industry: '金融保險' }) === null);
@@ -102,17 +102,17 @@ check('量增 pushes', IS.notificationLevel({ attackBreakout: true, side: 'BUY',
 // entry gate: bars at 10:00 Taipei (02:00 UTC), pace frac known via engine;
 // prevDayVolume tuned so proj ratio lands below/above 0.9
 const t0 = Date.UTC(2026, 11, 24, 2, 0, 0) / 1000;
-const volBars = [0,1,2].map(i => ({ endEpoch: t0 + i * 240, vwap: 100, ma5: 100.5, volume: 1000 }));
+const volBars = [{ endEpoch: t0 - 240, vwap: 99.8, ma5: 100.3, volume: 0 }].concat([0,1,2].map(i => ({ endEpoch: t0 + i * 240, vwap: 99.9 + i * 0.1, ma5: 100.4 + i * 0.1, volume: 1000 })));
 const frac = IS.paceFractionAtMinute(600);
 const prevFor = ratio => (1000 / frac) / ratio; // first bar cumVol=1000
 check('entry blocked proj 0.6', IS.gapLongEntry(volBars.slice(0, 1), t0, { prevDayVolumeLots: prevFor(0.6) }) === null);
 check('entry blocked proj 0.8 single bar', IS.gapLongEntry(volBars.slice(0, 1), t0, { prevDayVolumeLots: prevFor(0.8) }) === null);
 // catch-up within 30min: first bar proj 0.8, later bars volume surges
-const catchBars = [0,1,2,3].map(i => ({ endEpoch: t0 + i * 240, vwap: 100, ma5: 100.5, volume: i === 0 ? 1000 : 3000 }));
+const catchBars = [0,1,2,3].map(i => ({ endEpoch: t0 + i * 240, vwap: 99.9 + i * 0.1, ma5: 100.4 + i * 0.1, volume: i === 0 ? 1000 : 3000 }));
 const catchInfo = IS.gapLongEntryInfo(catchBars, t0, { prevDayVolumeLots: prevFor(0.8) });
 check('catch-up >=0.9 within 30m fires delayed', !!catchInfo && catchInfo.epochSec > t0 && catchInfo.projVolRatio >= 0.9);
 // never catches up （愛普-type): proj stays <0.9 whole window
-const flatBars = [0,1,2,3,4,5,6,7].map(i => ({ endEpoch: t0 + i * 240, vwap: 100, ma5: 100.5, volume: 100 }));
+const flatBars = [0,1,2,3,4,5,6,7].map(i => ({ endEpoch: t0 + i * 240, vwap: 99.9 + i * 0.05, ma5: 100.4 + i * 0.05, volume: 100 }));
 check('never catches up stays out', IS.gapLongEntry(flatBars, t0, { prevDayVolumeLots: prevFor(0.8) }) === null);
 const okInfo = IS.gapLongEntryInfo(volBars, t0, { prevDayVolumeLots: prevFor(0.95) });
 check('entry allowed proj 0.95 + ratio stamped', !!okInfo && Math.abs(okInfo.projVolRatio - 0.95) < 0.02);
