@@ -1483,12 +1483,13 @@
   // rule change: non-tech heavy breakout MAY push LINE). Every surface
   // that says 加重 (detail chip, penguin 🔔 list, title bell count,
   // sound/banner) must use this, identical to server/line-heavy.mjs
-  // isHeavyRecord: 突破買 + 連續攻擊量 + 開口多 gapLong (both-lines-
+  // isHeavyRecord: 突破買 (一次攻擊量, user 2026-12-28 同步放寬,
+  // 連續攻擊量 no longer required on web or LINE) + 開口多 gapLong (both-lines-
   // rising stamp, incl. 30-min catch-up via gapLongEntryInfo) +
   // 量比>=0.9 (unknown kept) + non-金融 non-ETF (tech NOT required).
   // Non-eligible = 突破買 only, never 加重.
   function isHeavyEligible(rec, industry) {
-    if (!rec || !rec.attackBreakout || !rec.attackStreak || rec.gapLong !== true) return false;
+    if (!rec || !rec.attackBreakout || rec.gapLong !== true) return false;
     if (rec.heavyVolRatio != null && rec.heavyVolRatio < HEAVY_MIN_VOL_RATIO) return false;
     return isHeavyIndustry(industry != null ? industry : rec.industry, rec.code);
   }

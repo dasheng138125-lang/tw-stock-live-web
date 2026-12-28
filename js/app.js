@@ -2147,8 +2147,8 @@
   function heavyAlerts() {
     // 加重提醒 only inside 開口多 (user 2026-12-25): gapLong stamped
     // by feed/local scan; outside-list breakouts stay chart markers.
-    // 連續攻擊量 only (attackStreak): single-bar 突破買 stays in the
-    // signal list. Source = merged local list UNION feed records:
+    // Single attack-volume 突破買 suffices (user 2026-12-28, same as
+    // LINE). Source = merged local list UNION feed records:
     // a device whose stored list predates gapLong/attackStreak stamps
     // (merge updates in memory only) must still see the full replay
     // list (user 2026-12-25 02:06 section empty despite 68 in feed).
@@ -2176,7 +2176,7 @@
   }
   function renderHeavyAlerts() {
     const list = heavyAlerts();
-    const unacked = list.filter(a => a.attackStreak && !a.heavySuppress && !a.replay && !sigAcked(a)).length;
+    const unacked = list.filter(a => !a.heavySuppress && !a.replay && !sigAcked(a)).length;
     const bell = $('heavy-bell');
     if (bell) {
       if (list.length) {
@@ -3824,7 +3824,7 @@ html += '</div>';
 // 每日精選 + 卡位提醒 sections removed from penguin page (user
 // 2026-12-25); engines/badge/notifications unchanged.
 html += '<div class="card peng-r heavy-card" id="heavy-alerts-card"><div class="card-head"><h2>🔔 加重提醒・攻擊量突破（虛擬）</h2><span class="card-head-right"><button class="mini-btn" id="heavy-more-btn" style="display:none">更多</button><button class="mini-btn ack-all-btn">全部知道了</button></span></div><div id="heavy-alerts-box"></div>' +
-'<div class="note">科技股＋開口多＋連續攻擊量突破＋預估量≥昨日0.9倍（量縮逾10%不推，30分鐘內追上補推；ETF／金融股不推）才加重推播・虛擬提醒・非投資建議</div></div>';
+'<div class="note">開口多＋攻擊量突破（一次即可）＋預估量≥昨日0.9倍（量縮逾10%不推，30分鐘內追上補推；ETF／金融股不推）才加重推播・虛擬提醒・非投資建議</div></div>';
 html += '<div class="card peng-r"><div class="card-head"><h2>盤中訊號通知・僅科技股（電子八大類）（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button>' +
 '<button class="mini-btn" id="signal-toggle">通知：' + (signalNotifyOn() ? '開' : '關') + '</button></div><div id="signal-alerts-box"></div>' +
 '<div class="note">虛擬提醒・非投資建議</div></div>';
@@ -5734,7 +5734,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.185（2026-12-28）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.186（2026-12-28）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
