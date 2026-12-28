@@ -728,7 +728,7 @@ function buildRRByCode(picksEntry) {
   if (picksEntry && Array.isArray(picksEntry.picks)) for (const p of picksEntry.picks) add(p.code);
   return out;
 }
-async function buildFeed(st, candidatesByCode) {
+async function buildFeed(st, candidatesByCode, onSignals) {
   const today = todayIso();
   const W = E.WeeklyPicksEngine;
   const basisDay = W.latestBasisDay(today, taipeiNowMinutes());
@@ -766,6 +766,16 @@ async function buildFeed(st, candidatesByCode) {
       rrByCode = prev.rrByCode;
     }
   } catch (e) { /* no previous feed: keep fresh build */ }
+  // LINE latency (2026-12-28): signals are final here (carry guard
+  // applied). Fire LINE heavy/watch NOW instead of after paper
+  // validation + market build + publish — feed-rest measured
+  // 1.2–16s in Actions and delayed every push by that much.
+  if (onSignals) {
+    try {
+      await onSignals({ date: carryPrev ? carryPrev.date : today,
+        prevSessionCarry: !!carryPrev, signalsByCode });
+    } catch (e) { log('onSignals (LINE) failed: ' + e.message); }
+  }
   // Paper validation consumes only this tick's fresh replay cache; a
   // starved tick that preserved the previous signalsByCode leaves the
   // cache partial/empty and simply processes nothing (gap accounting
@@ -920,7 +930,12 @@ async function main() {
       }
       // Feed refresh cadence: every tick in session if stale >4 min.
       const inSession = nowMin >= 540 && nowMin <= 820;
-      const stale = nowSec() - (st.lastFeedAt || 0) > 40; // 2026-12-28 LINE latency: 240->90->40 (feed/LINE ~every tick)
+      // 2026-12-28 LINE latency: 240->90->40->10. Actions tick takes
+      // only 9–15s and the workflow loop starts a tick every 30s, but
+      // lastFeedAt is stamped at tick END, so at the next 30s start
+      // stale is only ~15–21s — the 40s gate silently skipped every
+      // other tick and LINE evaluated every 60s. 10s = every tick.
+      const stale = nowSec() - (st.lastFeedAt || 0) > 10;
       // Evening deploy overlay: after a code deploy the published feed
       // still carries old-engine signals until 21:05; republish when
       // the feed is >30 min old so overlays (e.g. 開盤搶先 replay)
@@ -932,7 +947,26 @@ async function main() {
           const r = await buildCandidates().catch(() => ({ candidates: {}, list: [] }));
           candidatesByCode = r.candidates;
         }
-        const feed = await buildFeed(st, candidatesByCode);
+        // LINE 加重提醒 + 互動盯股 fire from inside buildFeed the
+        // moment signals are final (see onSignals there), not after
+        // publish. Live intraday triggers only, same-day feed only
+        // (carryPrev/holiday never pushes), dedupe ledger in
+        // server_state.json. Failure never breaks the scan.
+        const lineEarly = async (sigFeed) => {
+          if (mode === '--dry' || !inSession || sigFeed.date !== today || sigFeed.prevSessionCarry) return;
+          try {
+            await processHeavyPush({ feed: sigFeed, state: st, today, nowSec: nowSec(),
+              env: process.env, log, persist: () => saveState(st) });
+          } catch (e) { log('line-heavy failed: ' + e.message); }
+          if (process.env.LINE_WATCH_URL && process.env.LINE_WATCH_KEY) {
+            try {
+              const watchlist = await fetchWatchlist({ env: process.env, today });
+              await processWatchPush({ feed: sigFeed, state: st, today, nowSec: nowSec(),
+                env: process.env, log, persist: () => saveState(st), watchlist });
+            } catch (e) { log('line-watch failed: ' + e.message); }
+          }
+        };
+        const feed = await buildFeed(st, candidatesByCode, lineEarly);
         // Server penguin breakout decision (2026-12-26): live session
         // only, today's feed only (carry/replay never trades), inside
         // the 09:15-13:35 trade window on prices seen this tick.
@@ -954,24 +988,7 @@ async function main() {
         }
         mark('publish');
         publishFeed(feed, mode === '--dry');
-        // LINE 加重提醒 (user 2026-12-25): live intraday triggers only,
-        // same-day feed only (carryPrev/holiday never pushes), dedupe
-        // ledger in server_state.json. Failure never breaks the scan.
-        if (mode !== '--dry' && inSession && feed.date === today && !feed.prevSessionCarry) {
-          try {
-            await processHeavyPush({ feed, state: st, today, nowSec: nowSec(),
-              env: process.env, log, persist: () => saveState(st) });
-          } catch (e) { log('line-heavy failed: ' + e.message); }
-          // 互動盯股：only when webhook worker configured (env set);
-          // absent env = feature off, zero behaviour change.
-          if (process.env.LINE_WATCH_URL && process.env.LINE_WATCH_KEY) {
-            try {
-              const watchlist = await fetchWatchlist({ env: process.env, today });
-              await processWatchPush({ feed, state: st, today, nowSec: nowSec(),
-                env: process.env, log, persist: () => saveState(st), watchlist });
-            } catch (e) { log('line-watch failed: ' + e.message); }
-          }
-        }
+        // LINE heavy/watch already fired early inside buildFeed.
         mark('tail');
         st.lastFeedAt = nowSec();
         st.lastError = null;
