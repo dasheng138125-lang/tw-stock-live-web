@@ -920,7 +920,7 @@ async function main() {
       }
       // Feed refresh cadence: every tick in session if stale >4 min.
       const inSession = nowMin >= 540 && nowMin <= 820;
-      const stale = nowSec() - (st.lastFeedAt || 0) > 90; // 2026-12-28 LINE latency: was 240 (feed/LINE only every 4-6m)
+      const stale = nowSec() - (st.lastFeedAt || 0) > 40; // 2026-12-28 LINE latency: 240->90->40 (feed/LINE ~every tick)
       // Evening deploy overlay: after a code deploy the published feed
       // still carries old-engine signals until 21:05; republish when
       // the feed is >30 min old so overlays (e.g. 開盤搶先 replay)

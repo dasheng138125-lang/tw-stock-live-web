@@ -142,8 +142,8 @@ jobs:
             echo "--- tick $(TZ=Asia/Taipei date '+%F %T') ---"
             node server/scan.mjs --tick || echo "tick exited non-zero (state still committed)"
             commit_state || echo "commit/push failed this iteration"
-            # Sleep to the next 1-minute boundary (2026-12-28 LINE latency).
-            now=$(date +%s); sleep_s=$((60 - now % 60))
+            # Sleep to the next 30-second boundary (2026-12-28 LINE latency).
+            now=$(date +%s); sleep_s=$((30 - now % 30))
             remain=$((end_epoch - now))
             if [ "$sleep_s" -gt "$remain" ]; then sleep_s=$remain; fi
             if [ "$sleep_s" -gt 0 ]; then sleep "$sleep_s"; fi
