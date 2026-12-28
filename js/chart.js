@@ -1096,7 +1096,7 @@
         hi = Math.max(hi, trail * 1.002); lo = Math.min(lo, trail * 0.998);
       } else if (opts.showMa5) {
         const breakouts = (opts.showMarkers === false ? [] : (opts.markers || []))
-          .filter(m => m && m.attackBreakout && !m.gapFlip && m.type !== '開口翻多' && isFinite(m.epochSec));
+          .filter(m => m && global.IntradaySignals && global.IntradaySignals.isBreakoutBuySignal(m) && isFinite(m.epochSec));
         const lastBreakout = breakouts.length ? breakouts.reduce((a, b) => (b.epochSec > a.epochSec ? b : a)) : null;
         if (lastBreakout) {
           let postHi = isFinite(lastBreakout.price) ? lastBreakout.price : -Infinity;
@@ -1198,7 +1198,7 @@
         // breakout). Exact-type check (v1.1.149) hid 42 merged
         // breakouts across 40 codes. Only flip-merged markers
         // （矽力 6415 開口翻多） keep their flip label/dot, no ▲.
-        const isBreakoutBuy = !!(m.attackBreakout && !m.gapFlip && m.type !== '開口翻多');
+        const isBreakoutBuy = global.IntradaySignals.isBreakoutBuySignal(m); // strict: true break + attack proof (2026-12-28)
         const label = opts.indexMode ? (m.buy ? '轉強' : '轉弱') : (isBreakoutBuy ? '突破買' : (m.gapFlip ? '翻多' : (m.gapExpand ? '加碼買' : (m.gapExit ? '縮賣' : (m.pullback ? '回檔' : (m.gapWatch ? '觀察' : (m.early ? '搶買' : (m.buy ? '買' : '賣'))))))));
         return { m, label, isBreakoutBuy, x: xOf(m.epochSec) - padL, y: yOf(m.price) - padT, buy: m.buy, chipW: ctx.measureText(label).width + 10, chipH: 15 };
       });

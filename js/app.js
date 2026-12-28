@@ -291,7 +291,7 @@
     if (!code || !feedDisplay() || !S.feed.signalsByCode) return null;
     const e = S.feed.signalsByCode[code];
     if (!e || !e.signals) return null;
-    const bk = e.signals.filter(x => x.attackBreakout && !x.gapFlip && x.type !== '開口翻多');
+    const bk = e.signals.filter(x => window.IntradaySignals.isStrictBreakoutBuy(x));
     if (!bk.length) return null;
     const last = bk.reduce((a, b) => (b.epochSec > a.epochSec ? b : a));
     let hi = isFinite(last.price) ? last.price : -Infinity;
@@ -392,7 +392,7 @@
     if (!code || !feedDisplay() || !S.feed.signalsByCode) return null;
     const e = S.feed.signalsByCode[code];
     if (!e || !e.signals) return null;
-    const bk = e.signals.filter(x => x.attackBreakout && !x.gapFlip && x.type !== '開口翻多');
+    const bk = e.signals.filter(x => window.IntradaySignals.isStrictBreakoutBuy(x));
     if (!bk.length) return null;
     return !!bk.reduce((a, b) => (b.epochSec > a.epochSec ? b : a)).attackStreak;
   }
@@ -498,7 +498,7 @@
             const flat = s.rangeBound || s.gapFlat;
             const isBk = !!(s.attackBreakout && !s.gapFlip && s.type !== '開口翻多');
             const chipCls = isBk ? 'up' : flat ? 'range' : s.gapFlip ? 'gap-flip' : s.gapExpand ? 'gap-up' : s.gapExit ? 'gap-down' : s.gapWatch ? 'range' : s.early ? (s.buy ? 'early-up' : 'early-down') : (s.buy ? 'up' : 'down');
-            const chipTxt = opts.indexMode ? (s.buy ? '轉強' : '轉弱') : isBk ? (window.IntradaySignals.isHeavyEligible(s, s.industry || (opts.detailCode ? feedIndustryOf(opts.detailCode) : null)) ? '🔔突破買・加重提醒' : '突破買') : s.gapFlip ? '翻多' : s.gapExpand ? '加碼買' : s.gapExit ? '賣出提醒' : s.pullback ? '回檔觀察' : s.gapWatch ? '觀察' : s.early ? '搶先買' : (s.buy ? '買點' : '賣點');
+            const chipTxt = opts.indexMode ? (s.buy ? '轉強' : '轉弱') : isBk ? (window.IntradaySignals.isHeavyEligible(s, s.industry || (opts.detailCode ? feedIndustryOf(opts.detailCode) : null)) ? '🔔突破買・加重提醒' : (window.IntradaySignals.isStrictBreakoutBuy(s) ? '突破買' : (s.attackNearHigh ? '逼近整理高' : '突破買・未達嚴格條件')))  : s.gapFlip ? '翻多' : s.gapExpand ? '加碼買' : s.gapExit ? '賣出提醒' : s.pullback ? '回檔觀察' : s.gapWatch ? '觀察' : s.early ? '搶先買' : (s.buy ? '買點' : '賣點');
             return '<div class="sig-row' + (flat ? ' range' : '') + '"><span class="sig-chip ' + chipCls + '">' + chipTxt + '</span>' +
               '<span class="sig-desc">' + esc(window.IntradaySignals.describe(s, !!opts.indexMode, hmOf(s.epochSec))) + '</span></div>';
           });
@@ -1857,10 +1857,10 @@
   // ranking is filtered. 加重提醒 scope unchanged.
   const BREAKOUT_MIN_VOLUME_RATIO = 0.9;
   function breakoutList() {
-    const empty = { list: [], excludedVolume: 0, excludedFinancialEtf: 0, excludedFlip: 0, total: 0 };
+    const empty = { list: [], excludedVolume: 0, excludedFinancialEtf: 0, excludedFlip: 0, excludedStrict: 0, total: 0 };
     if (!feedDisplay() || !S.feed.signalsByCode) return empty;
     const out = [];
-    let excludedVolume = 0, excludedFinancialEtf = 0, excludedFlip = 0, total = 0;
+    let excludedVolume = 0, excludedFinancialEtf = 0, excludedFlip = 0, excludedStrict = 0, total = 0;
     // Scope = the feed scan pool (signals source), not the live
     // S.ranking: on weekends/holidays live quotes are partial/stale
     // and the ranking subset arbitrarily shrank this list (18 shown
@@ -1876,8 +1876,12 @@
       // but render as 翻多 (no ▲) on detail — they must not enter
       // this ranking either (矽力 6415 inconsistency, 2026-12-26).
       const allBk = (e.signals || []).filter(x => x.attackBreakout);
-      const sigs = allBk.filter(x => !x.gapFlip && x.type !== '開口翻多');
-      if (!sigs.length) { if (allBk.length) excludedFlip++; continue; }
+      const nonFlip = allBk.filter(x => !x.gapFlip && x.type !== '開口翻多');
+      // STRICT list (user 2026-12-28 台積電）: true break + attack
+      // proof + 兩線往上 (gapLong). 逼近/無攻擊量證據/兩線未往上
+      // leave this ranking (they may remain in 開口多 ranking).
+      const sigs = nonFlip.filter(x => window.IntradaySignals.isStrictBreakoutBuy(x));
+      if (!sigs.length) { if (nonFlip.length) excludedStrict++; else if (allBk.length) excludedFlip++; continue; }
       total++;
       const isEtf = window.IntradaySignals && window.IntradaySignals.isEtfCode
         ? window.IntradaySignals.isEtfCode(r.code) : /^00/.test(String(r.code));
@@ -1901,7 +1905,7 @@
       out.push({ r, sig, gap: feedGapPctOf(r.code), price: e.price, volumeRatio: ratio });
     }
     out.sort((a, b) => (b.sig.epochSec || 0) - (a.sig.epochSec || 0));
-    return { list: out, excludedVolume, excludedFinancialEtf, excludedFlip, total };
+    return { list: out, excludedVolume, excludedFinancialEtf, excludedFlip, excludedStrict, total };
   }
   function gapCellHtml(gap) {
     const sweet = Math.abs(gap) >= D.GAP_SWEET_MIN_PCT && Math.abs(gap) <= D.GAP_SWEET_MAX_PCT;
@@ -1973,7 +1977,8 @@
       const bkHeadHtml = '<div class="gap-section-head up">突破買（' + list.length + ' 檔・最新在前' +
         (bk.excludedVolume ? '・量縮逾10%已排除 ' + bk.excludedVolume + ' 檔' : '') +
         (bk.excludedFinancialEtf ? '・金融/ETF已排除 ' + bk.excludedFinancialEtf + ' 檔' : '') +
-        (bk.excludedFlip ? '・翻多合併已排除 ' + bk.excludedFlip + ' 檔' : '') + '）' + HOLD_LEGEND_HTML + '</div>';
+        (bk.excludedFlip ? '・翻多合併已排除 ' + bk.excludedFlip + ' 檔' : '') +
+        (bk.excludedStrict ? '・逼近/無攻擊量/兩線未往上已排除 ' + bk.excludedStrict + ' 檔' : '') + '）' + HOLD_LEGEND_HTML + '</div>';
       if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, gapByCode))) {
         el.innerHTML = bkHeadHtml +
           (list.length ? list.map((x, i) => {
@@ -2060,7 +2065,7 @@
     document.querySelectorAll('[data-rank-mode]').forEach(b =>
       b.classList.toggle('active', b.getAttribute('data-rank-mode') === S.rankMode));
     const modeNote = S.rankMode === 'strong'
-      ? '當日突破買（攻擊量突破整理）・量縮逾10%不列・金融/ETF不列・最新在前・伺服器掃描'
+      ? '當日嚴格突破買（真突破整理高＋攻擊量＋MA/均價線都往上）・逼近/無攻擊量不列（留在開口多）・量縮逾10%不列・金融/ETF不列・最新在前・伺服器掃描'
       : S.rankMode.startsWith('gap')
       ? '開口由小到大・<0.2% 不列・0.4–1.5% 甜蜜帶' +
         (S.rankMode === 'gapLong' ? '・MA與均價線都往上・預估量<昨日0.7倍不列・金融股不列' : '') + '・伺服器掃描' +
@@ -3102,7 +3107,7 @@ upgradedEpochSec: s.upgradedEpochSec != null ? s.upgradedEpochSec : null, upgrad
 maConfirmedEpochSec: s.maConfirmedEpochSec != null ? s.maConfirmedEpochSec : null, maConfirmedPrice: s.maConfirmedPrice != null ? s.maConfirmedPrice : null,
 confirmedEpochSec: s.confirmedEpochSec != null ? s.confirmedEpochSec : null,
 ma5: s.ma5 != null ? s.ma5 : null, vwap: s.vwap != null ? s.vwap : null, maVwapDistPct: s.maVwapDistPct != null ? s.maVwapDistPct : null,
-early: !!s.early, attackBreakout: !!s.attackBreakout, attackStreak: !!s.attackStreak, gapLong: s.gapLong != null ? s.gapLong : null, gapLongEpochSec: s.gapLongEpochSec != null ? s.gapLongEpochSec : null, heavyVolRatio: s.heavyVolRatio != null ? s.heavyVolRatio : null, gapFlip: !!s.gapFlip, gapExpand: !!s.gapExpand, gapExit: !!s.gapExit, gapWatch: !!s.gapWatch, pullback: !!s.pullback, exitScope: !!(watchSet.has(code) || heldSet.has(code) || pickSet.has(code) || tightSet.has(code)), gapFlat: !!s.gapFlat, gapPct: s.gapPct != null ? s.gapPct : null, projVolRatio: s.projVolRatio != null ? s.projVolRatio : null, tech: true, fiveConfirmedEpochSec: s.fiveConfirmedEpochSec != null ? s.fiveConfirmedEpochSec : null, fiveConfirmedPrice: s.fiveConfirmedPrice != null ? s.fiveConfirmedPrice : null,
+early: !!s.early, attackBreakout: !!s.attackBreakout, attackNearHigh: s.attackNearHigh != null ? s.attackNearHigh : null, attackVolRatio: s.attackVolRatio != null ? s.attackVolRatio : null, attackStreak: !!s.attackStreak, gapLong: s.gapLong != null ? s.gapLong : null, gapLongEpochSec: s.gapLongEpochSec != null ? s.gapLongEpochSec : null, heavyVolRatio: s.heavyVolRatio != null ? s.heavyVolRatio : null, gapFlip: !!s.gapFlip, gapExpand: !!s.gapExpand, gapExit: !!s.gapExit, gapWatch: !!s.gapWatch, pullback: !!s.pullback, exitScope: !!(watchSet.has(code) || heldSet.has(code) || pickSet.has(code) || tightSet.has(code)), gapFlat: !!s.gapFlat, gapPct: s.gapPct != null ? s.gapPct : null, projVolRatio: s.projVolRatio != null ? s.projVolRatio : null, tech: true, fiveConfirmedEpochSec: s.fiveConfirmedEpochSec != null ? s.fiveConfirmedEpochSec : null, fiveConfirmedPrice: s.fiveConfirmedPrice != null ? s.fiveConfirmedPrice : null,
 rangePct: s.rangePct != null ? s.rangePct : null, rangeThresholdPct: s.rangeThresholdPct != null ? s.rangeThresholdPct : null, vwapDistPct: s.vwapDistPct != null ? s.vwapDistPct : null };
 rec.id = sigNotifId(rec);
 replayed.push(rec);
@@ -5734,7 +5739,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.186（2026-12-28）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.187（2026-12-28）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

@@ -805,14 +805,19 @@
     return sorted.concat(extra).sort((a, b) => a.epochSec - b.epochSec);
   }
 
+  function attackVolRatioAt(bars, i) {
+    const b = bars && bars[i];
+    if (!b || i < 5 || !(b.volume > 0)) return null;
+    const prior = bars.slice(Math.max(1, i - 12), i).map(x => x.volume).filter(v => v > 0);
+    if (prior.length < 4) return null;
+    const sorted = prior.slice().sort((a, c) => a - c);
+    const med = sorted[Math.floor(sorted.length / 2)];
+    return med > 0 ? (b.projVolume || b.volume) / med : null;
+  }
   function attackBarFlags(bars) {
     return bars.map((b, i) => {
-      if (i < 5 || !(b.volume > 0)) return false;
-      const prior = bars.slice(Math.max(1, i - 12), i).map(x => x.volume).filter(v => v > 0);
-      if (prior.length < 4) return false;
-      const sorted = prior.slice().sort((a, c) => a - c);
-      const med = sorted[Math.floor(sorted.length / 2)];
-      return med > 0 && (b.projVolume || b.volume) >= ATTACK_VOL_RATIO * med;
+      const r = attackVolRatioAt(bars, i);
+      return r != null && r >= ATTACK_VOL_RATIO;
     });
   }
   function applyAttackBreakout(markers, barsIn, points, sessionStartEpoch) {
@@ -911,8 +916,11 @@
       if (!(hi > 0) || (b.close <= hi * (1 + ATTACK_BREAK_BEYOND) && !gapStarting && !(b.partial && b.close > hi))) continue;
       if ((hi - lo) / b.close > ATTACK_CONSOL_RANGE_MAX) continue;
       const streak = [i - 2, i - 1, i, i + 1].filter(j => j >= 0 && j < bars.length && attack[j]).length;
+      const attackRatioNow = attackVolRatioAt(bars, i);
+      const attackRatioPrev = attackVolRatioAt(bars, i - 1);
+      const attackVolRatio = Math.max(attackRatioNow || 0, attackRatioPrev || 0) || null;
       const note = (b.close <= hi * (1 + ATTACK_BREAK_BEYOND) ? '開口擴大＋攻擊量逼近整理高點 ' : '攻擊量突破整理高點 ') + fmtPrice(hi) + '（近' + (ATTACK_CONSOL_BARS * 4) +
-        '分鐘整理 ' + fmtPrice(lo) + '–' + fmtPrice(hi) + '），' + fmtMult(b.volMult) +
+        '分鐘整理 ' + fmtPrice(lo) + '–' + fmtPrice(hi) + '），' + fmtMult(attackVolRatio != null ? attackVolRatio : b.volMult) +
         (streak >= 2 ? '，連續攻擊量' : '');
       if (legFired) {
         // Same leg already fired: no repeat marker/alert (創見 rule).
@@ -956,6 +964,9 @@
         if (fireEpoch < near.epochSec) { near.epochSec = fireEpoch; near.price = firePrice; }
         near.attackBreakout = true;
         near.attackNearHigh = attackNearHigh;
+        near.attackVolRatio = attackVolRatio;
+        near.attackBarNow = !!attack[i];
+        if (near.volMult == null && attackVolRatio != null) near.volMult = attackVolRatio;
         near.attackStreak = streak >= 2;
         near.attackBars = streak;
         near.consolHigh = hi;
@@ -970,8 +981,9 @@
       } else {
         out.push({
           epochSec: fireEpoch, buy: true, type: ATTACK_BREAKOUT_TYPE,
-          attackBreakout: true, attackNearHigh, attackStreak: streak >= 2, attackBars: streak,
-          consolHigh: hi, price: firePrice, volMult: b.volMult, strength: 3.0,
+          attackBreakout: true, attackNearHigh, attackVolRatio, attackBarNow: !!attack[i],
+          attackStreak: streak >= 2, attackBars: streak,
+          consolHigh: hi, price: firePrice, volMult: b.volMult != null ? b.volMult : attackVolRatio, strength: 3.0,
           notifyEligible: true, quality: 'attack-breakout',
           ma5: b.ma5, vwap: b.vwap, reason: note
         });
@@ -1493,8 +1505,36 @@
   // rising stamp, incl. 30-min catch-up via gapLongEntryInfo) +
   // 量比>=0.9 (unknown kept) + non-金融 non-ETF (tech NOT required).
   // Non-eligible = 突破買 only, never 加重.
+  // STRICT 突破買名單 (user 2026-12-28 台積電 2330 13:04 逼近整理高
+  // + 量比— was in 突破買/加重；「突破買一定要伴隨著是有攻擊量，且
+  // 開口是MA跟均價線都往上，才會在這個名單內，這個名單是很謹慎
+  // 的」+「只有突破買沒有攻擊量的，要放在開口多選單內」): ranking
+  // + 加重 require ALL of 真正突破整理高 (not 逼近) + attack-volume
+  // PROOF + gapLong （兩線往上 stamp). No proof = not in 突破買
+  // 名單； it may still sit in 開口多 ranking on its own criteria.
+  // Proof: stamped attackVolRatio>=2.5 (engine, vs prior-12 median);
+  // legacy feed records (pre-stamp) need volMult>=2.5, a 量比>=2.5x
+  // in the reason, or 連續攻擊量 — 量比—/unknown never proves attack.
+  function hasAttackVolumeProof(rec) {
+    if (!rec) return false;
+    if (rec.attackVolRatio != null) return rec.attackVolRatio >= ATTACK_VOL_RATIO;
+    if (rec.volMult != null && rec.volMult >= ATTACK_VOL_RATIO) return true;
+    const reason = String(rec.reason || '');
+    if (reason.includes('連續攻擊量')) return true;
+    const ms = reason.match(/量比\s*([\d.]+)×/g) || [];
+    return ms.some(m => parseFloat(m.replace(/[^\d.]/g, '')) >= ATTACK_VOL_RATIO);
+  }
+  function isTrueBreakoutBuy(rec) {
+    if (!rec || !rec.attackBreakout || rec.gapFlip || rec.type === '開口翻多') return false;
+    if (typeof rec.attackNearHigh === 'boolean') return !rec.attackNearHigh;
+    const reason = String(rec.reason || '');
+    return !reason.includes('逼近整理高') && reason.includes('突破整理高');
+  }
+  function isStrictBreakoutBuy(rec) {
+    return isTrueBreakoutBuy(rec) && rec.gapLong === true && hasAttackVolumeProof(rec);
+  }
   function isHeavyEligible(rec, industry) {
-    if (!rec || !rec.attackBreakout || rec.gapLong !== true) return false;
+    if (!isStrictBreakoutBuy(rec)) return false;
     if (rec.heavyVolRatio != null && rec.heavyVolRatio < HEAVY_MIN_VOL_RATIO) return false;
     return isHeavyIndustry(industry != null ? industry : rec.industry, rec.code);
   }
@@ -1629,6 +1669,10 @@
         if (r.gapWatch) prev.gapWatch = true;
         if (r.gapFlip) prev.gapFlip = true;
         if (r.attackBreakout) { prev.attackBreakout = true; prev.gapFlat = false; }
+        if (r.attackNearHigh != null) prev.attackNearHigh = r.attackNearHigh;
+        if (r.attackVolRatio != null) prev.attackVolRatio = r.attackVolRatio;
+        if (r.attackBarNow != null) prev.attackBarNow = r.attackBarNow;
+        if (r.reason && r.attackBreakout) prev.reason = r.reason;
         const newlyGapLong = r.gapLong === true && prev.gapLong !== true;
         if (r.gapLong != null) prev.gapLong = r.gapLong;
         if (r.gapLongEpochSec != null) prev.gapLongEpochSec = r.gapLongEpochSec;
@@ -1694,7 +1738,9 @@
       .slice().sort((a, b) => a.epochSec - b.epochSec);
   }
   function isBreakoutBuySignal(s) {
-    return !!(s && s.attackBreakout && !s.gapFlip && s.type !== '開口翻多');
+    // Chart ▲: true break + attack proof (gapLong is a LIST gate,
+    // applied by isStrictBreakoutBuy for ranking/加重）.
+    return isTrueBreakoutBuy(s) && hasAttackVolumeProof(s);
   }
 
   function describe(m, indexMode, hm) {
@@ -1702,7 +1748,7 @@
     return hm + ' ' + side + '・' + m.type + '・價 ' + fmtPrice(m.price) + '・' + m.reason;
   }
 
-  const api = { BUCKET_SEC, compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, gapLongEntry, gapLongEntryInfo, gapLinesRising, GAP_SLOPE_LOOKBACK, isHeavyTech, isHeavyIndustry, isHeavyEligible, isEtfCode, HEAVY_TECH8, GAP_LONG_MIN_PCT, HEAVY_MIN_VOL_RATIO, GAP_LONG_ENTRY_WINDOW_SEC, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, applyGapLane, applyGapFlip, applyAttackBreakout, attackBarFlags, layoutMarkerChips, describe, detailFeedSignals, isBreakoutBuySignal, fmtPrice, fmtMult, paceFractionAtMinute, EARLY_ATTACK_RATIO, EARLY_SELL_ENABLED,
+  const api = { BUCKET_SEC, compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, gapLongEntry, gapLongEntryInfo, gapLinesRising, GAP_SLOPE_LOOKBACK, isHeavyTech, isHeavyIndustry, isHeavyEligible, isStrictBreakoutBuy, isTrueBreakoutBuy, hasAttackVolumeProof, attackVolRatioAt, isEtfCode, HEAVY_TECH8, GAP_LONG_MIN_PCT, HEAVY_MIN_VOL_RATIO, GAP_LONG_ENTRY_WINDOW_SEC, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, applyGapLane, applyGapFlip, applyAttackBreakout, attackBarFlags, layoutMarkerChips, describe, detailFeedSignals, isBreakoutBuySignal, fmtPrice, fmtMult, paceFractionAtMinute, EARLY_ATTACK_RATIO, EARLY_SELL_ENABLED,
     WHIPSAW_SEC, WHIPSAW_VOL_MULT, WHIPSAW_VWAP_DIST, RANGE_PCT_MAX, RANGE_VWAP_DIST, BREAKOUT_BEYOND, UPGRADE_WINDOW_SEC, UPGRADE_MOVE, MA_CONFIRM_SEC, EARLY_END_SEC, EARLY_HANDOFF_SEC, EARLY_TYPES, GAP_EXPAND_PCT, GAP_REARM_PCT, GAP_FLAT_MIN_PCT, GAP_NEAR_HIGH_PP, GAP_EXPAND_TYPE, GAP_EXIT_TYPE, GAP_WATCH_TYPE, PULLBACK_TYPE, GAP_FLIP_TYPE, GAP_FLIP_NEG_PCT, GAP_FLIP_CONFIRM_PCT, ATTACK_BREAKOUT_TYPE, ATTACK_VOL_RATIO, ATTACK_CONSOL_BARS, GAP_WATCH_PEAK_FRAC, GAP_EXIT_PEAK_FRAC, GAP_EXIT_MAX_PCT, rangeThresholdPct, VWAP_CROSS_TYPES, PRICE_CROSS_TYPES, MA_CROSS_TYPES, BREAKOUT_TYPES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.IntradaySignals = api;

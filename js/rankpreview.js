@@ -106,7 +106,7 @@
   // breakout at that price （欣興 3037 11:50 @548) — exact-type
   // check hid 42 such markers. Only flip-merged markers （矽力
   // 6415 開口翻多） keep their flip kind/dot, never the red ▲.
-  const isBreakoutBuy = s => !!(s && s.attackBreakout && !s.gapFlip && s.type !== '開口翻多');
+  const isBreakoutBuy = s => !!(window.IntradaySignals && window.IntradaySignals.isBreakoutBuySignal(s)); // strict true break + attack proof
   function sigKind(s) {
     if (isBreakoutBuy(s)) return '突破買';
     const t = s.type || '', r = s.reason || '';

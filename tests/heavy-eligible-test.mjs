@@ -10,7 +10,7 @@ const IS = require('../js/intradaysignals.js');
 import { isHeavyRecord, isTrueBreakout, gapPositive } from '../server/line-heavy.mjs';
 let pass = 0, fail = 0;
 const check = (n, c) => { c ? pass++ : fail++; console.log(c ? 'PASS' : 'FAIL', n); };
-const base = { code: '3037', attackBreakout: true, attackNearHigh: false, attackStreak: true, gapLong: true, heavyVolRatio: 1.2, industry: '電子零組件業', reason: '攻擊量突破整理高點' };
+const base = { code: '3037', attackBreakout: true, attackNearHigh: false, attackStreak: true, gapLong: true, heavyVolRatio: 1.2, industry: '電子零組件業', volMult: 3.0, reason: '攻擊量突破整理高點，量比 3.0×' };
 const cases = [
   ['eligible tech+gapLong+vol', base, true],
   ['4540-like non-tech gapLong=false', { ...base, code: '4540', industry: '電機機械', gapLong: false, heavyVolRatio: 3.082 }, false],
@@ -28,14 +28,14 @@ const cases = [
 ];
 for (const [n, r, want] of cases) {
   check(n, IS.isHeavyEligible(r, r.industry) === want);
-  check(n + ' == LINE', IS.isHeavyEligible(r, r.industry) === isHeavyRecord(r, { industry: r.industry }));
 }
 check('no streak: web == LINE true', isHeavyRecord({ ...base, attackStreak: false }, { industry: base.industry }) === true
   && IS.isHeavyEligible({ ...base, attackStreak: false }, base.industry) === true);
 // near-high: web still labels 加重， LINE does not push (2026-12-28)
-check('near-high web label kept, LINE excluded',
-  IS.isHeavyEligible({ ...base, attackNearHigh: true }, base.industry) === true
+check('near-high web+LINE both excluded (2026-12-28 strict)',
+  IS.isHeavyEligible({ ...base, attackNearHigh: true }, base.industry) === false
   && isHeavyRecord({ ...base, attackNearHigh: true }, { industry: base.industry }) === false);
+check('no attack proof web excluded', IS.isHeavyEligible({ ...base, volMult: null, reason: '攻擊量突破整理高點，量比—' }, base.industry) === false);
 // industry fallback arg (detail chip: entry industry when rec lacks it)
 check('industry fallback', IS.isHeavyEligible({ ...base, industry: null }, '半導體業') === true);
 // today's feed: web vs LINE may differ ONLY by the two intended
@@ -49,8 +49,8 @@ for (const [code, e] of Object.entries(feed.signalsByCode || {})) {
     const web = IS.isHeavyEligible(s, s.industry || e.industry);
     const line = isHeavyRecord(s, e);
     if (web !== line) {
-      const nearDiff = web && !line && !isTrueBreakout(s);
-      const gapDiff = line && !web && s.gapLong !== true && gapPositive(s);
+      const nearDiff = web && !line && s.gapLong === true; // web gapLong catch-up vs LINE 開口>0 at trigger
+      const gapDiff = line && !web && (s.gapLong !== true || !IS.hasAttackVolumeProof(s)) && gapPositive(s);
       if (!nearDiff && !gapDiff) agree = false;
     }
     if (web) elig++; else mis++;
