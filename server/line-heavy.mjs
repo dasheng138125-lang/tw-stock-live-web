@@ -1,12 +1,12 @@
 // LINE 加重提醒 push (user authorized 2026-12-25: OA「達達看盤」,
 // formal heavy-alert wiring). Design fixed with the user:
 //  - 突破買 (attackBreakout, itself an attack-volume breakout) +
-//    開口多 gapLong + projected volume >= 0.9x yesterday. User
-//    2026-12-28: lifted tech-only gate (non-tech pushes too) and
-//    dropped the 連續攻擊量 attackStreak requirement for LINE
-//    (「只要有突破買加一次的攻擊量就可以通知」); ETF/金融 still
-//    excluded, industry must be known. Web 加重 label keeps the
-//    streak definition; penguin buys keep streak+tech (opts).
+//    開口>0 (MA above VWAP) + projected volume >= 0.9x yesterday.
+//    User 2026-12-28: lifted tech-only gate, dropped 連續攻擊量,
+//    then dropped the 開口多 gapLong (both-lines-rising) wait for
+//    LINE (「突破買開口為正就推，不等兩線往上」); ETF/金融 still
+//    excluded, industry must be known. Web 加重 label keeps
+//    gapLong; penguin buys keep streak+tech+gapLong (opts).
 //  - Same stock once per day; daily cap 10, first-triggered first.
 //  - Live triggers only: a signal first seen >15 min after its trigger
 //    (replay / missed scan / scanner restart) is marked stale, never
@@ -42,12 +42,22 @@ export function isHeavyIndustry(industry, code) {
   return !/^00/.test(String(code || '')) && industry != null && industry !== '金融保險';
 }
 
-// LINE predicate: breakout + gapLong + vol, NO streak (2026-12-28).
-// opts.techOnly + opts.requireStreak: server penguin buys ONLY
-// (penguin keeps tech-only AND 連續攻擊量; web 加重 label also
-// keeps streak — LINE is intentionally looser than both).
+// 開口>0 proof: gapPct, else ma5>vwap, else gapLong stamp (which
+// implies positive gap). Unknown gap = not proven positive = out.
+export function gapPositive(rec) {
+  if (!rec) return false;
+  if (rec.gapPct != null) return rec.gapPct > 0;
+  if (rec.ma5 > 0 && rec.vwap > 0) return rec.ma5 > rec.vwap;
+  return rec.gapLong === true;
+}
+// LINE predicate: breakout + 開口>0 + vol, NO streak, NO gapLong
+// wait (2026-12-28). opts.techOnly + opts.requireStreak: server
+// penguin buys ONLY (penguin keeps tech-only, 連續攻擊量 AND
+// gapLong; web 加重 label keeps gapLong — LINE looser than both).
 export function isHeavyRecord(rec, entry, opts) {
-  if (!rec || !rec.attackBreakout || rec.gapLong !== true) return false;
+  if (!rec || !rec.attackBreakout) return false;
+  if (opts && (opts.techOnly || opts.requireStreak)) { if (rec.gapLong !== true) return false; }
+  else if (!gapPositive(rec)) return false;
   if (opts && opts.requireStreak && !rec.attackStreak) return false;
   if (rec.heavyVolRatio != null && rec.heavyVolRatio < 0.9) return false;
   const industry = rec.industry || (entry && entry.industry) || null;
@@ -55,11 +65,13 @@ export function isHeavyRecord(rec, entry, opts) {
     : isHeavyIndustry(industry, rec.code);
 }
 
-// Effective trigger moment: breakout bar, or the 開口多 catch-up moment
-// when volume/gap caught up within 30 min （大聯大 case) — whichever is
-// later. The heavy alert fires at catch-up, not before.
-export function triggerEpoch(rec) {
-  return Math.max(rec.epochSec || 0, rec.gapLongEpochSec || 0);
+// Effective trigger moment. LINE: the breakout bar itself
+// (2026-12-28, no gapLong catch-up wait). Penguin opts: later of
+// breakout / 開口多 catch-up, as before.
+export function triggerEpoch(rec, opts) {
+  if (opts && (opts.techOnly || opts.requireStreak))
+    return Math.max(rec.epochSec || 0, rec.gapLongEpochSec || 0);
+  return rec.epochSec || 0;
 }
 
 export function extractHeavy(feed, opts) {
@@ -72,7 +84,7 @@ export function extractHeavy(feed, opts) {
       out.push({
         code: String(rec.code || code), name: rec.name || entry.name || code,
         time: rec.time, price: rec.price, epochSec: rec.epochSec,
-        triggerEpoch: triggerEpoch(rec), volMult: rec.volMult != null ? rec.volMult : null,
+        triggerEpoch: triggerEpoch(rec, opts), volMult: rec.volMult != null ? rec.volMult : null,
         reason: rec.reason || '', gapPct: rec.gapPct != null ? rec.gapPct
           : (rec.ma5 > 0 && rec.vwap > 0 ? (rec.ma5 / rec.vwap - 1) * 100 : null),
         score: entry.score != null ? entry.score : null, id: rec.id || null,
@@ -94,7 +106,7 @@ export function heavyGateFailures(rec, entry) {
   if (!rec || !rec.attackBreakout) fails.push('無突破買');
   // 連續攻擊量 no longer a LINE gate (2026-12-28): one attack-volume
   // breakout suffices.
-  if (!rec || rec.gapLong !== true) fails.push('不在開口多/量未追上');
+  if (!gapPositive(rec)) fails.push('開口非正');
   if (rec && rec.heavyVolRatio != null && rec.heavyVolRatio < 0.9) {
     fails.push('量縮逾10%(' + Math.round((rec.heavyVolRatio - 1) * 1000) / 10 + '%)');
   }

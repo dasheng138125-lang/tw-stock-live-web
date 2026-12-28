@@ -28,10 +28,15 @@ const TODAY = '2026-12-28';
     rec('2317', { attackStreak: false }), rec('2454', { gapLong: false }),
     rec('3037', { heavyVolRatio: 0.85 }), rec('2359', { attackBreakout: false })]);
   const h = extractHeavy(f);
-  // 2026-12-28: LINE dropped 連續攻擊量 — single attack breakout
-  // (2317 attackStreak=false) now extracted too; 金融/ETF/gapLong/
-  // vol/no-breakout still out.
-  ok(h.length === 2 && h.map(x => x.code).join() === '2317,2330', 'breakout+gapLong+vol>=0.9 extracted, streak not required (金融/ETF out)');
+  // 2026-12-28: LINE dropped 連續攻擊量 and the gapLong wait —
+  // single attack (2317) and gapLong=false but 開口>0 (2454,
+  // ma5>vwap) both extracted; 金融/ETF/vol/no-breakout still out.
+  ok(h.length === 3 && h.map(x => x.code).join() === '2317,2330,2454', 'breakout+開口>0+vol>=0.9 extracted, no streak/gapLong wait (金融/ETF out)');
+  ok(isHeavyRecord(rec('2454', { gapLong: false }), null) === true, 'gapLong=false but 開口>0 eligible for LINE');
+  ok(isHeavyRecord(rec('2454', { gapLong: false, ma5: 99, vwap: 100 }), null) === false, '開口<=0 excluded');
+  ok(isHeavyRecord(rec('2454', { gapLong: false, gapPct: -0.1 }), null) === false, 'gapPct<=0 excluded');
+  ok(extractHeavy(feedOf([rec('2454', { gapLong: false })]), { techOnly: true, requireStreak: true }).length === 0,
+    'penguin still requires gapLong');
   ok(isHeavyRecord(rec('2317', { attackStreak: false }), null) === true, 'single attack-volume breakout eligible for LINE');
   ok(extractHeavy(feedOf([rec('2317', { attackStreak: false })]), { techOnly: true, requireStreak: true }).length === 0,
     'penguin requireStreak still excludes single attack');
@@ -67,14 +72,16 @@ const TODAY = '2026-12-28';
   const p2 = planPushes({ feed: feedOf([rec('2330')], '2026-12-24'), ledger, today: TODAY, nowSec: T0 + 300 });
   ok(p2.toSend.length === 0 && p2.reason === 'feed-not-today', 'prev-day replay feed never pushes');
 }
-// catch-up trigger: breakout 09:32, gapLong catch-up 09:40 -> fresh at 09:44
+// trigger = breakout bar (2026-12-28, no gapLong catch-up wait):
+// breakout T0, gapLong catch-up T0+480 -> at T0+720 still fresh
+// (12min), at T0+901 stale even though catch-up was recent.
 {
   const ledger = emptyLedger();
   const f = feedOf([rec('3702', { epochSec: T0, gapLongEpochSec: T0 + 480 })]);
   const p = planPushes({ feed: f, ledger, today: TODAY, nowSec: T0 + 720 });
-  ok(p.toSend.length === 1, 'catch-up moment is the trigger (fresh)');
-  const pLate = planPushes({ feed: f, ledger, today: TODAY, nowSec: T0 + 480 + 901 });
-  ok(pLate.toSend.length === 0 && pLate.markStale.length === 1, 'catch-up +15min stale');
+  ok(p.toSend.length === 1 && p.toSend[0].triggerEpoch === T0, 'breakout moment is the LINE trigger');
+  const pLate = planPushes({ feed: f, ledger, today: TODAY, nowSec: T0 + 901 });
+  ok(pLate.toSend.length === 0 && pLate.markStale.length === 1, 'breakout +15min stale (no catch-up extension)');
 }
 // dedupe + daily cap first-come
 {
@@ -123,16 +130,16 @@ const TODAY = '2026-12-28';
   ok(calls === 3, 'max 3 attempts then dropped');
   ok(!state.lineHeavy.byDate[TODAY].sent['2330'], 'failed never marked sent');
 }
-// Quota hard gates (user 2026-12-25): 愛普-style 量縮逾10% and
-// 文曄-style volume catch-up too slow must never push / burn quota.
+// Quota hard gates: 愛普-style 量縮逾10% must never push. 文曄-style
+// gapLong=false but 開口>0 now pushes (2026-12-28 rule).
 {
   const aipu = rec('6531', { name: '愛普*', gapLong: false, gapLongEpochSec: null, heavyVolRatio: 0.782 });
   const wunye = rec('3036', { name: '文曄', industry: '電子通路業', gapLong: false, gapLongEpochSec: null, heavyVolRatio: null });
   const ledger = emptyLedger();
   const p = planPushes({ feed: feedOf([aipu, wunye]), ledger, today: TODAY, nowSec: T0 + 300 });
-  ok(p.toSend.length === 0, '愛普量縮/文曄未追上 never planned');
+  ok(p.toSend.length === 1 && p.toSend[0].code === '3036', '愛普量縮 blocked, 文曄開口>0 planned');
   ok(heavyGateFailures(aipu, null).some(s => s.includes('量縮逾10%')), '愛普 gate failure names 量縮逾10%');
-  ok(heavyGateFailures(wunye, null).some(s => s.includes('不在開口多')), '文曄 gate failure names 開口多/量未追上');
+  ok(heavyGateFailures(wunye, null).length === 0, '文曄 passes gates under 開口>0 rule');
   ok(heavyGateFailures(rec('2330'), null).length === 0, 'eligible record passes all gates');
   // Even if gapLong were stamped, vol ratio <0.9 alone blocks.
   const sneaky = rec('6531', { heavyVolRatio: 0.899 });
