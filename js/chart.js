@@ -1048,6 +1048,33 @@
       ctx.setLineDash([]);
       ctx.fillStyle = '#f0b429'; ctx.fillText('昨收', padL + 4, yOf(prevClose) - 3);
     }
+    // 三分K overlay (user 2026-12-29 test): 3-min candles from the
+    // same 1-min points, drawn with VWAP + 四分MA5; toggle via
+    // opts.show3MinK. Red up / green down.
+    let bars3 = [];
+    if (opts.show3MinK) {
+      const byIdx = new Map();
+      for (const p of points) {
+        const i = Math.floor((p.epochSec - start) / 180);
+        if (i < 0) continue;
+        let b = byIdx.get(i);
+        if (!b) { b = { i, open: p.open, high: p.high, low: p.low, close: p.close }; byIdx.set(i, b); }
+        else { b.high = Math.max(b.high, p.high); b.low = Math.min(b.low, p.low); b.close = p.close; }
+      }
+      bars3 = [...byIdx.values()].sort((a,b)=>a.i-b.i);
+      const bw = Math.max(1.5, Math.min(7, (w - padL - padR) / totalMin * 3 * 0.62));
+      for (const b of bars3) {
+        const cx = xOf(start + b.i * 180 + 90);
+        const up = b.close >= b.open;
+        ctx.strokeStyle = up ? 'rgba(248,81,73,0.9)' : 'rgba(63,185,80,0.9)';
+        ctx.fillStyle = up ? 'rgba(248,81,73,0.55)' : 'rgba(63,185,80,0.55)';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(cx, yOf(b.high)); ctx.lineTo(cx, yOf(b.low)); ctx.stroke();
+        const y1 = yOf(Math.max(b.open, b.close)), y2 = yOf(Math.min(b.open, b.close));
+        ctx.fillRect(cx - bw/2, y1, bw, Math.max(1, y2 - y1));
+      }
+    }
+    canvas.setAttribute('data-3min-bars', String(bars3.length));
     const last = points[points.length - 1].close;
     // Price line red above prev close / green below, split at
     // crossings (user 2026-12-22 19:10 聯發科： morning red,
@@ -1073,6 +1100,11 @@
       ctx.font = '10px sans-serif';
       ctx.fillStyle = '#58a6ff'; ctx.fillText('均價線', padL + 4, padT + 10);
       ctx.fillStyle = '#f0883e'; ctx.fillText('四分MA5', padL + 4, padT + 22);
+      if (bars3.length) { ctx.fillStyle = '#bc8cff'; ctx.fillText('三分K', padL + 4, padT + 34); }
+    } else if (bars3.length) {
+      ctx.font = '10px sans-serif';
+      ctx.fillStyle = '#58a6ff'; ctx.fillText('均價線', padL + 4, padT + 10);
+      ctx.fillStyle = '#bc8cff'; ctx.fillText('三分K', padL + 4, padT + 22);
     }
     // 移動停利線：ONLY for stocks with a 突破買 (user 2026-12-24/26
     // 「移動停利只會在有突破買之後才會開始計算」「只標有突破買的
