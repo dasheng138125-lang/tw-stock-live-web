@@ -30,7 +30,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
-<link rel="stylesheet" href="css/app.css?v=117">
+<link rel="stylesheet" href="css/app.css?v=118">
 </head>
 <body>
 <header id="topbar">
@@ -100,13 +100,7 @@
 
   <!-- 自選 -->
   <section id="view-watch" class="view hidden">
-    <div class="card">
-      <div class="card-head"><h2>自選股</h2><button id="btn-watch-edit" class="mini-btn">編輯</button></div>
-      <div id="watch-list" class="stock-list"></div>
-      <div id="watch-note" class="note"></div>
-    </div>
-    <div class="watch-side">
-    <div class="card">
+    <div class="card watch-search-card">
       <div class="card-head"><h2>查詢股票</h2></div>
       <div class="search-row">
         <input id="search-input" type="text" placeholder="輸入代號或名稱（例：2330、台積電）" autocomplete="off">
@@ -115,6 +109,10 @@
       <div id="search-results" class="stock-list"></div>
       <div class="note">查詢只看資料，不會自動加入自選。</div>
     </div>
+    <div class="card watch-list-card">
+      <div class="card-head"><h2>自選股</h2><button id="btn-watch-edit" class="mini-btn">編輯</button></div>
+      <div id="watch-list" class="stock-list"></div>
+      <div id="watch-note" class="note"></div>
     </div>
   </section>
 
@@ -199,7 +197,7 @@
 <script src="js/chart.js?v=117"></script>
 <script src="js/holdjudge.js?v=2"></script>
 <script src="js/patterns.js?v=3"></script>
-<script src="js/app.js?v=167"></script>
+<script src="js/app.js?v=168"></script>
 <script src="js/rankpreview.js?v=28"></script>
 </body>
 </html>

@@ -660,10 +660,9 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
   .detail-side .s-mini { width: 88px; }
   .detail-side .s-day { width: 22px; }
 
-  /* Watch view: list left, search right (sticky column). */
-  #view-watch { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 14px; align-items: start; }
+  /* Watch view: search on top (full width), watch list below. */
+  #view-watch { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
   #view-watch .card { margin-bottom: 0; }
-  .watch-side { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 112px; min-width: 0; }
   #watch-list { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   .wt-price { font-size: 22px; }
   .wt-mini { height: 38px; }
