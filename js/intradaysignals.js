@@ -643,24 +643,34 @@
       rising, epochSec: bars[i].epochSec, early1m: true };
   }
 
-  // 3-min early warning (user 2026-12-29): 3-min MA5 x VWAP gap,
-  // both lines rising vs ~12 min ago (4 bars). Early warning only —
-  // breakout/heavy confirmation stays 4-min.
-  function gap3Info(points, sessionStartEpoch, nowSec) {
-    const bars = aggregate(points, sessionStartEpoch, 180)
+  // Early-layout warning (user 2026-12-30: 3-min plan -> 2-min so
+  // trial users see it sooner; observation only). 2-min MA5 x VWAP
+  // gap, both lines rising vs ~12 min ago (6 bars, same slope window
+  // as the 4-min rule). Breakout/heavy confirmation stays 4-min;
+  // this never feeds LINE/penguin/heavy.
+  function gapWarnInfo(points, sessionStartEpoch, nowSec, bucketSec) {
+    const bars = aggregate(points, sessionStartEpoch, bucketSec)
       .filter(b => nowSec == null || b.endEpoch <= nowSec + 1);
+    const lookback = Math.max(1, Math.round(720 / bucketSec));
     for (let i = bars.length - 1; i >= 0; i--) {
       const b = bars[i];
       if (b.ma5 == null || !(b.vwap > 0)) continue;
       let rising = false;
-      for (let k = 4; k >= 1; k--) {
+      for (let k = lookback; k >= 1; k--) {
         const r = bars[i - k];
         if (r && r.ma5 != null && r.vwap > 0) { rising = b.ma5 > r.ma5 && b.vwap > r.vwap; break; }
       }
       return { gapPct: (b.ma5 / b.vwap - 1) * 100, ma5: b.ma5, vwap: b.vwap,
-        rising, epochSec: b.endEpoch, early3m: true };
+        rising, epochSec: b.endEpoch, earlyWarnMin: bucketSec / 60 };
     }
     return null;
+  }
+  function gap2Info(points, sessionStartEpoch, nowSec) {
+    return gapWarnInfo(points, sessionStartEpoch, nowSec, 120);
+  }
+  // Kept for old cached clients/feeds; no longer used by the web UI.
+  function gap3Info(points, sessionStartEpoch, nowSec) {
+    return gapWarnInfo(points, sessionStartEpoch, nowSec, 180);
   }
 
   // Handoff at 09:25: a same-side 5-min signal within 35 min after an
@@ -1801,7 +1811,7 @@
     return hm + ' ' + side + '・' + m.type + '・價 ' + fmtPrice(m.price) + '・' + m.reason;
   }
 
-  const api = { BUCKET_SEC, compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, gapLongEntry, gapLongEntryInfo, gapLinesRising, GAP_SLOPE_LOOKBACK, isHeavyTech, isHeavyIndustry, isHeavyEligible, isStrictBreakoutBuy, isTrueBreakoutBuy, hasAttackVolumeProof, attackVolRatioAt, isEtfCode, HEAVY_TECH8, GAP_LONG_MIN_PCT, HEAVY_MIN_VOL_RATIO, GAP_LONG_ENTRY_WINDOW_SEC, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, earlyGapInfo, gap3Info, EARLY_GAP_END_SEC, applyGapLane, applyGapFlip, applyAttackBreakout, attackBarFlags, layoutMarkerChips, describe, detailFeedSignals, isBreakoutBuySignal, fmtPrice, fmtMult, paceFractionAtMinute, EARLY_ATTACK_RATIO, EARLY_SELL_ENABLED,
+  const api = { BUCKET_SEC, compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, gapLongEntry, gapLongEntryInfo, gapLinesRising, GAP_SLOPE_LOOKBACK, isHeavyTech, isHeavyIndustry, isHeavyEligible, isStrictBreakoutBuy, isTrueBreakoutBuy, hasAttackVolumeProof, attackVolRatioAt, isEtfCode, HEAVY_TECH8, GAP_LONG_MIN_PCT, HEAVY_MIN_VOL_RATIO, GAP_LONG_ENTRY_WINDOW_SEC, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, earlyGapInfo, gap3Info, gap2Info, EARLY_GAP_END_SEC, applyGapLane, applyGapFlip, applyAttackBreakout, attackBarFlags, layoutMarkerChips, describe, detailFeedSignals, isBreakoutBuySignal, fmtPrice, fmtMult, paceFractionAtMinute, EARLY_ATTACK_RATIO, EARLY_SELL_ENABLED,
     WHIPSAW_SEC, WHIPSAW_VOL_MULT, WHIPSAW_VWAP_DIST, RANGE_PCT_MAX, RANGE_VWAP_DIST, BREAKOUT_BEYOND, UPGRADE_WINDOW_SEC, UPGRADE_MOVE, MA_CONFIRM_SEC, EARLY_END_SEC, EARLY_HANDOFF_SEC, EARLY_TYPES, GAP_EXPAND_PCT, GAP_REARM_PCT, GAP_FLAT_MIN_PCT, GAP_NEAR_HIGH_PP, GAP_EXPAND_TYPE, GAP_EXIT_TYPE, GAP_WATCH_TYPE, PULLBACK_TYPE, GAP_FLIP_TYPE, GAP_FLIP_NEG_PCT, GAP_FLIP_CONFIRM_PCT, ATTACK_BREAKOUT_TYPE, ATTACK_VOL_RATIO, ATTACK_CONSOL_BARS, GAP_WATCH_PEAK_FRAC, GAP_EXIT_PEAK_FRAC, GAP_EXIT_MAX_PCT, rangeThresholdPct, VWAP_CROSS_TYPES, PRICE_CROSS_TYPES, MA_CROSS_TYPES, BREAKOUT_TYPES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.IntradaySignals = api;

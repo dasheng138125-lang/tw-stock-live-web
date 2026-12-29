@@ -593,7 +593,11 @@ async function buildSignalsByCode(st, candidatesByCode) {
       ma5: r2(eg.ma5), vwap: r2(eg.vwap), rising: !!eg.rising, epochSec: eg.epochSec } : null;
     const g3 = E.IntradaySignals.gap3Info(sess.points, sess.start, now);
     const gap3 = g3 ? { gapPct: Math.round(g3.gapPct * 1000) / 1000, ma5: r2(g3.ma5), vwap: r2(g3.vwap), rising: !!g3.rising, epochSec: g3.epochSec } : null;
-    out[code] = { code, name: meta.name || code, ex: meta.ex, industry: industryMap[code] || null, earlyGap, gap3,
+    // 2-min early-layout warning (2026-12-30); gap3 kept one release
+    // for old cached clients.
+    const g2 = E.IntradaySignals.gap2Info(sess.points, sess.start, now);
+    const gap2 = g2 ? { gapPct: Math.round(g2.gapPct * 1000) / 1000, ma5: r2(g2.ma5), vwap: r2(g2.vwap), rising: !!g2.rising, epochSec: g2.epochSec } : null;
+    out[code] = { code, name: meta.name || code, ex: meta.ex, industry: industryMap[code] || null, earlyGap, gap3, gap2,
       price: q.livePrice ?? q.price, prevClose: q.prevClose,
       score: c && c.score ? c.score.total : null,
       pattern: c && c.verdict ? c.verdict.pattern : '',
