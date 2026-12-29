@@ -2289,8 +2289,11 @@
     }
     if (!box) return;
     if (!list.length) { box.innerHTML = '<div class="loading">今日尚無攻擊量突破提醒。</div>'; return; }
-    // Latest 9 only; 更多 (top-right) expands today's rest (user 2026-12-29).
-    const shown = notifListExpanded.heavy ? list : list.slice(-HEAVY_SHOW_N);
+    // Latest 9 only, newest on top, older below (user 2026-12-29
+    // 12:13: 新的擺上面、舊的擺下面）; 更多 expands today's rest,
+    // also newest-first. heavyAlerts() is chronological ascending.
+    const newestFirst = list.slice().reverse();
+    const shown = notifListExpanded.heavy ? newestFirst : newestFirst.slice(0, HEAVY_SHOW_N);
     box.innerHTML = shown.map(a => {
       const nid = sigNotifId(a);
       const acked = sigAcked(a);
@@ -5832,7 +5835,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.192（2026-12-29）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.193（2026-12-29）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

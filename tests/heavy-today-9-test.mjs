@@ -95,6 +95,11 @@ check('collapsed shows newest 9 rows', await page.evaluate(() =>
   document.querySelectorAll('#heavy-alerts-box [data-heavy-code]').length) === 9);
 check('no yesterday row rendered', await page.evaluate((y) =>
   ![...document.querySelectorAll('#heavy-alerts-box .heavy-row')].some(el => el.textContent.includes('測試' + y.slice(8) + '-')), yday));
+check('collapsed newest on top, older below (09:57 first, 09:33 last, descending)', await page.evaluate(() => {
+  const times = [...document.querySelectorAll('#heavy-alerts-box .heavy-row .muted')].map(el => el.textContent.trim());
+  return times.length === 9 && times[0] === '09:57' && times[8] === '09:33' &&
+    times.every((t, i) => i === 0 || times[i - 1] > t);
+}), await page.evaluate(() => [...document.querySelectorAll('#heavy-alerts-box .heavy-row .muted')].map(el => el.textContent.trim()).join(',')));
 check('更多 label = 還有 3 則', await page.evaluate(() =>
   document.querySelector('#heavy-more-btn').textContent) === '更多（還有 3 則）',
   await page.evaluate(() => document.querySelector('#heavy-more-btn').textContent));
@@ -106,6 +111,11 @@ await page.click('#heavy-more-btn');
 await page.waitForFunction(() => document.querySelectorAll('#heavy-alerts-box [data-heavy-code]').length === 12, null, { timeout: 5000 }).catch(() => {});
 check('expanded shows all 12 today', await page.evaluate(() =>
   document.querySelectorAll('#heavy-alerts-box [data-heavy-code]').length) === 12);
+check('expanded also newest-first (09:57 first, 09:24 last)', await page.evaluate(() => {
+  const times = [...document.querySelectorAll('#heavy-alerts-box .heavy-row .muted')].map(el => el.textContent.trim());
+  return times.length === 12 && times[0] === '09:57' && times[11] === '09:24' &&
+    times.every((t, i) => i === 0 || times[i - 1] > t);
+}));
 check('收起 label mentions 最新 9 則', await page.evaluate(() =>
   document.querySelector('#heavy-more-btn').textContent.includes('最新 9 則')));
 
@@ -128,8 +138,8 @@ check('prev-day feed: nothing merged into stored list', await page.evaluate((y) 
 const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 const idx = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const app = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
-check('version v1.1.192 / SW v202 / app v166 synced', app.includes('網頁版 v1.1.192') &&
-  sw.includes('twstock-web-v202') && sw.includes('./js/app.js?v=166') && idx.includes('js/app.js?v=166') &&
+check('version v1.1.193 / SW v203 / app v167 synced', app.includes('網頁版 v1.1.193') &&
+  sw.includes('twstock-web-v203') && sw.includes('./js/app.js?v=167') && idx.includes('js/app.js?v=167') &&
   sw.includes('./js/data.js?v=76') && idx.includes('js/data.js?v=76'));
 
 await browser.close();

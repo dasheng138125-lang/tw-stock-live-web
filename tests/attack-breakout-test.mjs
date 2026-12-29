@@ -73,7 +73,7 @@ const css2 = fs.readFileSync(new URL('../css/app.css', import.meta.url), 'utf8')
 // Penguin UI (user 2026-12-25): no card boxes, heavy latest-9+更多 (2026-12-29; was 10)，
 // 每日精選/卡位提醒 sections removed
 check('penguin sections borderless', css2.includes('#penguin-root > .card { background: transparent; border: none;'));
-check('heavy latest 9 today-only + more top-right (2026-12-29)', app.includes('list.slice(-HEAVY_SHOW_N)') && app.includes('sigRecordDateIso(rec) !== today') && app.includes('id="heavy-more-btn"'));
+check('heavy latest 9 today-only + more top-right (2026-12-29)', app.includes('newestFirst.slice(0, HEAVY_SHOW_N)') && app.includes('sigRecordDateIso(rec) !== today') && app.includes('id="heavy-more-btn"'));
 check('精選/卡位 sections removed', !app.includes('id="picks-home"') && !app.includes('id="alerts-box"'));
 console.log(pass + ' pass / ' + fail + ' fail');
 // 加重提醒 scope: only inside 開口多 (user 2026-12-25 01:57)
@@ -128,7 +128,7 @@ check('non-tech never heavy', IS.notificationLevel({ attackBreakout: true, side:
 // Penguin UI (user 2026-12-25): no card boxes, heavy latest-9+更多 (2026-12-29; was 10)，
 // 每日精選/卡位提醒 sections removed
 check('penguin sections borderless', css2.includes('#penguin-root > .card { background: transparent; border: none;'));
-check('heavy latest 9 today-only + more top-right (2026-12-29)', app.includes('list.slice(-HEAVY_SHOW_N)') && app.includes('sigRecordDateIso(rec) !== today') && app.includes('id="heavy-more-btn"'));
+check('heavy latest 9 today-only + more top-right (2026-12-29)', app.includes('newestFirst.slice(0, HEAVY_SHOW_N)') && app.includes('sigRecordDateIso(rec) !== today') && app.includes('id="heavy-more-btn"'));
 check('精選/卡位 sections removed', !app.includes('id="picks-home"') && !app.includes('id="alerts-box"'));
 console.log(pass + ' pass / ' + fail + ' fail');
 process.exit(fail ? 1 : 0);
