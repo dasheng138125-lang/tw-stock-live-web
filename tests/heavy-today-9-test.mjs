@@ -138,9 +138,9 @@ check('prev-day feed: nothing merged into stored list', await page.evaluate((y) 
 const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 const idx = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const app = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
-check('version v1.1.193 / SW v203 / app v167 synced', app.includes('網頁版 v1.1.193') &&
-  sw.includes('twstock-web-v203') && sw.includes('./js/app.js?v=167') && idx.includes('js/app.js?v=167') &&
-  sw.includes('./js/data.js?v=76') && idx.includes('js/data.js?v=76'));
+check('version v1.1.195 / SW v205 / app v169 synced', app.includes('網頁版 v1.1.195') &&
+  sw.includes('twstock-web-v205') && sw.includes('./js/app.js?v=169') && idx.includes('js/app.js?v=169') &&
+  sw.includes('./js/data.js?v=77') && idx.includes('js/data.js?v=77'));
 
 await browser.close();
 server.close();

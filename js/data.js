@@ -1026,9 +1026,11 @@
     return { points: pts, prevClose: prevClose ?? null };
   }
   const minutesCache = new Map(); // symbol -> {at, value} (60s TTL: signal replay runs every 60s, so a shorter TTL never hit across replays and refetched the full 4-day window each minute)
-  async function fetchMinutes(symbol, prevClose) {
+  async function fetchMinutes(symbol, prevClose, opts) {
     const hit = minutesCache.get(symbol);
-    if (hit && Date.now() - hit.at < 60000) return hit.value;
+    // opts.force bypasses the 60s cache: post-close catch-up must not
+    // be served the truncated series cached before the close.
+    if (!(opts && opts.force) && hit && Date.now() - hit.at < 60000) return hit.value;
     const now = nowSec();
     // 4-day window covers a normal weekend; widen once to 8 days (long
     // holidays) when the first response has no usable session.
@@ -1049,8 +1051,8 @@
     }
     return hit ? hit.value : null;
   }
-  function fetchTwMinutes(code, ex, prevClose) {
-    return fetchMinutes((ex === 'otc' ? 'OTC:' : 'TSE:') + code.toUpperCase() + ':STOCK', prevClose);
+  function fetchTwMinutes(code, ex, prevClose, opts) {
+    return fetchMinutes((ex === 'otc' ? 'OTC:' : 'TSE:') + code.toUpperCase() + ':STOCK', prevClose, opts);
   }
   /** OTC （櫃買） index daily bars via FinMind (TPEx is CORS-blocked). Cached. */
   async function fetchOtcIndexBars() {
@@ -1063,9 +1065,9 @@
     if (bars.length) IDB.set('bars_o00', { bars, savedDate: todayIso() });
     return bars;
   }
-  function fetchTaiexMinutes(prevClose) { return fetchMinutes('TSE:TSE01:INDEX', prevClose); }
-  function fetchOtcMinutes(prevClose) { return fetchMinutes('OTC:OTC01:INDEX', prevClose); }
-  function fetchTxfMinutes(prevSettlement) { return fetchMinutes('TWF:TXF:FUTURES', prevSettlement); }
+  function fetchTaiexMinutes(prevClose, opts) { return fetchMinutes('TSE:TSE01:INDEX', prevClose, opts); }
+  function fetchOtcMinutes(prevClose, opts) { return fetchMinutes('OTC:OTC01:INDEX', prevClose, opts); }
+  function fetchTxfMinutes(prevSettlement, opts) { return fetchMinutes('TWF:TXF:FUTURES', prevSettlement, opts); }
 
   // ---------- TXF quote (Cnyes) ----------
   async function fetchTxfQuote() {

@@ -159,9 +159,16 @@
       const prev = this.load(code);
       const days = prev && prev.days ? prev.days : {};
       for (const [iso, arr] of Object.entries(byDay)) {
+        // Merge by epoch, never overwrite: a shorter/truncated fetch
+        // (e.g. a 12:30 snapshot re-saved after close) must not erase
+        // later points already stored for that day (user 2026-12-29:
+        // index 分時 stuck at 12:30 after close, repeatedly).
+        const merged = new Map((days[iso] || []).map(a => [a[0], a]));
+        for (const a of arr) merged.set(a[0], a);
+        const out = [...merged.values()].sort((x, y) => x[0] - y[0]);
         // Today is kept from the first forming bar (arr.length 1–4 at
         // the open); past days still need >=5 to count as a session.
-        if (arr.length >= 5 || iso === D.todayIso()) days[iso] = arr;
+        if (out.length >= 5 || iso === D.todayIso()) days[iso] = out;
       }
       const keys = Object.keys(days).sort();
       while (keys.length > 3) delete days[keys.shift()];
@@ -235,6 +242,39 @@
     return { points: sess, start, dateIso: TT.taipeiDateIso(last.epochSec), sessionMinutes, night };
   }
   function hmOf(epochSec) { return TT.hms(epochSec).slice(0, 5); }
+  // Is today's day-session minute series complete (reached 13:30)?
+  // Used to keep refreshing an open detail chart after close until
+  // the closing points land, instead of freezing at whatever time
+  // the page was opened (index detail had NO refresh at all and
+  // tickTimers stops at 13:30 — user 2026-12-29 stuck at 12:30).
+  function minutesDayComplete(points) {
+    if (!points || !points.length) return false;
+    const sess = sessionWindow(points);
+    if (!sess.points.length || sess.dateIso !== D.todayIso()) return false;
+    const last = sess.points[sess.points.length - 1];
+    return hmOf(last.epochSec) >= '13:30';
+  }
+  // Arm the 45s detail-minutes refresh shared by stock/index/TXF
+  // detail. tickTimers calls S.detailMinutesRefresh() every 5s
+  // (in AND out of session); this closure throttles and decides:
+  // refresh while in session, or after close until today's series
+  // is complete (post-close catch-up), then stop.
+  function armDetailMinutesRefresh(code, loadFn, getStored, opts) {
+    let lastAt = Date.now();
+    S.detailMinutesRefresh = () => {
+      if (!S.detail || S.detail.code !== code) return;
+      if (Date.now() - lastAt < 45000) return;
+      const stored = getStored();
+      const complete = opts && opts.txf
+        ? false // TXF night session: keep refreshing while open
+        : minutesDayComplete(stored && stored.points);
+      if (!inSession() && complete) return;
+      if (!inSession() && !(opts && opts.txf) &&
+          taipeiNowMinutes() < 9 * 60 && stored && stored.dateIso === D.todayIso()) return;
+      lastAt = Date.now();
+      loadFn(true); // force: bypass the 60s minutes cache
+    };
+  }
   function showSignalsPref() { return LS.get('show_signals', true) !== false; }
   // 灰色買點開關 (user 2026-12-24 21:49): gray buy markers
   // (rangeBound/gapFlat/notifyEligible=false) can be hidden for a
@@ -5270,8 +5310,8 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       const cur = MinuteStore.latest(d.code);
       if (cur) renderDetailMinutes(cur.points, cur.dateIso);
     });
-    const loadDetailMinutes = () => {
-      D.fetchTwMinutes(d.code, d.ex, q ? q.prevClose : null).then(m => {
+    const loadDetailMinutes = (force) => {
+      D.fetchTwMinutes(d.code, d.ex, q ? q.prevClose : null, { force: !!force }).then(m => {
         if (!m || !m.points.length) {
           const stored = MinuteStore.latest(d.code);
           if (!stored) {
@@ -5304,15 +5344,8 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     };
     loadDetailMinutes();
     // Keep the detail minute chart live: refresh ~every 45s in-session
-    // (tickTimers calls this; previously minutes loaded once on open,
-    // so a page opened pre-open showed yesterday all day).
-    let lastDetailMinAt = Date.now();
-    S.detailMinutesRefresh = () => {
-      if (!S.detail || S.detail.code !== d.code) return;
-      if (Date.now() - lastDetailMinAt < 45000) return;
-      lastDetailMinAt = Date.now();
-      loadDetailMinutes();
-    };
+    // and after close until today's series reaches 13:30.
+    armDetailMinutesRefresh(d.code, loadDetailMinutes, () => MinuteStore.latest(d.code));
     // insti table: 今日 + 近5/10/20日累計 summary, then daily rows with ▲▼
     const instiBox = $('insti-box');
     if (instiBox && c.series && c.series.length) {
@@ -5507,15 +5540,17 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       const sigs = renderMinutesWithSignals(mc, points, q ? q.prevClose : null, { indexMode: true, listEl: $('sig-list'), listKey: 'index-' + code });
       const note = $('minutes-note');
       if (note) note.textContent = points && points.length
-        ? (dateIso === D.todayIso() ? '今日盤中走勢' : Fmt.mmdd(dateIso) + ' 盤中走勢') + '・轉強/轉弱訊號 ' + sigs.length + ' 個'
+        ? (dateIso === D.todayIso() ? '今日盤中走勢' : Fmt.mmdd(dateIso) + ' 盤中走勢') +
+          '・資料至 ' + hmOf(sessionWindow(points).points.slice(-1)[0].epochSec) +
+          '・轉強/轉弱訊號 ' + sigs.length + ' 個'
         : '尚無分時資料';
     };
     const storedIdx = MinuteStore.latest(code);
     if (storedIdx) renderIndexMinutes(storedIdx.points, storedIdx.dateIso);
     else { const n0 = $('minutes-note'); if (n0) n0.textContent = '分時資料載入中…'; }
-    const loadIndexMinutes = () => {
+    const loadIndexMinutes = (force) => {
       const fetchFn = code === 't00' ? D.fetchTaiexMinutes : D.fetchOtcMinutes;
-      return fetchFn(q ? q.prevClose : null).then(m => {
+      return fetchFn(q ? q.prevClose : null, { force: !!force }).then(m => {
         if (!m || !m.points.length) {
           if (!MinuteStore.latest(code)) {
             const n1 = $('minutes-note'); if (n1) n1.textContent = '分時資料暫時無法取得';
@@ -5534,6 +5569,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
         }
       });
     };
+    armDetailMinutesRefresh(code, loadIndexMinutes, () => MinuteStore.latest(code));
     if (code === 't00') {
       loadIndexMinutes();
       const renderIndexBody = bars => {
@@ -5640,8 +5676,8 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     const storedTxf = MinuteStore.latestMerged('txf');
     if (storedTxf) renderTxfMinutes(storedTxf.points, storedTxf.dateIso);
     else { const n0 = $('minutes-note'); if (n0) n0.textContent = '分時資料載入中…'; }
-    const loadTxfMinutes = () => {
-      D.fetchTxfMinutes(t ? t.prevSettlement : null).then(m => {
+    const loadTxfMinutes = (force) => {
+      D.fetchTxfMinutes(t ? t.prevSettlement : null, { force: !!force }).then(m => {
         if (!m || !m.points.length) {
           if (!MinuteStore.latestMerged('txf')) {
             const n1 = $('minutes-note'); if (n1) n1.textContent = '分時資料暫時無法取得';
@@ -5661,6 +5697,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
     };
     loadTxfMinutes();
+    armDetailMinutesRefresh('txf', loadTxfMinutes, () => MinuteStore.latestMerged('txf'), { txf: true });
   }
   async function openUsDetail(item) {
     S.detail = { code: item.symbol, ex: 'us', list: S.usWatchlist.map(x => ({ code: x.symbol, name: x.name, ex: 'us' })),
@@ -5835,7 +5872,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.194（2026-12-29）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.195（2026-12-29）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
@@ -5971,6 +6008,14 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     maybeFetchFeed();
     checkScans();
     const now = Date.now();
+    // Detail minute chart catch-up runs even after close (until the
+    // series reaches 13:30); the armed closure throttles to 45s and
+    // stops when complete. Previously tickTimers stopped entirely
+    // at 13:30 and index detail never refreshed, freezing 分時 at
+    // page-open time (12:30) after close.
+    if (S.booted && document.visibilityState === 'visible' && S.detail && S.detailMinutesRefresh) {
+      S.detailMinutesRefresh();
+    }
     if (S.booted && inSession() && document.visibilityState === 'visible' && now - lastQuoteRefresh > 30000) {
       lastQuoteRefresh = now;
       try {

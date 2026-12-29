@@ -47,7 +47,7 @@ if (D && D.fetchTwMinutes) {
 // Source-level guards for the MinuteStore / refresh halves (app.js is
 // a full page script; assert the fixed gates are present).
 const app = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
-check('MinuteStore.save keeps today from 1 bar', app.includes("iso === D.todayIso()) days[iso] = arr"));
+check('MinuteStore.save keeps today from 1 bar', app.includes("iso === D.todayIso()) days[iso] = out"));
 check('MinuteStore.latest returns today from 1 bar', app.includes("iso === D.todayIso() && points.length >= 1"));
 check('detail minutes periodic refresh wired', app.includes('S.detailMinutesRefresh') && app.includes('detailMinutesRefresh()'));
 check('stale-date in-session label', app.includes('今日分時資料更新中'));
