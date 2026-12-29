@@ -299,8 +299,8 @@
   // on daily-K charts (detail + home/index share the pref); the text
   // 形態 line stays for reference. Persisted, default on.
   function showPatternsPref() { return LS.get('show_patterns', true) !== false; }
-  // 三分K開關 (user 2026-12-29 test): 3-min candles on the minute
-  // chart alongside VWAP + 四分MA5; persisted, default on.
+  // 三分K開關 (user 2026-12-29): 三分MA5 line (like 四分MA5, one
+  // line, not candles) alongside VWAP + 四分MA5; persisted, default on.
   function show3MinKPref() { return LS.get('show_3min_k', true) !== false; }
   function isGrayBuyMarker(m) {
     return !!(m && m.buy && !m.attackBreakout && !m.gapWatch && (m.rangeBound || m.gapFlat || m.notifyEligible === false));
@@ -5141,7 +5141,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
         Fmt.dateSlash(c.barsFallbackDate || c.dataDate) + '）；背景更新中，下次開啟自動換新。</div></div>';
     }
     // minutes
-    mainHtml += '<div class="card"><div class="card-head"><h2>分時走勢</h2><span class="muted" id="minutes-note"></span>' +
+    mainHtml += '<div class="card"><div class="card-head minutes-head"><h2>分時走勢</h2><span class="muted" id="minutes-note"></span>' +
       '<button class="mini-btn" id="graybuy-toggle">灰買：' + (showGrayBuyPref() ? '開' : '關') + '</button>' +
       '<button class="mini-btn" id="sig-toggle">訊號：' + (showSignalsPref() ? '開' : '關') + '</button>' +
       '<button class="mini-btn" id="k3-toggle">三分K：' + (show3MinKPref() ? '開' : '關') + '</button></div>' +
@@ -5331,7 +5331,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       if (note) {
         note.textContent = points && points.length
           ? (dateIso === D.todayIso() ? '今日盤中走勢' : Fmt.mmdd(dateIso) + ' 盤中走勢' +
-              (inSession() ? '（今日分時資料更新中）' : '')) + '・藍線為均價線（VWAP）・橘線為四分MA5（訊號開啟時）・三分K可開關・下方為每分鐘成交量・黃▼=攻擊量・▲=突破買'
+              (inSession() ? '（今日分時資料更新中）' : '')) + '・藍線為均價線（VWAP）・橘線為四分MA5（訊號開啟時）・紫線為三分MA5（可開關）・下方為每分鐘成交量・黃▼=攻擊量・▲=突破買'
           : '尚無分時資料';
       }
     };
@@ -5711,7 +5711,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       '<div><span class="k">基差</span> <span class="v">' + (basis != null ? (basis >= 0 ? '+' : '') + basis.toFixed(1) : '--') + '</span></div>' +
       '<div><span class="k">來源</span> <span class="v">鉅亨期貨</span></div></div>' +
       '<div class="note">正基差（期貨高於現貨）通常代表市場偏多情緒，負基差偏保守；仍須配合現貨籌碼判讀。台指期含夜盤（15:00–05:00），非日盤時段與加權指數（日盤收盤）比較的基差僅供參考。</div></div>' +
-      '<div class="card"><div class="card-head"><h2>分時走勢</h2><span class="muted" id="minutes-note"></span></div><canvas class="minutes" id="minutes-canvas"></canvas><div id="sig-list"></div></div>';
+      '<div class="card"><div class="card-head minutes-head"><h2>分時走勢</h2><span class="muted" id="minutes-note"></span></div><canvas class="minutes" id="minutes-canvas"></canvas><div id="sig-list"></div></div>';
     $('d-back').addEventListener('click', () => showView('home'));
     const renderTxfMinutes = (points, dateIso) => {
       const mc = $('minutes-canvas');
@@ -5926,7 +5926,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.199（2026-12-29）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.200（2026-12-29）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

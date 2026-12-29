@@ -1048,33 +1048,30 @@
       ctx.setLineDash([]);
       ctx.fillStyle = '#f0b429'; ctx.fillText('昨收', padL + 4, yOf(prevClose) - 3);
     }
-    // 三分K overlay (user 2026-12-29 test): 3-min candles from the
-    // same 1-min points, drawn with VWAP + 四分MA5; toggle via
-    // opts.show3MinK. Red up / green down.
-    let bars3 = [];
+    // 三分MA5 overlay (user 2026-12-29 correction): like 四分MA5,
+    // ONE line — MA5 of completed 3-min closes — NOT candles.
+    // Toggle via opts.show3MinK. Purple to tell apart from orange 四分.
+    let ma3Pts = [];
     if (opts.show3MinK) {
+      const closes3 = [];
       const byIdx = new Map();
       for (const p of points) {
         const i = Math.floor((p.epochSec - start) / 180);
-        if (i < 0) continue;
-        let b = byIdx.get(i);
-        if (!b) { b = { i, open: p.open, high: p.high, low: p.low, close: p.close }; byIdx.set(i, b); }
-        else { b.high = Math.max(b.high, p.high); b.low = Math.min(b.low, p.low); b.close = p.close; }
+        if (i >= 0) byIdx.set(i, p.close); // last close in bucket wins
       }
-      bars3 = [...byIdx.values()].sort((a,b)=>a.i-b.i);
-      const bw = Math.max(1.5, Math.min(7, (w - padL - padR) / totalMin * 3 * 0.62));
-      for (const b of bars3) {
-        const cx = xOf(start + b.i * 180 + 90);
-        const up = b.close >= b.open;
-        ctx.strokeStyle = up ? 'rgba(248,81,73,0.9)' : 'rgba(63,185,80,0.9)';
-        ctx.fillStyle = up ? 'rgba(248,81,73,0.55)' : 'rgba(63,185,80,0.55)';
-        ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(cx, yOf(b.high)); ctx.lineTo(cx, yOf(b.low)); ctx.stroke();
-        const y1 = yOf(Math.max(b.open, b.close)), y2 = yOf(Math.min(b.open, b.close));
-        ctx.fillRect(cx - bw/2, y1, bw, Math.max(1, y2 - y1));
+      const lastEpoch = points[points.length - 1].epochSec;
+      for (const i of [...byIdx.keys()].sort((a, b) => a - b)) {
+        const endEpoch = start + (i + 1) * 180;
+        if (endEpoch > lastEpoch + 1) continue; // bucket not closed yet
+        closes3.push(byIdx.get(i));
+        if (closes3.length >= 5) {
+          const ma5 = closes3.slice(-5).reduce((a, b) => a + b, 0) / 5;
+          ma3Pts.push({ endEpoch, ma5 });
+        }
       }
     }
-    canvas.setAttribute('data-3min-bars', String(bars3.length));
+    canvas.setAttribute('data-3min-ma5-points', String(ma3Pts.length));
+    canvas.removeAttribute && canvas.removeAttribute('data-3min-bars');
     const last = points[points.length - 1].close;
     // Price line red above prev close / green below, split at
     // crossings (user 2026-12-22 19:10 聯發科： morning red,
@@ -1100,11 +1097,16 @@
       ctx.font = '10px sans-serif';
       ctx.fillStyle = '#58a6ff'; ctx.fillText('均價線', padL + 4, padT + 10);
       ctx.fillStyle = '#f0883e'; ctx.fillText('四分MA5', padL + 4, padT + 22);
-      if (bars3.length) { ctx.fillStyle = '#bc8cff'; ctx.fillText('三分K', padL + 4, padT + 34); }
-    } else if (bars3.length) {
+      if (ma3Pts.length) { ctx.fillStyle = '#bc8cff'; ctx.fillText('三分MA5', padL + 4, padT + 34); }
+    } else if (ma3Pts.length) {
       ctx.font = '10px sans-serif';
       ctx.fillStyle = '#58a6ff'; ctx.fillText('均價線', padL + 4, padT + 10);
-      ctx.fillStyle = '#bc8cff'; ctx.fillText('三分K', padL + 4, padT + 22);
+      ctx.fillStyle = '#bc8cff'; ctx.fillText('三分MA5', padL + 4, padT + 22);
+    }
+    if (ma3Pts.length) {
+      ctx.strokeStyle = '#bc8cff'; ctx.lineWidth = 1.1; ctx.beginPath();
+      ma3Pts.forEach((b, i) => { const x = xOf(b.endEpoch), y = yOf(b.ma5); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+      ctx.stroke();
     }
     // 移動停利線：ONLY for stocks with a 突破買 (user 2026-12-24/26
     // 「移動停利只會在有突破買之後才會開始計算」「只標有突破買的

@@ -55,6 +55,10 @@ img, canvas, video { max-width: 100%; }
 .card-head h2 { font-size: 16px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .card-head .mini-btn { flex-shrink: 0; }
 .k-card-head { flex-wrap: wrap; }
+.minutes-head { flex-wrap: wrap; }
+.minutes-head h2 { white-space: nowrap; }
+.minutes-head .mini-btn { order: 1; }
+.minutes-head #minutes-note { order: 2; flex: 1 1 100%; }
 .k-head-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
 .k-head-actions .mini-btn { padding: 5px 9px; white-space: nowrap; }
 .card-head-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
