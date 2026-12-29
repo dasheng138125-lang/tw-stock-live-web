@@ -70,10 +70,10 @@ check('chart never grays attack', chart.includes('!a.m.attackBreakout && (a.m.ra
 check('heavy section + bell UI', app.includes('heavy-alerts-card') && app.includes('heavy-bell') && app.includes('renderHeavyAlerts'));
 check('detail list chip 突破買・加重提醒', app.includes('🔔突破買・加重提醒'));
 const css2 = fs.readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
-// Penguin UI (user 2026-12-25): no card boxes, heavy latest-10+更多，
+// Penguin UI (user 2026-12-25): no card boxes, heavy latest-9+更多 (2026-12-29; was 10)，
 // 每日精選/卡位提醒 sections removed
 check('penguin sections borderless', css2.includes('#penguin-root > .card { background: transparent; border: none;'));
-check('heavy latest 10 + more top-right', app.includes('list.slice(-NOTIF_SHOW_N)') && app.includes('id="heavy-more-btn"'));
+check('heavy latest 9 today-only + more top-right (2026-12-29)', app.includes('list.slice(-HEAVY_SHOW_N)') && app.includes('sigRecordDateIso(rec) !== today') && app.includes('id="heavy-more-btn"'));
 check('精選/卡位 sections removed', !app.includes('id="picks-home"') && !app.includes('id="alerts-box"'));
 console.log(pass + ' pass / ' + fail + ' fail');
 // 加重提醒 scope: only inside 開口多 (user 2026-12-25 01:57)
@@ -125,10 +125,10 @@ check('financial never heavy', IS.isHeavyTech('金融保險', '2881') === false 
 check('ETF never heavy', IS.isHeavyTech('半導體業', '0050') === false &&
   IS.notificationLevel({ attackBreakout: true, side: 'BUY', tech: true, gapLong: true, heavyVolRatio: 1.2, industry: '半導體業', code: '00631L' }) === 'lowRR');
 check('non-tech never heavy', IS.notificationLevel({ attackBreakout: true, side: 'BUY', tech: true, gapLong: true, heavyVolRatio: 1.2, industry: '電機機械', code: '2049' }) === 'lowRR');
-// Penguin UI (user 2026-12-25): no card boxes, heavy latest-10+更多，
+// Penguin UI (user 2026-12-25): no card boxes, heavy latest-9+更多 (2026-12-29; was 10)，
 // 每日精選/卡位提醒 sections removed
 check('penguin sections borderless', css2.includes('#penguin-root > .card { background: transparent; border: none;'));
-check('heavy latest 10 + more top-right', app.includes('list.slice(-NOTIF_SHOW_N)') && app.includes('id="heavy-more-btn"'));
+check('heavy latest 9 today-only + more top-right (2026-12-29)', app.includes('list.slice(-HEAVY_SHOW_N)') && app.includes('sigRecordDateIso(rec) !== today') && app.includes('id="heavy-more-btn"'));
 check('精選/卡位 sections removed', !app.includes('id="picks-home"') && !app.includes('id="alerts-box"'));
 console.log(pass + ' pass / ' + fail + ' fail');
 process.exit(fail ? 1 : 0);

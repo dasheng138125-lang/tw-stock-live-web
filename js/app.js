@@ -2153,6 +2153,17 @@
   // page stays short (user 2026-12-21). Hidden unacked items still count in
   // badge/title, and the 更多 label calls out hidden unread.
   const NOTIF_SHOW_N = 10;
+  // 加重提醒 shows only the newest 9 rows (user 2026-12-29: 46 則太多，
+  // 顯示只有最新九則；更多可展開今日全部）.
+  const HEAVY_SHOW_N = 9;
+  // Record's own trading date: stamped id (sig|YYYY-MM-DD|...) wins,
+  // else epochSec in Taipei. Null = undatable (never shown as 今日）.
+  function sigRecordDateIso(a) {
+    const m = a && typeof a.id === 'string' && a.id.match(/^sig\|(\d{4}-\d{2}-\d{2})\|/);
+    if (m) return m[1];
+    if (a && a.epochSec != null) return TT.taipeiDateIso(a.epochSec);
+    return null;
+  }
   const notifListExpanded = { sig: false, alert: false, tight: false, heavy: false };
   function notifMoreBtnHtml(kind, total, hiddenUnread, showN) {
     const n = showN || NOTIF_SHOW_N;
@@ -2210,6 +2221,14 @@
   // breakout alerts chronological on penguin page; bell badge on
   // overview shows unacked count, tap jumps to the section.
   function heavyAlerts() {
+    // 今日 only, cleared every morning (user 2026-12-29): yesterday's
+    // heavy alerts never carry over — not via the prev-session feed
+    // display, not via a contaminated local list. Root cause of the
+    // 46-則 mix: heavyAlerts had NO date filter, and signalsFromFeed
+    // merged the frozen prev-day feed into today's stored list after
+    // 09:00 (feed froze 09:00-09:27 on 2026-12-29), so yesterday's
+    // records persisted under today's date all day.
+    const today = D.todayIso();
     // 加重提醒 only inside 開口多 (user 2026-12-25): gapLong stamped
     // by feed/local scan; outside-list breakouts stay chart markers.
     // Single attack-volume 突破買 suffices (user 2026-12-28, same as
@@ -2219,11 +2238,12 @@
     // list (user 2026-12-25 02:06 section empty despite 68 in feed).
     const byId = new Map();
     const heavyOk = a => window.IntradaySignals.isHeavyEligible(a, a.industry || ((S.feed.signalsByCode || {})[a.code] || {}).industry || S.industryMap[a.code] || null);
-    if (feedDisplay() && S.feed.signalsByCode) {
-      const replayDay = feedPrevSession();
+    if (feedDisplay() && S.feed.date === today && S.feed.signalsByCode) {
+      const replayDay = false;
       for (const code of Object.keys(S.feed.signalsByCode)) {
         const entry = S.feed.signalsByCode[code];
         for (const rec of (entry.signals || [])) {
+          if (sigRecordDateIso(rec) !== today) continue;
           if (!heavyOk(rec)) continue;
           const id = rec.id || sigNotifId(rec);
           if (byId.has(id)) continue;
@@ -2234,6 +2254,7 @@
       }
     }
     for (const a of signalAlertsState().list) {
+      if (sigRecordDateIso(a) !== today) continue;
       const id = a.id || sigNotifId(a);
       if (!byId.has(id) && heavyOk(a)) byId.set(id, a);
     }
@@ -2262,14 +2283,14 @@
     const box = $('heavy-alerts-box');
     const moreBtn = $('heavy-more-btn');
     if (moreBtn) {
-      moreBtn.style.display = list.length > NOTIF_SHOW_N ? '' : 'none';
-      moreBtn.textContent = notifListExpanded.heavy ? '收起' : '更多（還有 ' + (list.length - NOTIF_SHOW_N) + ' 則）';
+      moreBtn.style.display = list.length > HEAVY_SHOW_N ? '' : 'none';
+      moreBtn.textContent = notifListExpanded.heavy ? '收起（只顯示最新 ' + HEAVY_SHOW_N + ' 則）' : '更多（還有 ' + (list.length - HEAVY_SHOW_N) + ' 則）';
       moreBtn.onclick = () => { notifListExpanded.heavy = !notifListExpanded.heavy; renderHeavyAlerts(); };
     }
     if (!box) return;
     if (!list.length) { box.innerHTML = '<div class="loading">今日尚無攻擊量突破提醒。</div>'; return; }
-    // Latest 10 only; 更多 (top-right) expands the rest (user 2026-12-25).
-    const shown = notifListExpanded.heavy ? list : list.slice(-NOTIF_SHOW_N);
+    // Latest 9 only; 更多 (top-right) expands today's rest (user 2026-12-29).
+    const shown = notifListExpanded.heavy ? list : list.slice(-HEAVY_SHOW_N);
     box.innerHTML = shown.map(a => {
       const nid = sigNotifId(a);
       const acked = sigAcked(a);
@@ -2863,6 +2884,12 @@ if (!st || st.date !== sessionIso()) return { date: sessionIso(), list: [] };
 // epochSec derived from the HH:MM bar-end time) so merge-by-id dedupes
 // them against replayed signals instead of duplicating.
 st.list = st.list.filter(a => !(a.early && a.side === 'SELL') && !a.indexRR); // 大盤風報比警示 removed 2026-12-23 // 搶賣 removed v1.1.44 (long-only)
+// Cross-date purge (user 2026-12-29 每天早上清空）: records stamped
+// another date (merged from a frozen prev-day feed into today's list)
+// are dropped and the cleaned list persisted, so they cannot resurface.
+const beforePurge = st.list.length;
+st.list = st.list.filter(a => { const d = sigRecordDateIso(a); return d == null || d === st.date; });
+if (st.list.length !== beforePurge) LS.set('signal_alerts', st);
 for (const a of st.list) {
 if (!a.id) a.id = sigNotifId(a);
 if (a.epochSec == null && a.time) {
@@ -3030,6 +3057,12 @@ function applyFeed() {
 // (scanIntradaySignals skips feed-covered codes when fresh).
 function signalsFromFeed() {
   if (!feedDisplay() || !window.IntradaySignals) return [];
+  // Never merge a prev-day feed into today's stored list (2026-12-29
+  // root cause): after 09:00 sessionIso flips to today while a frozen
+  // feed still carries yesterday; merging stamped yesterday's signals
+  // under today's date. Prev-session display (rankings/charts) is
+  // unaffected — only the notification-list merge is date-gated.
+  if (S.feed.date !== sessionIso()) return [];
   const watchSet = new Set(S.watchlist.map(c => String(c).toUpperCase()));
   const heldSet = new Set(serverHoldings().map(h => String(h.code).toUpperCase()));
   const tightSet = new Set(tightCodes().map(c => String(c).toUpperCase()));
@@ -5799,7 +5832,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.191（2026-12-29）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.192（2026-12-29）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
