@@ -1932,6 +1932,26 @@
     if (!window.IntradaySignals.isHeavyTech(feedIndustryOf(code), code)) return null;
     return sig;
   }
+  // 3-min early warning (user 2026-12-29): default OFF, user toggles.
+  // When on, stocks whose 3-min MA5 gap qualifies but 4-min not yet
+  // list in 開口多 marked 三分預警； breakout/heavy stay 4-min.
+  function gap3WarnOn() { return LS.get('gap3_warn', false) === true; }
+  function feedGap3Of(code) {
+    if (!feedDisplay() || !S.feed.signalsByCode) return null;
+    const e = S.feed.signalsByCode[String(code).toUpperCase()];
+    if (!e || !e.gap3 || e.gap3.gapPct == null) return null;
+    return e.gap3;
+  }
+  function isGap3Warn(code) {
+    if (!gap3WarnOn()) return false;
+    const g3 = feedGap3Of(code);
+    if (!g3 || g3.gapPct < 0.2 || !g3.rising) return false;
+    if (/^00/.test(String(code))) return false;
+    if (feedIndustryOf(code) === '金融保險') return false;
+    const vr = feedProjectedVolumeRatioOf(code);
+    if (vr != null && vr < 0.7) return false;
+    return true;
+  }
   // 1-min gap needs projected volume increase (user 2026-12-29):
   // before 09:24 量縮不掛 — min projected ratio 1.0x (vs 0.7x 4-min).
   function feedGapMinVolumeOf(code) { return feedEarlyGapOf(code) ? 1.0 : 0.7; }
@@ -2149,7 +2169,18 @@
           if (!sig) return;
           extra.push({ r, i, gap: feedGapPctOf(r.code), earlyBuy: sig });
         });
+        // 3-min early warning rows (default off)
+        let gap3Count = 0;
+        if (gap3WarnOn()) {
+          S.ranking.forEach((r, i) => {
+            if (inList.has(String(r.code)) || extra.some(x => String(x.r.code) === String(r.code))) return;
+            if (!isGap3Warn(r.code)) return;
+            extra.push({ r, i, gap: feedGap3Of(r.code).gapPct, gap3Warn: true });
+            gap3Count++;
+          });
+        }
         earlyBuyCount = extra.length;
+        S._gap3Count = gap3Count;
         if (extra.length) {
           list = list.concat(extra).sort((a, b) =>
             ((a.gap == null ? 99 : Math.abs(a.gap)) - (b.gap == null ? 99 : Math.abs(b.gap))) || (a.i - b.i));
@@ -2176,14 +2207,14 @@
           ? '・ETF已排除 ' + gr.excludedLongEtf + ' 檔' : '') +
         (isLong && gr.excludedLongSlope
           ? '・兩線未往上已排除 ' + gr.excludedLongSlope + ' 檔' : '') +
-        (earlyBuyCount ? '・含搶買 ' + earlyBuyCount + ' 檔' : '') +
+        (earlyBuyCount ? '・含搶買/預警 ' + earlyBuyCount + ' 檔' : '') + (isLong ? ' <button class="mini-btn" id="gap3-toggle">三分預警：' + (gap3WarnOn() ? '開' : '關') + '</button>' : '') +
         (isLong && taipeiNowMinutes() < 9 * 60 + 24 && S.feed && S.feed.date === D.todayIso()
           ? '・09:24前1分K開口' : '') + '）' +
         (isLong ? HOLD_LEGEND_HTML : '') + '</div>';
       if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, gapByCode))) {
         el.innerHTML = gapHeadHtml +
           (list.length
-            ? list.slice(0, gapLimit).map((x, i) => stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, { gapPct: x.gap, hold: isLong, badgeHtml: isLong ? (feedEarlyBuyOf(x.r.code) ? '<span class="flip-badge">搶買・1分</span>' : breakoutStreakFor(x.r.code) != null ? breakoutBadgeHtml(breakoutStreakFor(x.r.code)) : (feedFlipOf(x.r.code) ? '<span class="flip-badge">翻多</span>' : (feedEarlyGapOf(x.r.code) ? '<span class="flip-badge">1分開口</span>' : ''))) : '' })).join('') + gapMoreHtml
+            ? list.slice(0, gapLimit).map((x, i) => stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, { gapPct: x.gap, hold: isLong, badgeHtml: isLong ? (feedEarlyBuyOf(x.r.code) ? '<span class="flip-badge">搶買・1分</span>' : breakoutStreakFor(x.r.code) != null ? breakoutBadgeHtml(breakoutStreakFor(x.r.code)) : (feedFlipOf(x.r.code) ? '<span class="flip-badge">翻多</span>' : (x.gap3Warn ? '<span class="flip-badge">三分預警</span>' : feedEarlyGapOf(x.r.code) ? '<span class="flip-badge">1分開口</span>' : ''))) : '' })).join('') + gapMoreHtml
             : '<div class="loading">目前無符合（開口 ≥0.2%' +
               (isLong && gr.excludedLongVolume
                 ? '・量縮逾30%已排除 ' + gr.excludedLongVolume + ' 檔' : '') +
@@ -2205,6 +2236,8 @@
       }
       const gapMoreBtn = el.querySelector('#gap-more-btn');
       if (gapMoreBtn) gapMoreBtn.onclick = () => { S.gapShowAll = !S.gapShowAll; renderRanking(); };
+      const g3btn = el.querySelector('#gap3-toggle');
+      if (g3btn) g3btn.onclick = () => { LS.set('gap3_warn', !gap3WarnOn()); renderRanking(); };
     } else {
       ordered = rankingOrdered();
       if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, null))) {
@@ -6005,7 +6038,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.203（2026-12-29）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.204（2026-12-29）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

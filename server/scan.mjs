@@ -591,7 +591,9 @@ async function buildSignalsByCode(st, candidatesByCode) {
     const eg = E.IntradaySignals.earlyGapInfo(sess.points, sess.start, now);
     const earlyGap = eg ? { gapPct: Math.round(eg.gapPct * 1000) / 1000,
       ma5: r2(eg.ma5), vwap: r2(eg.vwap), rising: !!eg.rising, epochSec: eg.epochSec } : null;
-    out[code] = { code, name: meta.name || code, ex: meta.ex, industry: industryMap[code] || null, earlyGap,
+    const g3 = E.IntradaySignals.gap3Info(sess.points, sess.start, now);
+    const gap3 = g3 ? { gapPct: Math.round(g3.gapPct * 1000) / 1000, ma5: r2(g3.ma5), vwap: r2(g3.vwap), rising: !!g3.rising, epochSec: g3.epochSec } : null;
+    out[code] = { code, name: meta.name || code, ex: meta.ex, industry: industryMap[code] || null, earlyGap, gap3,
       price: q.livePrice ?? q.price, prevClose: q.prevClose,
       score: c && c.score ? c.score.total : null,
       pattern: c && c.verdict ? c.verdict.pattern : '',
