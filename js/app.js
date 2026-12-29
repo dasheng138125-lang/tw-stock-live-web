@@ -318,6 +318,7 @@
     if (!code || !feedDisplay()) return false;
     if (breakoutInfoFor(code)) return true;
     const rows = S.ranking.length ? S.ranking : (S.feed.pool || []);
+    if (feedEarlyBuyOf(code)) return true;
     const gr = D.gapRankings(rows, feedGapPctOf, feedProjectedVolumeRatioOf, feedIndustryOf, feedGapSlopeOf);
     return gr.long.some(x => String(x.r.code) === String(code));
   }
@@ -1800,10 +1801,38 @@
   // 開口排行 (user 2026-12-23): gap% from server feed bars5 (last
   // completed 5-min bar, same MA5/VWAP as gap lane). Ascending |gap|:
   // just-opening gaps first — a huge gap already ran, can't buy it.
+  // 1-min gap substitute (user 2026-12-29): before 09:24, until the
+  // first 4-min MA5 exists, 開口多 uses server 1-min MA5xVWAP
+  // (earlyGap). Once bars5 has an MA5 gap, 4-min takes over.
+  function feedEarlyGapOf(code) {
+    if (!feedDisplay() || !S.feed.signalsByCode) return null;
+    if (S.feed.date !== D.todayIso() || taipeiNowMinutes() >= 9 * 60 + 24) return null;
+    const e = S.feed.signalsByCode[String(code).toUpperCase()];
+    if (!e || !e.earlyGap || e.earlyGap.gapPct == null) return null;
+    if (D.gapPctOfBars(e.bars5, D.nowSec()) != null) return null; // 4-min ready
+    return e.earlyGap;
+  }
   function feedGapPctOf(code) {
     if (!feedDisplay() || !S.feed.signalsByCode) return null;
     const e = S.feed.signalsByCode[String(code).toUpperCase()];
-    return e ? D.gapPctOfBars(e.bars5, D.nowSec()) : null;
+    if (!e) return null;
+    const g4 = D.gapPctOfBars(e.bars5, D.nowSec());
+    if (g4 != null) return g4;
+    const eg = feedEarlyGapOf(code);
+    return eg ? eg.gapPct : null;
+  }
+  // 搶買一律掛開口多 (user 2026-12-29): early buy + attack >=1.5x +
+  // tech lists in 開口多 even if gap/slope/volume gates would drop it.
+  function feedEarlyBuyOf(code) {
+    if (!feedDisplay() || !S.feed.signalsByCode) return null;
+    if (S.feed.date !== D.todayIso()) return null;
+    const e = S.feed.signalsByCode[String(code).toUpperCase()];
+    if (!e) return null;
+    const sig = (e.signals || []).find(x => x.early && (x.buy || x.side === 'BUY') &&
+      x.projVolRatio != null && x.projVolRatio >= 1.5);
+    if (!sig) return null;
+    if (!window.IntradaySignals.isHeavyTech(feedIndustryOf(code), code)) return null;
+    return sig;
   }
   // Projected volume vs yesterday from the same feed snapshot as the
   // gap: intraday pace-projected at the feed's generated time (not the
@@ -1814,7 +1843,12 @@
   function feedGapSlopeOf(code) {
     if (!feedDisplay() || !S.feed.signalsByCode) return false;
     const e = S.feed.signalsByCode[String(code).toUpperCase()];
-    return e ? D.gapSlopeRisingOfBars(e.bars5, D.nowSec()) : false;
+    if (!e) return false;
+    if (D.gapPctOfBars(e.bars5, D.nowSec()) != null) {
+      return D.gapSlopeRisingOfBars(e.bars5, D.nowSec());
+    }
+    const eg = feedEarlyGapOf(code);
+    return eg ? !!eg.rising : false;
   }
   function feedProjectedVolumeRatioOf(code) {
     if (!feedDisplay() || !S.feed.signalsByCode) return null;
@@ -2003,7 +2037,23 @@
     } else if (S.rankMode === 'gapLong' || S.rankMode === 'gapShort') {
       const gr = D.gapRankings(S.ranking, feedGapPctOf, feedProjectedVolumeRatioOf, feedIndustryOf, feedGapSlopeOf);
       const isLong = S.rankMode === 'gapLong';
-      const list = isLong ? gr.long : gr.short;
+      let list = isLong ? gr.long : gr.short;
+      let earlyBuyCount = 0;
+      if (isLong) {
+        const inList = new Set(list.map(x => String(x.r.code)));
+        const extra = [];
+        S.ranking.forEach((r, i) => {
+          if (inList.has(String(r.code))) return;
+          const sig = feedEarlyBuyOf(r.code);
+          if (!sig) return;
+          extra.push({ r, i, gap: feedGapPctOf(r.code), earlyBuy: sig });
+        });
+        earlyBuyCount = extra.length;
+        if (extra.length) {
+          list = list.concat(extra).sort((a, b) =>
+            ((a.gap == null ? 99 : Math.abs(a.gap)) - (b.gap == null ? 99 : Math.abs(b.gap))) || (a.i - b.i));
+        }
+      }
       // Ascending |gap| top 50 by default; the rest (already-wide gaps,
       // e.g. 信邦 +3.55% ranked last 2026-12-24) sit behind 更多 so a
       // stock the user is watching is never unreachable.
@@ -2024,12 +2074,15 @@
         (isLong && gr.excludedLongEtf
           ? '・ETF已排除 ' + gr.excludedLongEtf + ' 檔' : '') +
         (isLong && gr.excludedLongSlope
-          ? '・兩線未往上已排除 ' + gr.excludedLongSlope + ' 檔' : '') + '）' +
+          ? '・兩線未往上已排除 ' + gr.excludedLongSlope + ' 檔' : '') +
+        (earlyBuyCount ? '・含搶買 ' + earlyBuyCount + ' 檔' : '') +
+        (isLong && taipeiNowMinutes() < 9 * 60 + 24 && S.feed && S.feed.date === D.todayIso()
+          ? '・09:24前1分K開口' : '') + '）' +
         (isLong ? HOLD_LEGEND_HTML : '') + '</div>';
       if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, gapByCode))) {
         el.innerHTML = gapHeadHtml +
           (list.length
-            ? list.slice(0, gapLimit).map((x, i) => stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, { gapPct: x.gap, hold: isLong, badgeHtml: isLong ? (breakoutStreakFor(x.r.code) != null ? breakoutBadgeHtml(breakoutStreakFor(x.r.code)) : (feedFlipOf(x.r.code) ? '<span class="flip-badge">翻多</span>' : '')) : '' })).join('') + gapMoreHtml
+            ? list.slice(0, gapLimit).map((x, i) => stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, { gapPct: x.gap, hold: isLong, badgeHtml: isLong ? (feedEarlyBuyOf(x.r.code) ? '<span class="flip-badge">搶買・1分</span>' : breakoutStreakFor(x.r.code) != null ? breakoutBadgeHtml(breakoutStreakFor(x.r.code)) : (feedFlipOf(x.r.code) ? '<span class="flip-badge">翻多</span>' : (feedEarlyGapOf(x.r.code) ? '<span class="flip-badge">1分開口</span>' : ''))) : '' })).join('') + gapMoreHtml
             : '<div class="loading">目前無符合（開口 ≥0.2%' +
               (isLong && gr.excludedLongVolume
                 ? '・量縮逾30%已排除 ' + gr.excludedLongVolume + ' 檔' : '') +
@@ -5743,7 +5796,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.189（2026-12-29）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.190（2026-12-29）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

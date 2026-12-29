@@ -610,6 +610,38 @@
     return out.sort((a, b) => a.epochSec - b.epochSec);
   }
 
+
+  // 1-min gap substitute (user 2026-12-29 08:04): 4-min MA5 first
+  // exists only at the 09:20 bar close, so before 09:24 (or until a
+  // 4-min MA5 exists) 開口多 uses 1-min MA5 x VWAP. Both-lines-rising
+  // mirrors the 4-min rule vs 3 minutes ago.
+  const EARLY_GAP_END_SEC = 24 * 60; // 09:24
+  function earlyGapInfo(points, sessionStartEpoch, nowSec) {
+    if (nowSec != null && nowSec >= sessionStartEpoch + EARLY_GAP_END_SEC) return null;
+    const bars = (points || []).filter(x => x.close > 0 &&
+      x.epochSec >= sessionStartEpoch &&
+      x.epochSec < sessionStartEpoch + EARLY_GAP_END_SEC &&
+      (nowSec == null || x.epochSec <= nowSec))
+      .slice().sort((a, b) => a.epochSec - b.epochSec);
+    if (bars.length < 5) return null;
+    let pv = 0, vv = 0; const vw = [], ma = [];
+    bars.forEach((b, i) => {
+      if (b.volume > 0) { pv += ((b.high + b.low + b.close) / 3) * b.volume; vv += b.volume; }
+      vw.push(vv > 0 ? pv / vv : null);
+      ma.push(i >= 4 ? bars.slice(i - 4, i + 1).reduce((t, x) => t + x.close, 0) / 5 : null);
+    });
+    const i = bars.length - 1;
+    if (ma[i] == null || !(vw[i] > 0)) return null;
+    let rising = false;
+    for (let k = 3; k >= 1; k--) {
+      if (i - k >= 0 && ma[i - k] != null && vw[i - k] > 0) {
+        rising = ma[i] > ma[i - k] && vw[i] > vw[i - k]; break;
+      }
+    }
+    return { gapPct: (ma[i] / vw[i] - 1) * 100, ma5: ma[i], vwap: vw[i],
+      rising, epochSec: bars[i].epochSec, early1m: true };
+  }
+
   // Handoff at 09:25: a same-side 5-min signal within 35 min after an
   // early marker is its confirmation, not a second signal — merge it
   // into the early marker （四分確認 note, no double notify). Opposite
@@ -1748,7 +1780,7 @@
     return hm + ' ' + side + '・' + m.type + '・價 ' + fmtPrice(m.price) + '・' + m.reason;
   }
 
-  const api = { BUCKET_SEC, compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, gapLongEntry, gapLongEntryInfo, gapLinesRising, GAP_SLOPE_LOOKBACK, isHeavyTech, isHeavyIndustry, isHeavyEligible, isStrictBreakoutBuy, isTrueBreakoutBuy, hasAttackVolumeProof, attackVolRatioAt, isEtfCode, HEAVY_TECH8, GAP_LONG_MIN_PCT, HEAVY_MIN_VOL_RATIO, GAP_LONG_ENTRY_WINDOW_SEC, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, applyGapLane, applyGapFlip, applyAttackBreakout, attackBarFlags, layoutMarkerChips, describe, detailFeedSignals, isBreakoutBuySignal, fmtPrice, fmtMult, paceFractionAtMinute, EARLY_ATTACK_RATIO, EARLY_SELL_ENABLED,
+  const api = { BUCKET_SEC, compute, replay, mergeSignals, techGate, notificationLevel, recordRR, NOTIFY_WINDOW_SEC, aggregate, gapLongEntry, gapLongEntryInfo, gapLinesRising, GAP_SLOPE_LOOKBACK, isHeavyTech, isHeavyIndustry, isHeavyEligible, isStrictBreakoutBuy, isTrueBreakoutBuy, hasAttackVolumeProof, attackVolRatioAt, isEtfCode, HEAVY_TECH8, GAP_LONG_MIN_PCT, HEAVY_MIN_VOL_RATIO, GAP_LONG_ENTRY_WINDOW_SEC, dedupeAndCap, mergeMaConfirmations, mergeEarlyHandoff, earlyMarkers, earlyGapInfo, EARLY_GAP_END_SEC, applyGapLane, applyGapFlip, applyAttackBreakout, attackBarFlags, layoutMarkerChips, describe, detailFeedSignals, isBreakoutBuySignal, fmtPrice, fmtMult, paceFractionAtMinute, EARLY_ATTACK_RATIO, EARLY_SELL_ENABLED,
     WHIPSAW_SEC, WHIPSAW_VOL_MULT, WHIPSAW_VWAP_DIST, RANGE_PCT_MAX, RANGE_VWAP_DIST, BREAKOUT_BEYOND, UPGRADE_WINDOW_SEC, UPGRADE_MOVE, MA_CONFIRM_SEC, EARLY_END_SEC, EARLY_HANDOFF_SEC, EARLY_TYPES, GAP_EXPAND_PCT, GAP_REARM_PCT, GAP_FLAT_MIN_PCT, GAP_NEAR_HIGH_PP, GAP_EXPAND_TYPE, GAP_EXIT_TYPE, GAP_WATCH_TYPE, PULLBACK_TYPE, GAP_FLIP_TYPE, GAP_FLIP_NEG_PCT, GAP_FLIP_CONFIRM_PCT, ATTACK_BREAKOUT_TYPE, ATTACK_VOL_RATIO, ATTACK_CONSOL_BARS, GAP_WATCH_PEAK_FRAC, GAP_EXIT_PEAK_FRAC, GAP_EXIT_MAX_PCT, rangeThresholdPct, VWAP_CROSS_TYPES, PRICE_CROSS_TYPES, MA_CROSS_TYPES, BREAKOUT_TYPES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.IntradaySignals = api;

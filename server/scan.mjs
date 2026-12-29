@@ -586,7 +586,12 @@ async function buildSignalsByCode(st, candidatesByCode) {
       .map(b => [r2(b.close), r2(b.vwap), r2(b.ma5), b.endEpoch, Math.round(b.volume || 0)]);
     paperCache.set(code, { name: meta.name || code, rr: refs.rr, bars5: fullBars5,
       markersA: rawSignalsA, markersC: rawSignalsC });
-    out[code] = { code, name: meta.name || code, ex: meta.ex, industry: industryMap[code] || null,
+    // 1-min gap substitute before 09:24 / before first 4-min MA5
+    // (user 2026-12-29): web 開口多 reads earlyGap until bars5 MA5 exists.
+    const eg = E.IntradaySignals.earlyGapInfo(sess.points, sess.start, now);
+    const earlyGap = eg ? { gapPct: Math.round(eg.gapPct * 1000) / 1000,
+      ma5: r2(eg.ma5), vwap: r2(eg.vwap), rising: !!eg.rising, epochSec: eg.epochSec } : null;
+    out[code] = { code, name: meta.name || code, ex: meta.ex, industry: industryMap[code] || null, earlyGap,
       price: q.livePrice ?? q.price, prevClose: q.prevClose,
       score: c && c.score ? c.score.total : null,
       pattern: c && c.verdict ? c.verdict.pattern : '',
