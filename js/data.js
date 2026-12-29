@@ -498,7 +498,7 @@
     }
     return f;
   }
-  function gapRankings(rows, gapOf, volumeRatioOf, industryOf, slopeOf) {
+  function gapRankings(rows, gapOf, volumeRatioOf, industryOf, slopeOf, minVolumeOf) {
     const long = [], short = [];
     let excludedLongVolume = 0, excludedLongFinancial = 0, excludedLongSlope = 0, excludedLongEtf = 0;
     (rows || []).forEach((r, i) => {
@@ -513,8 +513,9 @@
         const volumeRatio = volumeRatioOf ? volumeRatioOf(r.code) : null;
         // Unknown volume stays listed (never exclude on missing data);
         // known projected volume <0.7× yesterday is 量縮逾30%.
+        const minVol = minVolumeOf ? minVolumeOf(r.code) : GAP_LONG_MIN_VOLUME_RATIO;
         if (volumeRatio != null && isFinite(volumeRatio) &&
-            volumeRatio < GAP_LONG_MIN_VOLUME_RATIO) {
+            volumeRatio < minVol) {
           excludedLongVolume++;
           return;
         }

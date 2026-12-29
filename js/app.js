@@ -319,7 +319,7 @@
     if (breakoutInfoFor(code)) return true;
     const rows = S.ranking.length ? S.ranking : (S.feed.pool || []);
     if (feedEarlyBuyOf(code)) return true;
-    const gr = D.gapRankings(rows, feedGapPctOf, feedProjectedVolumeRatioOf, feedIndustryOf, feedGapSlopeOf);
+    const gr = D.gapRankings(rows, feedGapPctOf, feedProjectedVolumeRatioOf, feedIndustryOf, feedGapSlopeOf, feedGapMinVolumeOf);
     return gr.long.some(x => String(x.r.code) === String(code));
   }
   function holdJudgeFor(code, q, c, eligibleKnown) {
@@ -1834,6 +1834,9 @@
     if (!window.IntradaySignals.isHeavyTech(feedIndustryOf(code), code)) return null;
     return sig;
   }
+  // 1-min gap needs projected volume increase (user 2026-12-29):
+  // before 09:24 量縮不掛 — min projected ratio 1.0x (vs 0.7x 4-min).
+  function feedGapMinVolumeOf(code) { return feedEarlyGapOf(code) ? 1.0 : 0.7; }
   // Projected volume vs yesterday from the same feed snapshot as the
   // gap: intraday pace-projected at the feed's generated time (not the
   // viewer's clock, so a minutes-old feed is not under-projected),
@@ -2035,7 +2038,7 @@
         if (head) head.outerHTML = bkHeadHtml;
       }
     } else if (S.rankMode === 'gapLong' || S.rankMode === 'gapShort') {
-      const gr = D.gapRankings(S.ranking, feedGapPctOf, feedProjectedVolumeRatioOf, feedIndustryOf, feedGapSlopeOf);
+      const gr = D.gapRankings(S.ranking, feedGapPctOf, feedProjectedVolumeRatioOf, feedIndustryOf, feedGapSlopeOf, feedGapMinVolumeOf);
       const isLong = S.rankMode === 'gapLong';
       let list = isLong ? gr.long : gr.short;
       let earlyBuyCount = 0;
@@ -5796,7 +5799,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.190（2026-12-29）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.191（2026-12-29）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
