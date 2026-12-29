@@ -25,7 +25,7 @@ ok(E.gap3Info(pts,start,start+3600).gapPct>=0.2,'gap3 alias intact');
 const app=fs.readFileSync('js/app.js','utf8');
 ok(app.includes("LS.get('gap2_warn', false)"),'default OFF new key');
 ok(app.includes('兩分預警')&&!app.includes('三分預警'),'badge renamed, no 三分預警');
-ok(app.includes('三分K：'),'detail chart 三分K line untouched');
+ok(app.includes('兩分K：')&&!app.includes('三分K：'),'detail chart 兩分K line');
 const scan=fs.readFileSync('server/scan.mjs','utf8');
 ok(scan.includes('gap2Info')&&scan.includes('gap2,'),'scan emits gap2');
 ok(fs.readFileSync('js/intradaysignals.js','utf8').includes('isStrictBreakoutBuy'),'strict breakout unchanged');

@@ -1048,29 +1048,29 @@
       ctx.setLineDash([]);
       ctx.fillStyle = '#f0b429'; ctx.fillText('昨收', padL + 4, yOf(prevClose) - 3);
     }
-    // 三分MA5 overlay (user 2026-12-29 correction): like 四分MA5,
-    // ONE line — MA5 of completed 3-min closes — NOT candles.
-    // Toggle via opts.show3MinK. Purple to tell apart from orange 四分.
-    let ma3Pts = [];
-    if (opts.show3MinK) {
-      const closes3 = [];
+    // 兩分MA5 overlay (user 2026-12-30): like 四分MA5,
+    // ONE line — MA5 of completed 2-min closes — NOT candles.
+    // Toggle via opts.show2MinK (default off). Purple vs orange 四分.
+    let ma2Pts = [];
+    if (opts.show2MinK) {
+      const closes2 = [];
       const byIdx = new Map();
       for (const p of points) {
-        const i = Math.floor((p.epochSec - start) / 180);
+        const i = Math.floor((p.epochSec - start) / 120);
         if (i >= 0) byIdx.set(i, p.close); // last close in bucket wins
       }
       const lastEpoch = points[points.length - 1].epochSec;
       for (const i of [...byIdx.keys()].sort((a, b) => a - b)) {
-        const endEpoch = start + (i + 1) * 180;
+        const endEpoch = start + (i + 1) * 120;
         if (endEpoch > lastEpoch + 1) continue; // bucket not closed yet
-        closes3.push(byIdx.get(i));
-        if (closes3.length >= 5) {
-          const ma5 = closes3.slice(-5).reduce((a, b) => a + b, 0) / 5;
-          ma3Pts.push({ endEpoch, ma5 });
+        closes2.push(byIdx.get(i));
+        if (closes2.length >= 5) {
+          const ma5 = closes2.slice(-5).reduce((a, b) => a + b, 0) / 5;
+          ma2Pts.push({ endEpoch, ma5 });
         }
       }
     }
-    canvas.setAttribute('data-3min-ma5-points', String(ma3Pts.length));
+    canvas.setAttribute('data-2min-ma5-points', String(ma2Pts.length));
     canvas.removeAttribute && canvas.removeAttribute('data-3min-bars');
     const last = points[points.length - 1].close;
     // Price line red above prev close / green below, split at
@@ -1097,15 +1097,15 @@
       ctx.font = '10px sans-serif';
       ctx.fillStyle = '#58a6ff'; ctx.fillText('均價線', padL + 4, padT + 10);
       ctx.fillStyle = '#f0883e'; ctx.fillText('四分MA5', padL + 4, padT + 22);
-      if (ma3Pts.length) { ctx.fillStyle = '#bc8cff'; ctx.fillText('三分MA5', padL + 4, padT + 34); }
-    } else if (ma3Pts.length) {
+      if (ma2Pts.length) { ctx.fillStyle = '#bc8cff'; ctx.fillText('兩分MA5', padL + 4, padT + 34); }
+    } else if (ma2Pts.length) {
       ctx.font = '10px sans-serif';
       ctx.fillStyle = '#58a6ff'; ctx.fillText('均價線', padL + 4, padT + 10);
-      ctx.fillStyle = '#bc8cff'; ctx.fillText('三分MA5', padL + 4, padT + 22);
+      ctx.fillStyle = '#bc8cff'; ctx.fillText('兩分MA5', padL + 4, padT + 22);
     }
-    if (ma3Pts.length) {
+    if (ma2Pts.length) {
       ctx.strokeStyle = '#bc8cff'; ctx.lineWidth = 1.1; ctx.beginPath();
-      ma3Pts.forEach((b, i) => { const x = xOf(b.endEpoch), y = yOf(b.ma5); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+      ma2Pts.forEach((b, i) => { const x = xOf(b.endEpoch), y = yOf(b.ma5); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
       ctx.stroke();
     }
     // 移動停利線：ONLY for stocks with a 突破買 (user 2026-12-24/26

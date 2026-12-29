@@ -1,0 +1,12 @@
+import fs from 'node:fs';
+const app=fs.readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
+const chart=fs.readFileSync(new URL('../js/chart.js',import.meta.url),'utf8');
+let p=0,f=0;const c=(n,v)=>{v?p++:f++;console.log(v?'PASS':'FAIL',n)};
+c('pref default OFF persisted new key',app.includes("LS.get('show_2min_k', false) === true")&&app.includes("LS.set('show_2min_k', !show2MinKPref())"));
+c('toggle button 兩分K',app.includes('id="k2-toggle"')&&app.includes("'兩分K：'")&&!app.includes('三分K：'));
+c('passed to drawMinutes',app.includes('show2MinK: show2MinKPref()'));
+c('2min bucket 120s',chart.includes('Math.floor((p.epochSec - start) / 120)')&&chart.includes('(i + 1) * 120'));
+c('MA5 of 2min closes line, no candles',chart.includes('data-2min-ma5-points')&&chart.includes('closes2.slice(-5)')&&!chart.includes('三分MA5'));
+c('legend 兩分MA5 purple',chart.includes("'兩分MA5'")&&chart.includes("ctx.strokeStyle = '#bc8cff'"));
+c('caption 紫線兩分MA5',app.includes('紫線為兩分MA5'));
+console.log(p+' pass / '+f+' fail');process.exit(f?1:0);
