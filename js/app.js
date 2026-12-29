@@ -2524,21 +2524,12 @@
     return '今日尚無訊號';
   }
   function renderTightCard() {
-    const picker = $('tight-picker');
-    if (!picker) return;
+    if (!$('tight-card')) return;
     const codes = tightCodes();
-    const on = new Set(codes.map(c => String(c).toUpperCase()));
     $('tight-count').textContent = codes.length ? '已緊盯 ' + codes.length + ' 檔' : '';
-    picker.innerHTML = S.watchlist.map(code =>
-      '<button class="tight-chip' + (on.has(String(code).toUpperCase()) ? ' on' : '') + '" data-tight-toggle="' + esc(code) + '">' +
-      (on.has(String(code).toUpperCase()) ? '👁 ' : '') + esc(metaOf(code).name) + ' ' + esc(code) + '</button>').join('') ||
-      '<span class="muted">自選清單是空的，先用上方查詢加入自選。</span>';
-    picker.querySelectorAll('[data-tight-toggle]').forEach(btn => {
-      btn.addEventListener('click', () => toggleTight(btn.getAttribute('data-tight-toggle')));
-    });
     const list = $('tight-list');
     if (!codes.length) {
-      list.innerHTML = '<div class="loading">尚未緊盯任何股票，點上方自選股加入。</div>';
+      list.innerHTML = '<div class="loading">尚未緊盯任何股票，點自選股右上角眼睛加入。</div>';
     } else {
       list.innerHTML = codes.map(code => {
         const m = metaOf(code);
@@ -6014,7 +6005,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.202（2026-12-29）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.203（2026-12-29）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

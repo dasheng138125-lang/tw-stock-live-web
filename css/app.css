@@ -487,14 +487,6 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
    On = filled amber eye, off = muted outline eye. */
 .watch-layout { display: block; }
 .watch-side { display: block; min-width: 0; }
-.tight-picker { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
-.tight-chip {
-  border: 1px solid var(--border); background: var(--card2); color: var(--muted);
-  border-radius: 999px; padding: 4px 11px; font-size: 12.5px; cursor: pointer;
-  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.tight-chip.on { border-color: var(--amber); color: var(--amber); background: rgba(232,199,102,.13); font-weight: 700; }
-.tight-chip:active { opacity: .75; }
 .tight-row { cursor: pointer; }
 .tight-row .t-head { flex-wrap: wrap; }
 .tight-row .t-price { margin-left: auto; font-weight: 800; white-space: nowrap; }

@@ -121,7 +121,7 @@ for (let attempt = 0; attempt < 4; attempt++) {
 check('tight card restored on watch page, query card kept on top', await page.evaluate(() => {
   const card = document.querySelector('#view-watch #tight-card');
   const search = document.querySelector('#view-watch .watch-search-card');
-  return !!card && !!document.querySelector('#tight-picker') && !!search &&
+  return !!card && !document.querySelector('#tight-picker') && !card.querySelector('.tight-chip') && !!search &&
     search.getBoundingClientRect().top < card.getBoundingClientRect().top &&
     card.textContent.includes('緊盯通知') && card.textContent.includes('今日緊盯事件');
 }));
@@ -144,9 +144,8 @@ await page.waitForFunction(() => (JSON.parse(localStorage.getItem('twweb_tight_w
 check('eye toggle persists to localStorage (same tight_watch state)', await page.evaluate(() => (JSON.parse(localStorage.getItem('twweb_tight_watch') || '[]')).includes('2330')));
 check('eye on = filled/highlighted + aria-pressed true, no detail opened', await page.evaluate(() => {
   const eye = document.querySelector('#watch-list [data-tight-eye="2330"]');
-  const chip = document.querySelector('#tight-picker [data-tight-toggle="2330"]');
   return !!eye && eye.classList.contains('on') && eye.getAttribute('aria-pressed') === 'true' &&
-    !eye.querySelector('svg[fill="none"]') && !!chip && chip.classList.contains('on') &&
+    !eye.querySelector('svg[fill="none"]') && !document.querySelector('#tight-picker') &&
     !!document.querySelector('#tight-list [data-tight-open="2330"]') &&
     document.querySelector('#view-watch') && !document.querySelector('#view-watch').classList.contains('hidden');
 }));
@@ -220,11 +219,10 @@ await page.waitForSelector('#watch-list [data-tight-eye="2330"].on', { timeout: 
 await page.click('#watch-list [data-tight-eye="2330"]');
 await page.waitForFunction(() => window.__tightCodes().length === 0, null, { timeout: 5000 }).catch(() => {});
 check('toggle off empties selection', await page.evaluate(() => window.__tightCodes().length === 0));
-check('eye back to outline off, picker chip synced off', await page.evaluate(() => {
+check('eye back to outline off, no picker chips', await page.evaluate(() => {
   const eye = document.querySelector('#watch-list [data-tight-eye="2330"]');
-  const chip = document.querySelector('#tight-picker [data-tight-toggle="2330"]');
   return !!eye && !eye.classList.contains('on') && eye.getAttribute('aria-pressed') === 'false' &&
-    !!chip && !chip.classList.contains('on');
+    !document.querySelector('#tight-picker');
 }));
 check('event history kept after toggle off', await page.evaluate(() => window.__tightState().events.length === 3));
 
