@@ -1,0 +1,13 @@
+import fs from 'node:fs';
+const app=fs.readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
+const chart=fs.readFileSync(new URL('../js/chart.js',import.meta.url),'utf8');
+const css=fs.readFileSync(new URL('../css/app.css',import.meta.url),'utf8');
+let p=0,f=0;const c=(n,v)=>{v?p++:f++;console.log(v?'PASS':'FAIL',n)};
+c('home pattern line limit 1',app.includes('patternLineHtml(live, 1)'));
+c('home overlay limit 1 x2',(app.match(/patternOverlayFor\(live, 1\)/g)||[]).length===2);
+c('stock pattern unlimited',app.includes('patternLineHtml(bars);'));
+c('vol pill projected',app.includes('今日預估')&&app.includes('paceFractionAtMinute(taipeiNowMinutes())')&&app.includes('homeVolPillHtml(live)'));
+c('vol pill vs prev bar',app.includes('vol / prev.volumeShares'));
+c('chart key level renamed',chart.includes("'關鍵價 ' + fmtP(kl.price)")&&!chart.includes("'花枝丸 ' +"));
+c('mobile badge row css',css.includes('#home-hold-badge{flex:1 1 100%')&&css.includes('.home-vol-pill'));
+console.log(p+' pass / '+f+' fail');process.exit(f?1:0);

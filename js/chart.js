@@ -448,7 +448,7 @@
         ctx.setLineDash([]);
         // Label badge on the line at LEFT empty area (user 2026-12-23
         // 22:41: not right axis.)
-        const text = '花枝丸 ' + fmtP(kl.price);
+        const text = '關鍵價 ' + fmtP(kl.price);
         ctx.font = 'bold 10px sans-serif';
         const tw = ctx.measureText(text).width;
         let by = y - 7;

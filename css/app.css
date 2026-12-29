@@ -481,10 +481,30 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
   background: #555b63; color: #e3e6eb; font-size: 11px; font-weight: 800;
 }
 
-/* 緊盯 (close-watch): eye toggle at each watch tile's top-right
-   (user 2026-12-24; replaces the picker-chips card under 查詢股票）.
+/* 緊盯 (close-watch): original right-hand card beside the watchlist
+   restored 2026-12-29 (picker chips + compact rows + 今日緊盯事件）;
+   eye toggle on each watch tile remains as the same-state shortcut.
    On = filled amber eye, off = muted outline eye. */
-.watch-side { display: contents; }
+.watch-layout { display: block; }
+.watch-side { display: block; min-width: 0; }
+.tight-picker { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.tight-chip {
+  border: 1px solid var(--border); background: var(--card2); color: var(--muted);
+  border-radius: 999px; padding: 4px 11px; font-size: 12.5px; cursor: pointer;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tight-chip.on { border-color: var(--amber); color: var(--amber); background: rgba(232,199,102,.13); font-weight: 700; }
+.tight-chip:active { opacity: .75; }
+.tight-row { cursor: pointer; }
+.tight-row .t-head { flex-wrap: wrap; }
+.tight-row .t-price { margin-left: auto; font-weight: 800; white-space: nowrap; }
+.tight-remove {
+  flex: none; font-size: 12px; padding: 3px 10px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--card2); color: var(--muted); cursor: pointer;
+}
+.tight-events-head { font-size: 13.5px; font-weight: 800; margin: 10px 0 2px; }
+#tight-card .card-head { flex-wrap: wrap; }
+#tight-card .ack-all-btn { margin-left: auto; }
 .wt-eye {
   margin-left: auto; flex: 0 0 auto; width: 30px; height: 26px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
@@ -664,9 +684,12 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
   .detail-side .s-mini { width: 88px; }
   .detail-side .s-day { width: 22px; }
 
-  /* Watch view: search on top (full width), watch list below. */
+  /* Watch view: search on top (full width); below it the original
+     two columns — watch list left, 緊盯通知 right (sticky). */
   #view-watch { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
   #view-watch .card { margin-bottom: 0; }
+  .watch-layout { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 14px; align-items: start; }
+  .watch-side { position: sticky; top: 112px; }
   #watch-list { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   .wt-price { font-size: 22px; }
   .wt-mini { height: 38px; }
@@ -851,3 +874,17 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
 .pat-bull { color: #ff6b6b; border-color: rgba(248,81,73,.65); background: rgba(248,81,73,.12); }
 .pat-bear { color: #3fb950; border-color: rgba(63,185,80,.65); background: rgba(63,185,80,.12); }
 .home-pattern { margin-top: 0; margin-left: 8px; }
+
+/* 大盤走勢手機排版整理 (user 2026-12-29): badges own tidy row */
+.home-vol-pill { border:1px solid; border-radius:999px; padding:3px 9px; font-size:13px; font-weight:800; white-space:nowrap; }
+.home-vol-pill.up { color:#ff6b6b; border-color:rgba(248,81,73,.65); background:rgba(248,81,73,.12); }
+.home-vol-pill.down { color:#3fb950; border-color:rgba(63,185,80,.65); background:rgba(63,185,80,.12); }
+@media (max-width:640px){
+  #home-chart-card .card-head{flex-wrap:wrap;row-gap:2px}
+  #home-chart-status{font-size:12px}
+  #home-period-tools{align-items:center}
+  #home-hold-badge{flex:1 1 100%;margin-left:0;justify-content:flex-start;gap:6px;margin-top:2px}
+  .home-pattern{margin-left:0}
+  #home-hold-badge .pat-tag{font-size:12.5px;padding:3px 8px}
+  #home-ohlc{font-size:13.5px;line-height:1.5}
+}

@@ -455,6 +455,24 @@
   // 大盤留單 (user 2026-12-26): badge right of the home chart period
   // buttons, same ○/△/✕ language as stock hold. Judged from TAIEX
   // daily bars + forming bar; re-rendered whenever index bars land.
+  // 今日大盤量增/量縮 (user 2026-12-29): intraday projected full-day
+  // volume (pace curve) vs yesterday; post-close actual vs yesterday.
+  function homeVolPillHtml(live) {
+    if (!live || live.length < 2) return '';
+    const last = live[live.length - 1], prev = live[live.length - 2];
+    if (!(last.volumeShares > 0) || !(prev.volumeShares > 0)) return '';
+    const today = D.todayIso();
+    if (last.date !== today && !marketClosedToday() && D.dowMon1(today) < 6 && taipeiNowMinutes() < 9 * 60) return '';
+    let vol = last.volumeShares, proj = false;
+    if (inSession() && last.date === today && window.LiveJudge && window.LiveJudge.paceFractionAtMinute) {
+      const frac = window.LiveJudge.paceFractionAtMinute(taipeiNowMinutes());
+      if (frac > 0 && frac < 1) { vol = vol / frac; proj = true; }
+    }
+    const pct = (vol / prev.volumeShares - 1) * 100;
+    const up = pct >= 0;
+    return '<span class="home-vol-pill ' + (up ? 'up' : 'down') + '" title="大盤成交量較昨日' + (proj ? '（盤中預估全日）' : '') + '">' +
+      (proj ? '今日預估' : '今日') + (up ? '量增 +' : '量縮 ') + pct.toFixed(0) + '%</span>';
+  }
   function renderHomeHold() {
     const el = $('home-hold-badge');
     if (!el || !window.HoldJudge) return;
@@ -468,7 +486,7 @@
       '大盤留單 ' + holdSymSvg(r.level) +
       (r.score != null ? '<span class="home-hold-score">' + r.score + '分</span>' : '') +
       '<span class="hold-reason">' + esc(r.reason) + '</span></span>' +
-      patternLineHtml(live).replace('pattern-line', 'pattern-line home-pattern');
+      homeVolPillHtml(live) + patternLineHtml(live, 1).replace('pattern-line', 'pattern-line home-pattern');
   }
   const HOLD_LEGEND_HTML = '<span class="hold-legend"><span class="bk-badge bk-legend" aria-hidden="true"></span>突破買 <span class="bk-badge streak bk-legend" aria-hidden="true">🔥</span>連續突破買｜留單 <span class="hl-yes">' + holdSymSvg('yes') + '</span>可留 <span class="hl-caution">' + holdSymSvg('caution') + '</span>謹慎 <span class="hl-no">' + holdSymSvg('no') + '</span>不留</span>';
   const holdComputeTried = new Set();
@@ -1683,10 +1701,10 @@
           }
         });
         homeChart.setData(agg, { keyLevels: homePeriod === 'day' ? hzwLevels() : [],
-          patterns: homePeriod === 'day' ? patternOverlayFor(live) : [] });
+          patterns: homePeriod === 'day' ? patternOverlayFor(live, 1) : [] });
       } else {
         homeChart.updateBars(agg, { keyLevels: homePeriod === 'day' ? hzwLevels() : [],
-          patterns: homePeriod === 'day' ? patternOverlayFor(live) : [] });
+          patterns: homePeriod === 'day' ? patternOverlayFor(live, 1) : [] });
       }
       status.textContent = '加權指數' + (homePeriod === 'day' ? '日K' : homePeriod === 'week' ? '週K' : '月K') +
         '・' + chartDataLabel(live) +
@@ -2446,6 +2464,9 @@
   // ---------- 緊盯 (close-watch) rendering ----------
   // User-picked watchlist stocks watched for 轉強/轉弱 events. Events are
   // their own notification type （緊盯轉強/緊盯轉弱） sharing the ack flow.
+  // The notification card lives back in the watch page's right-hand
+  // column (original layout, restored 2026-12-29); picker chips, the
+  // compact selected rows and 今日緊盯事件 (latest 5 + 更多） render here.
   function tightRowHtml(ev) {
     const nid = tightNotifId(ev);
     const acked = tightAcked(ev);
@@ -2460,26 +2481,92 @@
       el.addEventListener('click', e => {
         if (e.target.closest('[data-ack-btn]')) return;
         ackNotif(el.getAttribute('data-notif-id'));
-        renderTightAlerts();
+        renderTightCard();
         openDetail(el.getAttribute('data-tight-code'), metaOf(el.getAttribute('data-tight-code')).ex, ctx);
       });
     });
   }
+  const TIGHT_CARD_SHOW_N = 5;
   function renderTightAlerts() {
     const box = $('tight-alerts-box');
     if (!box) return;
     const st = tightState();
     if (!st.events.length) {
       box.innerHTML = '<div class="loading">' + (tightCodes().length ? '今日尚無緊盯事件。' : '尚未設定緊盯股票。') + '</div>';
+      updatePenguinBadge();
       return;
     }
     const ctx = st.events.map(a => ({ code: a.code, name: a.name, ex: metaOf(a.code).ex }));
     const rows = st.events.slice().reverse(); // newest first
-    const shown = notifListExpanded.tight ? rows : rows.slice(0, NOTIF_SHOW_N);
-    const hiddenUnread = rows.slice(NOTIF_SHOW_N).filter(a => !tightAcked(a)).length;
-    box.innerHTML = shown.map(tightRowHtml).join('') + notifMoreBtnHtml('tight', rows.length, hiddenUnread);
+    const shown = notifListExpanded.tight ? rows : rows.slice(0, TIGHT_CARD_SHOW_N);
+    const hiddenUnread = rows.slice(TIGHT_CARD_SHOW_N).filter(a => !tightAcked(a)).length;
+    box.innerHTML = shown.map(tightRowHtml).join('') +
+      notifMoreBtnHtml('tight', rows.length, hiddenUnread, TIGHT_CARD_SHOW_N);
     bindTightRows(box, ctx);
     updatePenguinBadge();
+  }
+  function tightStatusOf(code) {
+    const snap = S.tightSnaps && S.tightSnaps[code];
+    if (snap) return window.TightWatch.statusLine(snap);
+    const c = S.computed.get(String(code).toUpperCase());
+    const q = quoteOf(code);
+    if (!c) return '資料載入中';
+    const ma10 = c.ind ? (Array.isArray(c.ind.ma10) ? c.ind.ma10[c.ind.ma10.length - 1] : c.ind.ma10) : null;
+    return window.TightWatch.statusLine({ price: q ? (q.livePrice ?? q.price) : null, ma10Price: ma10, pattern: c.verdict ? c.verdict.pattern : '', bars5: [] });
+  }
+  function tightLatestOf(code) {
+    const st = tightState();
+    const evs = st.events.filter(e => e.code === code);
+    if (evs.length) { const e = evs[evs.length - 1]; return (e.side === 'UP' ? '轉強' : '轉弱') + ' ' + e.time + '・' + e.type; }
+    const snap = S.tightSnaps && S.tightSnaps[code];
+    const s = snap ? window.TightWatch.latestSignal(snap.signals) : null;
+    if (s) return (s.buy ? '買訊' : '賣訊') + ' ' + hmOf(s.epochSec) + '・' + s.type;
+    return '今日尚無訊號';
+  }
+  function renderTightCard() {
+    const picker = $('tight-picker');
+    if (!picker) return;
+    const codes = tightCodes();
+    const on = new Set(codes.map(c => String(c).toUpperCase()));
+    $('tight-count').textContent = codes.length ? '已緊盯 ' + codes.length + ' 檔' : '';
+    picker.innerHTML = S.watchlist.map(code =>
+      '<button class="tight-chip' + (on.has(String(code).toUpperCase()) ? ' on' : '') + '" data-tight-toggle="' + esc(code) + '">' +
+      (on.has(String(code).toUpperCase()) ? '👁 ' : '') + esc(metaOf(code).name) + ' ' + esc(code) + '</button>').join('') ||
+      '<span class="muted">自選清單是空的，先用上方查詢加入自選。</span>';
+    picker.querySelectorAll('[data-tight-toggle]').forEach(btn => {
+      btn.addEventListener('click', () => toggleTight(btn.getAttribute('data-tight-toggle')));
+    });
+    const list = $('tight-list');
+    if (!codes.length) {
+      list.innerHTML = '<div class="loading">尚未緊盯任何股票，點上方自選股加入。</div>';
+    } else {
+      list.innerHTML = codes.map(code => {
+        const m = metaOf(code);
+        const q = quoteOf(code);
+        const price = q && q.price != null ? q.price : null;
+        const pct = q ? D.quoteChangePct(q) : null;
+        const chg = q && q.prevClose ? q.price - q.prevClose : null;
+        return '<div class="trade-row tight-row" data-tight-open="' + esc(code) + '"><div class="t-head"><b>' + esc(m.name) + '（' + esc(code) + '）</b>' +
+          scoreBadgeHtml(code) +
+          '<span class="t-price ' + chgClass(chg) + '">' + Fmt.price(price) + (pct != null ? '（' + Fmt.pct(pct) + '）' : '') + '</span>' +
+          '<button class="tight-remove" data-tight-toggle="' + esc(code) + '">移除</button></div>' +
+          '<div class="t-reason">' + esc(tightStatusOf(code)) + '・最近訊號：' + esc(tightLatestOf(code)) + '</div></div>';
+      }).join('');
+      const ctx = codes.map(c => ({ code: c, name: metaOf(c).name, ex: metaOf(c).ex }));
+      list.querySelectorAll('[data-tight-open]').forEach(el => {
+        el.addEventListener('click', e => {
+          if (e.target.closest('[data-tight-toggle]')) return;
+          openDetail(el.getAttribute('data-tight-open'), metaOf(el.getAttribute('data-tight-open')).ex, ctx);
+        });
+      });
+      list.querySelectorAll('[data-tight-toggle]').forEach(btn => {
+        btn.addEventListener('click', e => { e.stopPropagation(); toggleTight(btn.getAttribute('data-tight-toggle')); });
+      });
+    }
+    renderTightAlerts();
+    const st = tightState();
+    const stEl = $('tight-status');
+    if (stEl) stEl.textContent = (st.lastScan ? '上次檢查 ' + st.lastScan + '・' : '') + '虛擬參考・非投資建議';
   }
   // ---------- rendering: watchlist ----------
   let watchEditing = false;
@@ -2528,7 +2615,7 @@
   }
   function renderWatch() {
     const el = $('watch-list');
-    el.innerHTML = S.watchlist.map(watchTileHtml).join('') || '<div class="loading">自選清單是空的，用下方查詢加入。</div>';
+    el.innerHTML = S.watchlist.map(watchTileHtml).join('') || '<div class="loading">自選清單是空的，用上方查詢加入。</div>';
     const ctx = S.watchlist.map(c => ({ code: c, name: metaOf(c).name, ex: metaOf(c).ex }));
     el.querySelectorAll('.watch-tile').forEach(tile => {
       tile.addEventListener('click', e => {
@@ -2570,6 +2657,7 @@
     MiniDaily.refresh(el);
     $('watch-note').textContent = '資料來源：' + (S.quoteSource || '載入中') + '・' + sessionLabel() + '・虛擬參考';
     $('btn-watch-edit').textContent = watchEditing ? '完成' : '編輯';
+    renderTightCard();
   }
   function searchHits(q, limit) {
     const ql = q.toLowerCase();
@@ -3130,6 +3218,7 @@ function applyFeed() {
   renderPicks();
   renderAlerts();
   renderSignalAlerts();
+  renderTightCard();
   updatePenguinBadge();
   if (!$('view-penguin').classList.contains('hidden')) renderPenguin();
 }
@@ -3434,8 +3523,8 @@ function applyTightSnapshot(code, snap) {
       }
     }
     updatePenguinBadge();
-    renderTightAlerts();
   }
+  renderTightCard();
   return fresh;
 }
 let tightScanning = false;
@@ -3541,7 +3630,7 @@ LS.set('notif_acks', { date: D.todayIso(), ids: [...set] });
 updatePenguinBadge();
 renderAlerts();
 renderSignalAlerts();
-renderTightAlerts();
+renderTightCard();
 }
 function unackedNotifCount() {
 const st = signalAlertsState();
@@ -3559,9 +3648,9 @@ if (!window.__ackDelegated) {
 window.__ackDelegated = true;
 document.addEventListener('click', e => {
 const b = e.target.closest('[data-ack-btn]');
-if (b) { e.stopPropagation(); ackNotif(b.getAttribute('data-ack-btn')); renderAlerts(); renderSignalAlerts(); renderTightAlerts(); return; }
+if (b) { e.stopPropagation(); ackNotif(b.getAttribute('data-ack-btn')); renderAlerts(); renderSignalAlerts(); renderTightCard(); return; }
 const mb = e.target.closest('[data-notif-more]');
-if (mb) { const k = mb.getAttribute('data-notif-more'); notifListExpanded[k] = !notifListExpanded[k]; if (k === 'sig') renderSignalAlerts(); else if (k === 'tight') renderTightAlerts(); else renderAlerts(); return; }
+if (mb) { const k = mb.getAttribute('data-notif-more'); notifListExpanded[k] = !notifListExpanded[k]; if (k === 'sig') renderSignalAlerts(); else if (k === 'tight') renderTightCard(); else renderAlerts(); return; }
 if (e.target.closest('.ack-all-btn')) ackAllNotifs();
 });
 }
@@ -4014,9 +4103,8 @@ html += '<div class="card peng-r heavy-card" id="heavy-alerts-card"><div class="
 html += '<div class="card peng-r"><div class="card-head"><h2>盤中訊號通知・僅科技股（電子八大類）（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button>' +
 '<button class="mini-btn" id="signal-toggle">通知：' + (signalNotifyOn() ? '開' : '關') + '</button></div><div id="signal-alerts-box"></div>' +
 '<div class="note">虛擬提醒・非投資建議</div></div>';
-// 緊盯通知： user-picked close-watch stocks' 轉強/轉弱 events (own type)
-html += '<div class="card peng-r"><div class="card-head"><h2>緊盯通知（虛擬）</h2><button class="mini-btn ack-all-btn">全部知道了</button></div><div id="tight-alerts-box"></div>' +
-'<div class="note">虛擬提醒・非投資建議</div></div>';
+// 緊盯通知 moved back to the watch page's right-hand column
+// (original layout, user 2026-12-29); penguin page keeps 加重/盤中訊號.
 // scans: server execution status first (shared, scheduled), then the
 // local penguin's page-open grid, clearly labeled as local-only.
 html += serverScanHtml();
@@ -4092,7 +4180,7 @@ refEl.innerHTML = serverActive
 }
 renderAlerts();
 renderSignalAlerts();
-renderTightAlerts();
+renderTightCard();
 renderPicks();
 const at = $('alert-toggle');
 if (at) at.addEventListener('click', () => {
@@ -4822,14 +4910,14 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
   }
   // 形態學標示 (user 2026-12-27): geometric pattern fit on daily bars,
   // similarity is shape fit not win rate. Red bullish / green bearish.
-  function patternOverlayFor(bars) {
+  function patternOverlayFor(bars, limit) {
     if (!showPatternsPref() || !window.Patterns || !bars || bars.length < 30) return [];
-    try { return window.Patterns.detect(bars); } catch (_) { return []; }
+    try { const l = window.Patterns.detect(bars); return limit ? l.slice(0, limit) : l; } catch (_) { return []; }
   }
-  function patternLineHtml(bars) {
+  function patternLineHtml(bars, limit) {
     if (!window.Patterns || !bars || bars.length < 30) return '';
     let list = [];
-    try { list = window.Patterns.detect(bars); } catch (_) { return ''; }
+    try { list = window.Patterns.detect(bars); if (limit) list = list.slice(0, limit); } catch (_) { return ''; }
     if (!list.length) return '';
     return '<div class="pattern-line" title="形態參考・相似度為幾何契合度非勝率・虛線投影為成立條件示意非預測・非投資建議">形態 ' +
       list.map(f => '<span class="pat-tag ' + (f.dir > 0 ? 'pat-bull' : 'pat-bear') + '">' +
@@ -5926,7 +6014,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.200（2026-12-29）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.202（2026-12-29）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
