@@ -7,7 +7,7 @@
   const LS = D.LS;
   // Scan pool = previous-day turnover Top200 (user 2026-12-21 12:42);
   // single source of truth lives in data.js.
-  const POOL_SIZE = D.POOL_SIZE || 200;
+  const POOL_SIZE = D.POOL_SIZE || 150;
   const dtYield = () => new Promise(r => setTimeout(r, 0));
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2198,7 +2198,7 @@
     fillHoldBadges();
     updateRankingProgress();
     const titleEl = $('ranking-title');
-    if (titleEl) titleEl.textContent = RANK_MODE_LABEL[S.rankMode] + (S.rankMode.startsWith('gap') || S.rankMode === 'strong' ? '' : ' Top 200');
+    if (titleEl) titleEl.textContent = RANK_MODE_LABEL[S.rankMode] + (S.rankMode.startsWith('gap') || S.rankMode === 'strong' ? '' : ' Top 150');
     document.querySelectorAll('[data-rank-mode]').forEach(b =>
       b.classList.toggle('active', b.getAttribute('data-rank-mode') === S.rankMode));
     const modeNote = S.rankMode === 'strong'
@@ -2716,7 +2716,7 @@
     if (!box) return; // picks card lives on the penguin page
     const W = window.WeeklyPicksEngine;
     const dates = W.archiveDates(S.picksArchive);
-    if (!dates.length) { box.innerHTML = '<div class="loading">精選計算中（每日盤後重算，掃描成交值前200科技股）…</div>'; return; }
+    if (!dates.length) { box.innerHTML = '<div class="loading">精選計算中（每日盤後重算，掃描成交值前150科技股）…</div>'; return; }
     if (!S.picksDate || !dates.includes(S.picksDate)) S.picksDate = dates[0];
     const r = S.picksArchive.find(x => W.archiveDateOf(x) === S.picksDate);
     if (!r) { box.innerHTML = '<div class="loading">精選資料載入中…</div>'; return; }
@@ -4129,7 +4129,7 @@ if ($('preview-box') && (!savedPreview || !savedPreview.basisDate || savedPrevie
 }
 if ($('btn-preview')) $('btn-preview').addEventListener('click', async () => {
 const box = $('preview-box');
-box.innerHTML = '<div class="loading">計算中（掃描成交值前200日線條件）…</div>';
+box.innerHTML = '<div class="loading">計算中（掃描成交值前150日線條件）…</div>';
 try {
 const { preview } = await penguinPreview();
 box.innerHTML = previewHtml(preview);
@@ -4745,7 +4745,7 @@ const col = (list, label, cls) => '<div><h3 class="' + cls + '">' + label + '</h
 list.slice(0, n).map(r => '<div class="rank-row" data-code="' + esc(r.code) + '" data-ex="' + esc(r.ex) + '"><span class="r-name">' + esc(r.name) + '</span><span class="r-sub">' + esc(r.code) + '・大戶比率 ' + r.pctNow.toFixed(2) + '%（上週 ' + r.pctPrev.toFixed(2) + '%）・' + Fmt.signedInt(r.dLots) + ' 張</span><span class="r-val ' + cls + '">' + (r.dPp >= 0? '+': '') + r.dPp.toFixed(2) + 'pp</span></div>').join('') + '</div>';
 el.innerHTML = '<div class="two-col">' + col(up, '大戶持股增加', 'up') + col(down, '大戶持股減少', 'down') + '</div>' +
 '<div class="note">大戶 400 張以上・' + Fmt.dateSlash(D.rocToIso(S.holder.prevWeek)) + ' → ' + Fmt.dateSlash(D.rocToIso(S.holder.latestWeek)) +
-'・成交值前200＋自選・共比對 ' + compared + ' 檔' +
+'・成交值前150＋自選・共比對 ' + compared + ' 檔' +
 (excludedInScope? '・已排除股本異動 ' + excludedInScope + ' 檔（總股數週變動逾 20%）': '') +
 '・來源：' + esc(S.holder.source) + '</div>' +
 '<div style="display:flex;gap:8px;margin-top:8px"><button class="mini-btn" id="holder-more">' + (holderExpanded? '收合': '更多（Top 30）') + '</button>' +
@@ -4764,7 +4764,7 @@ const lines = [{ text: '大戶持股增加 Top 10', cls: 'head' }];
 up.slice(0, 10).forEach((r, i) => lines.push({ text: (i + 1) + '. ' + r.name + '（' + r.code + '）+' + r.dPp.toFixed(2) + 'pp・' + r.pctNow.toFixed(2) + '%', cls: 'up' }));
 lines.push({ text: '大戶持股減少 Top 10', cls: 'head' });
 down.slice(0, 10).forEach((r, i) => lines.push({ text: (i + 1) + '. ' + r.name + '（' + r.code + '）' + r.dPp.toFixed(2) + 'pp・' + r.pctNow.toFixed(2) + '%', cls: 'down' }));
-shareCardImage('本週大戶持股增減排行', Fmt.dateSlash(D.rocToIso(S.holder.prevWeek)) + ' → ' + Fmt.dateSlash(D.rocToIso(S.holder.latestWeek)) + '・400張以上・成交值前200＋自選',
+shareCardImage('本週大戶持股增減排行', Fmt.dateSlash(D.rocToIso(S.holder.prevWeek)) + ' → ' + Fmt.dateSlash(D.rocToIso(S.holder.latestWeek)) + '・400張以上・成交值前150＋自選',
 lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參考非投資建議');
 });
 }
@@ -5915,7 +5915,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.197（2026-12-29）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.198（2026-12-29）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

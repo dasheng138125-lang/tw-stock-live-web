@@ -13,10 +13,10 @@
   const TT = global.TaipeiTime;
 
   // Scan pool size: previous trading day's combined listed+OTC turnover
-  // Top200 (user 2026-12-21 12:42 掃描池擴大到前200; supersedes Top100).
+  // Top150 (user 2026-12-29 縮減前150; was Top200 2026-12-21 12:42 掃描池擴大到前200; supersedes Top100).
   // 卡位提醒 / penguin candidates / 大戶 scope / 每日精選 all draw from
   // this pool. Single source of truth — app.js reads D.POOL_SIZE.
-  const POOL_SIZE = 200;
+  const POOL_SIZE = 150;
 
   // ---------- tiny utils ----------
   const num = s => { if (s == null) return null; const v = parseFloat(String(s).replace(/,/g, '').trim()); return isNaN(v) ? null : v; };
@@ -408,7 +408,7 @@
   /** Pure pool selection: merge listed + OTC candidates, dedupe by code,
    * rank by previous-day turnover, take the top `size`. Exported for tests. */
   // Ranking display order (user 2026-12-21: 成交值｜分數｜漲幅 toggle).
-  // Pool membership is always turnover-Top200; the mode only reorders.
+  // Pool membership is always turnover-Top150; the mode only reorders.
   // scoreOf/pctOf return numbers or null; nulls sink to the bottom in
   // their original turnover order (stable), never a fake value.
   function sortRanking(rows, mode, scoreOf, pctOf) {
@@ -541,12 +541,12 @@
       .slice(0, size || POOL_SIZE);
   }
 
-  /** Turnover pool: previous trading day's combined listed+OTC Top200 by
+  /** Turnover pool: previous trading day's combined listed+OTC Top150 by
    * turnover (POOL_SIZE; user 2026-12-21 掃描池擴大到前200). Listed values
    * come from MI_INDEX (last completed day); OTC values from a Cnyes
    * turnover scan. Cached per basis
    * date; the cache records its pool size so a pre-expansion Top100 cache
-   * is never accepted as a Top200 pool. */
+   * is never accepted as a Top150 pool. */
   async function fetchTurnoverPool(onProgress) {
     const listedOf = entries => entries.filter(e => e.ex === 'tse' && e.tradeValue > 0)
       .sort((a, b) => b.tradeValue - a.tradeValue).slice(0, POOL_SIZE + 20)

@@ -94,7 +94,7 @@ export default {
           await env.WATCH_KV.put(key, JSON.stringify(list), { expirationTtl: 86400 });
           await reply(env, ev.replyToken, '✅已緊盯 ' + (name ? name + ' ' : '') + code +
             '\n盤中通知：有突破買→縮口賣/移動停利（突破後高-2%）；無突破買→回檔觀察/縮口賣（不通知移動停利）。' +
-            (name ? '' : '\n⚠️此代號不在今日掃描池（成交值前200），暫無訊號資料，通知以掃描池為準。') +
+            (name ? '' : '\n⚠️此代號不在今日掃描池（成交值前150），暫無訊號資料，通知以掃描池為準。') +
             '\n今日收盤自動解除；取消請回覆「取消' + code + '」。\n虛擬盯股・非下單・非投資建議');
         }
       } else {
