@@ -138,14 +138,26 @@ jobs:
             echo "push failed after retries" >&2
             return 1
           }
+          # Commit at most every 90s: ticks stay on the 30s boundary
+          # (LINE latency), but a push every 30s cancels the GitHub
+          # Pages build (~55s) before it can finish, freezing the
+          # published feed (2026-12-29 09:00 feed still live at
+          # 09:20). 90s leaves Pages room to deploy; feed stays
+          # <~4 min old end to end.
+          last_commit=0
           while [ "$(date +%s)" -lt "$end_epoch" ]; do
             echo "--- tick $(TZ=Asia/Taipei date '+%F %T') ---"
             node server/scan.mjs --tick || echo "tick exited non-zero (state still committed)"
-            commit_state || echo "commit/push failed this iteration"
+            now_s=$(date +%s)
+            if [ $((now_s - last_commit)) -ge 90 ]; then
+              if commit_state; then last_commit=$now_s;
+              else echo "commit/push failed this iteration"; fi
+            fi
             # Sleep to the next 30-second boundary (2026-12-28 LINE latency).
             now=$(date +%s); sleep_s=$((30 - now % 30))
             remain=$((end_epoch - now))
             if [ "$sleep_s" -gt "$remain" ]; then sleep_s=$remain; fi
             if [ "$sleep_s" -gt 0 ]; then sleep "$sleep_s"; fi
           done
+          commit_state || echo "final commit/push failed"
           echo "session $session done $(TZ=Asia/Taipei date '+%F %T')"
