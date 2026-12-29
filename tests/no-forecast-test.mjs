@@ -9,6 +9,6 @@ t('no forecast containers', !idx.includes('home-forecast') && !app.includes('det
 t('forecast.js not loaded', !idx.includes('js/forecast.js') && !sw.includes('js/forecast.js') && !fs.existsSync('js/forecast.js'));
 t('ledger workflow stopped', !fs.existsSync('.github/workflows/forecast-ledger.yml'));
 t('ledger history kept', fs.existsSync('data/forecast-ledger.json'));
-t('huazhiwan card kept', idx.includes('huazhiwan-card') && app.includes('花枝丸解盤'));
+t('huazhiwan card kept', idx.includes('huazhiwan-card') && app.includes('明日重點') && !app.includes('花枝丸解盤・'));
 t('heavy badge in topbar', idx.indexOf('id="heavy-bell"') > idx.indexOf('id="topbar"'));
 console.log(pass+'/'+(pass+fail)); process.exit(fail?1:0);

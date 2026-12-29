@@ -1566,7 +1566,7 @@
 
   // 明日預測 removed (user 2026-12-26: 用處不大，全部拿掉；帳本歷史保留、排程停用).
 
-  // 花枝丸解盤摘要 (user 2026-12-23): nightly YouTube summary card +
+  // 明日重點摘要 (user 2026-12-23; card renamed 2026-12-29, 花枝丸 name removed): nightly YouTube summary card +
   // key levels on index day-K. Data: data/huazhiwan.json (cron-updated).
   let _hzw = null, _hzwTried = false;
   function hzwLevels() { return (_hzw && _hzw.levels) || []; }
@@ -1586,7 +1586,7 @@
     const lv = (_hzw.levels || []).map(l =>
       '<div class="hzw-level"><b class="hzw-kw">關鍵價 ' + Fmt.price(l.price) + '</b> ' + hzwRich(l.label || '') +
       (l.note ? '・' + hzwRich(l.note) : '') + '</div>').join('');
-    el.innerHTML = '<div class="card-head"><h2>花枝丸解盤・' + esc(_hzw.scope || '明日重點') + '</h2>' +
+    el.innerHTML = '<div class="card-head"><h2>' + esc(_hzw.scope || '明日重點') + '</h2>' +
       '<span class="muted">' + esc(_hzw.date || '') + '</span></div>' +
       '<ul class="hzw-points">' + pts + '</ul>' + lv +
       '<div class="note"><a href="' + esc(_hzw.url || '#') + '" target="_blank" rel="noopener">原影片</a>・摘要僅供參考・非投資建議</div>';
@@ -5915,7 +5915,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.196（2026-12-29）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.197（2026-12-29）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
