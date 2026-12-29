@@ -9,4 +9,5 @@ c('2min bucket 120s',chart.includes('Math.floor((p.epochSec - start) / 120)')&&c
 c('MA5 of 2min closes line, no candles',chart.includes('data-2min-ma5-points')&&chart.includes('closes2.slice(-5)')&&!chart.includes('三分MA5'));
 c('legend 兩分MA5 purple',chart.includes("'兩分MA5'")&&chart.includes("ctx.strokeStyle = '#bc8cff'"));
 c('caption 紫線兩分MA5',app.includes('紫線為兩分MA5'));
+c('grab-buy marker 搶買',chart.includes('data-2min-grab-buy')&&chart.includes("fillText('搶買'"));
 console.log(p+' pass / '+f+' fail');process.exit(f?1:0);

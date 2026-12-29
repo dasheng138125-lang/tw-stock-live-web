@@ -1055,18 +1055,18 @@
     if (opts.show2MinK) {
       const closes2 = [];
       const byIdx = new Map();
-      for (const p of points) {
+      points.forEach((p, pi) => {
         const i = Math.floor((p.epochSec - start) / 120);
-        if (i >= 0) byIdx.set(i, p.close); // last close in bucket wins
-      }
+        if (i >= 0) byIdx.set(i, { close: p.close, vwap: vwapPts[pi] }); // last in bucket wins
+      });
       const lastEpoch = points[points.length - 1].epochSec;
       for (const i of [...byIdx.keys()].sort((a, b) => a - b)) {
         const endEpoch = start + (i + 1) * 120;
         if (endEpoch > lastEpoch + 1) continue; // bucket not closed yet
-        closes2.push(byIdx.get(i));
+        closes2.push(byIdx.get(i).close);
         if (closes2.length >= 5) {
           const ma5 = closes2.slice(-5).reduce((a, b) => a + b, 0) / 5;
-          ma2Pts.push({ endEpoch, ma5 });
+          ma2Pts.push({ endEpoch, ma5, vwap: byIdx.get(i).vwap, price: byIdx.get(i).close });
         }
       }
     }
@@ -1107,7 +1107,26 @@
       ctx.strokeStyle = '#bc8cff'; ctx.lineWidth = 1.1; ctx.beginPath();
       ma2Pts.forEach((b, i) => { const x = xOf(b.endEpoch), y = yOf(b.ma5); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
       ctx.stroke();
-    }
+      // 兩分搶買 marker (user 2026-12-30): first 2-min MA5 gap-long
+      // trigger (gap>=0.2% + both lines rising vs ~12min ago), same
+      // definition as 兩分預警; early-layout observation only.
+      let grab = null;
+      for (let i = 6; i < ma2Pts.length; i++) {
+        const b = ma2Pts[i], prev = ma2Pts[i - 6];
+        if (b.vwap > 0 && prev.vwap > 0 && (b.ma5 - b.vwap) / b.vwap >= 0.002 && b.ma5 > prev.ma5 && b.vwap > prev.vwap) { grab = b; break; }
+      }
+      canvas.setAttribute('data-2min-grab-buy', grab ? String(grab.endEpoch) : '');
+      if (grab) {
+        const gx = xOf(grab.endEpoch), gy = yOf(grab.price);
+        ctx.fillStyle = '#bc8cff'; ctx.beginPath(); ctx.arc(gx, gy, 3.5, 0, Math.PI * 2); ctx.fill();
+        ctx.font = 'bold 10px sans-serif';
+        const tw = ctx.measureText('搶買').width + 10;
+        const bx = Math.max(padL, Math.min(gx - tw / 2, w - padR - tw));
+        const by = Math.max(padT, gy - 22);
+        ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(bx, by, tw, 15, 4); else ctx.rect(bx, by, tw, 15); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.fillText('搶買', bx + 5, by + 11);
+      }
+    } else canvas.setAttribute('data-2min-grab-buy', '');
     // 移動停利線：ONLY for stocks with a 突破買 (user 2026-12-24/26
     // 「移動停利只會在有突破買之後才會開始計算」「只標有突破買的
     // 個股」). Penguin breakout-rule holdings use the ledger level
