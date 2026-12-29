@@ -119,6 +119,16 @@ check('expanded also newest-first (09:57 first, 09:24 last)', await page.evaluat
 check('收起 label mentions 最新 9 則', await page.evaluate(() =>
   document.querySelector('#heavy-more-btn').textContent.includes('最新 9 則')));
 
+// 全部知道了 must ack heavy rows (feed-sourced ids included).
+await page.click('#heavy-alerts-card .ack-all-btn');
+await page.waitForTimeout(800);
+check('全部知道了 acks all heavy rows', await page.evaluate(() =>
+  document.querySelectorAll('#heavy-alerts-box .unread-dot').length === 0 &&
+  ![...document.querySelectorAll('#heavy-alerts-box .heavy-row')].some(el => el.classList.contains('notif-unread'))),
+  await page.evaluate(() => document.querySelector('#heavy-alerts-box').textContent.slice(0,200)));
+check('bell unacked badge cleared after 全部知道了', await page.evaluate(() =>
+  !document.querySelector('#heavy-bell .hb-badge')));
+
 // Prev-day frozen feed: contributes nothing, merges nothing.
 feedMode = 'prevday';
 await page.evaluate(() => { localStorage.removeItem('twweb_signal_alerts'); localStorage.removeItem('twweb_notif_acks'); });
@@ -138,9 +148,9 @@ check('prev-day feed: nothing merged into stored list', await page.evaluate((y) 
 const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 const idx = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const app = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
-check('version v1.1.195 / SW v205 / app v169 synced', app.includes('網頁版 v1.1.195') &&
-  sw.includes('twstock-web-v205') && sw.includes('./js/app.js?v=169') && idx.includes('js/app.js?v=169') &&
-  sw.includes('./js/data.js?v=77') && idx.includes('js/data.js?v=77'));
+check('version v1.1.196 / SW v206 / app v170 synced', app.includes('網頁版 v1.1.196') &&
+  sw.includes('twstock-web-v206') && sw.includes('./js/app.js?v=170') && idx.includes('js/app.js?v=170') &&
+  sw.includes('./js/data.js?v=78') && idx.includes('js/data.js?v=78'));
 
 await browser.close();
 server.close();

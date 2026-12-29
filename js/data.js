@@ -110,7 +110,7 @@
       try { localStorage.setItem('twweb_' + key, JSON.stringify(value)); }
       catch (e) {
         try {
-          const keys = Object.keys(localStorage).filter(k => k.startsWith('twweb_bars_') || k.startsWith('twweb_usbars_'));
+          const keys = Object.keys(localStorage).filter(k => k.startsWith('twweb_bars_') || k.startsWith('twweb_usbars_') || k.startsWith('twweb_minutes_v2_'));
           keys.slice(0, Math.ceil(keys.length / 2)).forEach(k => localStorage.removeItem(k));
           localStorage.setItem('twweb_' + key, JSON.stringify(value));
         } catch (e2) { /* give up silently */ }
@@ -1033,8 +1033,11 @@
     if (!(opts && opts.force) && hit && Date.now() - hit.at < 60000) return hit.value;
     const now = nowSec();
     // 4-day window covers a normal weekend; widen once to 8 days (long
-    // holidays) when the first response has no usable session.
-    for (const days of [4, 8]) {
+    // holidays) when the first response has no usable session. A
+    // truncated today series after close (last point <13:30) also
+    // falls through to a narrower 2-day retry and keeps the longest.
+    let best = null;
+    for (const days of [4, 2, 8]) {
       const url = 'https://ws.api.cnyes.com/ws/api/v1/charting/history?symbol=' + symbol + '&resolution=1&from=' + (now - days * 86400) + '&to=' + now;
       try {
         const v = parseCnyesCharting(await fetchJson(url), prevClose);
@@ -1044,11 +1047,18 @@
         // kept yesterday's session (user report 2026-12-22 09:01).
         const lastPt = v && v.points.length ? v.points[v.points.length - 1] : null;
         if (v && (v.points.length >= 5 || (lastPt && TT.taipeiDateIso(lastPt.epochSec) === todayIso()))) {
-          minutesCache.set(symbol, { at: Date.now(), value: v });
-          return v;
+          if (!best || v.points.length > best.points.length) best = v;
+          const tp = TT.taipeiParts(now);
+          const afterClose = tp.h * 60 + tp.mi >= 13 * 60 + 30;
+          const truncatedToday = lastPt && TT.taipeiDateIso(lastPt.epochSec) === todayIso() &&
+            TT.hms(lastPt.epochSec).slice(0, 5) < '13:30' && !symbol.includes('TXF');
+          if (afterClose && truncatedToday && days !== 8) continue;
+          minutesCache.set(symbol, { at: Date.now(), value: best });
+          return best;
         }
       } catch (e) { /* fall through to wider window / stale hit */ }
     }
+    if (best) { minutesCache.set(symbol, { at: Date.now(), value: best }); return best; }
     return hit ? hit.value : null;
   }
   function fetchTwMinutes(code, ex, prevClose, opts) {

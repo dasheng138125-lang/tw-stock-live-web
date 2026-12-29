@@ -242,6 +242,18 @@
     return { points: sess, start, dateIso: TT.taipeiDateIso(last.epochSec), sessionMinutes, night };
   }
   function hmOf(epochSec) { return TT.hms(epochSec).slice(0, 5); }
+  // Merge fetched + stored minute points by epoch. Rendering must use
+  // this, NOT MinuteStore.latest() alone: if the LS save silently
+  // fails (quota full of other stocks' minutes), latest() returns the
+  // old truncated series forever and the chart stays stuck at e.g.
+  // 12:33 after close even though the fetch returned 13:30
+  // (user 2026-12-29, t00 + o00 both stuck).
+  function mergeMinutePoints(a, b) {
+    const m = new Map();
+    for (const p of (a || [])) if (p && isFinite(p.epochSec)) m.set(p.epochSec, p);
+    for (const p of (b || [])) if (p && isFinite(p.epochSec)) m.set(p.epochSec, p);
+    return [...m.values()].sort((x, y) => x.epochSec - y.epochSec);
+  }
   // Is today's day-session minute series complete (reached 13:30)?
   // Used to keep refreshing an open detail chart after close until
   // the closing points land, instead of freezing at whatever time
@@ -260,7 +272,7 @@
   // refresh while in session, or after close until today's series
   // is complete (post-close catch-up), then stop.
   function armDetailMinutesRefresh(code, loadFn, getStored, opts) {
-    let lastAt = Date.now();
+    let lastAt = Date.now() - 40000; // first tick force-refreshes soon after open
     S.detailMinutesRefresh = () => {
       if (!S.detail || S.detail.code !== code) return;
       if (Date.now() - lastAt < 45000) return;
@@ -1239,7 +1251,32 @@
     cache[key] = { date: D.todayIso(), price: q.price, change: q.change, changePct: q.changePct };
     D.LS.set('txf_sessions_v1', cache);
   }
+  // Night-close tile must not depend on the page having been open
+  // during the night session: cache.night otherwise stays at whatever
+  // old price was last seen (user 2026-12-29: 37,694 shown, actual
+  // night close 38,627). Derive it from TXF minute points instead.
+  let txfNightFetchAt = 0;
+  function refreshTxfNightFromMinutes() {
+    if (txfSession() === '電子盤（夜盤）') return; // live quote covers it
+    if (Date.now() - txfNightFetchAt < 5 * 60 * 1000) return;
+    txfNightFetchAt = Date.now();
+    D.fetchTxfMinutes(S.txf ? S.txf.prevSettlement : null).then(m => {
+      if (!m || !m.points.length) return;
+      const nightPts = m.points.filter(p => { const hm = hmOf(p.epochSec); return hm >= '15:00' || hm <= '05:00'; });
+      if (!nightPts.length) return;
+      const last = nightPts[nightPts.length - 1];
+      const cache = D.LS.get('txf_sessions_v1', {}) || {};
+      if (cache.night && cache.night.epochSec && cache.night.epochSec >= last.epochSec) return;
+      const prev = S.txf && S.txf.prevSettlement;
+      cache.night = { date: TT.taipeiDateIso(last.epochSec), epochSec: last.epochSec, price: last.close,
+        change: prev != null ? last.close - prev : null,
+        changePct: prev ? (last.close - prev) / prev * 100 : null };
+      D.LS.set('txf_sessions_v1', cache);
+      renderTiles();
+    }).catch(() => {});
+  }
   function renderTiles() {
+    refreshTxfNightFromMinutes();
     const t00 = quoteOf('t00'), o00 = quoteOf('o00');
     const nowT = TT.hms(D.nowSec());
     const sess = txfSession();
@@ -3490,6 +3527,9 @@ updatePenguinBadge();
 function ackAllNotifs() {
 const set = new Set(notifAcks().ids);
 signalAlertsState().list.forEach(a => set.add(sigNotifId(a)));
+// Heavy list is mostly feed records not in the local list — ack those
+// too, else 加重「全部知道了」appears to do nothing (user 2026-12-29).
+try { heavyAlerts().forEach(a => set.add(sigNotifId(a))); } catch (e) {}
 const alerts = LS.get('alerts', { date: D.todayIso(), list: [] });
 (alerts.list || []).forEach(a => set.add(alertNotifId(a, alerts.date)));
 (S.alertsToday || []).forEach(a => set.add(alertNotifId(a)));
@@ -3526,7 +3566,9 @@ function updatePenguinBadge() {
 const unseen = unackedNotifCount();
 try { renderHeavyAlerts(); } catch (e) {}
 updateTitleBadge(unseen);
-document.querySelectorAll('.ack-all-btn').forEach(b => { b.style.display = unseen > 0 ? '' : 'none'; });
+let heavyUnacked = 0;
+try { heavyUnacked = heavyAlerts().filter(a => !a.heavySuppress && !a.replay && !sigAcked(a)).length; } catch (e) {}
+document.querySelectorAll('.ack-all-btn').forEach(b => { b.style.display = (unseen > 0 || heavyUnacked > 0) ? '' : 'none'; });
 const tab = document.querySelector('.tab-penguin');
 if (!tab) return;
 let badge = tab.querySelector('.tab-badge');
@@ -5560,8 +5602,8 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
         }
         MinuteStore.save(code, m.points);
         const latest = MinuteStore.latest(code);
-        if (latest) renderIndexMinutes(latest.points, latest.dateIso);
-        else renderIndexMinutes(m.points, sessionWindow(m.points).dateIso);
+        const merged = mergeMinutePoints(latest && latest.points, m.points);
+        renderIndexMinutes(merged, sessionWindow(merged).dateIso);
       }).catch(() => {
         if (!MinuteStore.latest(code)) {
           const n1 = $('minutes-note'); if (n1) n1.textContent = '分時資料暫時無法取得';
@@ -5686,7 +5728,8 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
           return;
         }
         MinuteStore.save('txf', m.points);
-        const latest = MinuteStore.latestMerged('txf');
+        const latest0 = MinuteStore.latestMerged('txf');
+        const latest = { points: mergeMinutePoints(latest0 && latest0.points, m.points), dateIso: sessionWindow(m.points, { txf: true }).dateIso };
         if (latest) renderTxfMinutes(latest.points, latest.dateIso);
         else renderTxfMinutes(m.points, sessionWindow(m.points).dateIso);
       }).catch(() => {
@@ -5872,7 +5915,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.195（2026-12-29）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.196（2026-12-29）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

@@ -51,6 +51,12 @@ await page.route(/^https?:\/\//, async (route) => {
   const u = route.request().url();
   if (u.startsWith(ORIGIN)) { await route.continue(); return; }
   if (u.includes('charting/history')) {
+    if (u.includes('TXF')) { // night session ending 05:00 today at 38627
+      const t=[],o=[],h=[],l=[],c=[],v=[];
+      for (let m=900;m<1440;m+=30){const px=37694+(m-900)*1.7;t.push(epochOf(today,m)-86400);o.push(px);h.push(px+1);l.push(px-1);c.push(px);v.push(100);}
+      for (let m=0;m<=300;m+=30){const px=38500+m*0.423;t.push(epochOf(today,m));o.push(px);h.push(px+1);l.push(px-1);c.push(m===300?38627:px);v.push(100);}
+      await route.fulfill({contentType:'application/json',body:JSON.stringify({data:{t,o,h,l,c,v}})}); return;
+    }
     const base = u.includes('OTC01') ? 290 : 38000;
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify(series(chartEnd, base)) });
     return;
@@ -94,6 +100,29 @@ await page.click('#index-tiles .tile[data-open="o00"]');
 await page.waitForFunction(() => (document.getElementById('minutes-note') || {}).textContent?.includes('13:30'), null, { timeout: 15000 });
 note = await page.textContent('#minutes-note');
 check('o00 detail reaches 13:30', note.includes('資料至 13:30'), note);
+
+// LS save failure (quota): stored truncated 12:33, fetch full -> merged render 13:30
+chartEnd = 810;
+await page.evaluate(({today, epochOfSrc}) => {
+  const epochOf = eval(epochOfSrc); const arr=[];
+  for (let m=540;m<=753;m++){const px=38000+(m-540)*0.5;arr.push([epochOf(today,m),px,px+1,px-1,px,1000]);}
+  localStorage.setItem('twweb_minutes_v2_t00', JSON.stringify({days:{[today]:arr}}));
+  const orig = Storage.prototype.setItem;
+  Storage.prototype.setItem = function(k,v){ if (String(k).includes('minutes_v2')) throw new Error('quota'); return orig.call(this,k,v); };
+}, {today, epochOfSrc: epochOf.toString()});
+await page.click('#d-back'); await page.waitForTimeout(500);
+await page.click('#index-tiles .tile[data-open="t00"]');
+await page.waitForFunction(() => (document.getElementById('minutes-note')||{}).textContent?.includes('13:30'), null, {timeout:15000}).catch(()=>{});
+note = await page.textContent('#minutes-note');
+check('t00 LS-save-failure still renders fetched 13:30', note.includes('資料至 13:30'), note);
+
+// Night tile: old cached 37694 must heal from TXF minutes to 38627
+await page.evaluate(() => {
+  localStorage.setItem('twweb_txf_sessions_v1', JSON.stringify({night:{date:'2020-01-01',price:37694,change:-289,changePct:-0.76}}));
+});
+await page.click('#d-back'); await page.waitForTimeout(4000);
+const tiles = await page.textContent('#index-tiles');
+check('night tile heals to 38,627', tiles.includes('38,627'), tiles.slice(0,300));
 
 await browser.close();
 server.close();
