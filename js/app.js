@@ -82,6 +82,7 @@
     judge: null,               // {result, price}
     paper: null,
     alertsToday: [],
+    feed: null,
     booted: false
   };
   // Trimmed 2026-12-23 (user: 「美股自選抓太多，留跟台灣供應鏈比較相關的十隻就好」):
@@ -2378,7 +2379,7 @@
     // (merge updates in memory only) must still see the full replay
     // list (user 2026-12-25 02:06 section empty despite 68 in feed).
     const byId = new Map();
-    const heavyOk = a => window.IntradaySignals.isHeavyEligible(a, a.industry || ((S.feed.signalsByCode || {})[a.code] || {}).industry || S.industryMap[a.code] || null);
+    const heavyOk = a => window.IntradaySignals.isHeavyEligible(a, a.industry || (((S.feed && S.feed.signalsByCode) || {})[a.code] || {}).industry || S.industryMap[a.code] || null);
     if (feedDisplay() && S.feed.date === today && S.feed.signalsByCode) {
       const replayDay = false;
       for (const code of Object.keys(S.feed.signalsByCode)) {
@@ -3262,7 +3263,7 @@ function applyFeed() {
 // Codes in scope but absent from the feed fall back to local replay
 // (scanIntradaySignals skips feed-covered codes when fresh).
 function signalsFromFeed() {
-  if (!feedDisplay() || !window.IntradaySignals) return [];
+  if (!feedDisplay() || !S.feed.signalsByCode || !window.IntradaySignals) return [];
   // Never merge a prev-day feed into today's stored list (2026-12-29
   // root cause): after 09:00 sessionIso flips to today while a frozen
   // feed still carries yesterday; merging stamped yesterday's signals
@@ -3364,7 +3365,7 @@ const replayed = [];
 for (const code of gate.tech) {
 // Feed-covered codes are handled by signalsFromFeed (shared result);
 // local replay only fills scope codes the server pool does not carry.
-if (feedFresh() && S.feed.signalsByCode[code]) continue;
+if (feedFresh() && S.feed.signalsByCode && S.feed.signalsByCode[code]) continue;
 const meta = scope.get(code);
 const q = quoteOf(code);
 if (!q || q.prevClose == null) continue;
@@ -3477,7 +3478,7 @@ async function tightSnapshot(code, withMinutes) {
   // Server sync: pool stocks evaluate from the shared feed snapshot
   // (same signals/bars5/score on every device); codes outside the
   // server pool fall back to the local path below.
-  if (feedDisplay() && S.feed.signalsByCode[String(code).toUpperCase()]) {
+  if (feedDisplay() && S.feed.signalsByCode && S.feed.signalsByCode[String(code).toUpperCase()]) {
     const f = S.feed.signalsByCode[String(code).toUpperCase()];
     return { code, price: f.price, prevClose: f.prevClose, score: f.score,
       pattern: f.pattern || '', ma10Price: f.ma10Price,
@@ -6048,7 +6049,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.208（2026-12-30）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.209（2026-12-30）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
