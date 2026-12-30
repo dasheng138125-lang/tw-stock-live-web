@@ -1948,6 +1948,7 @@
   // 兩分預警 — observation only; breakout/heavy/LINE stay 4-min.
   function gap2WarnOn() { return false; }
   function mainBuyOn() { return LS.get('gap_main_buy', false) === true; }
+  function volUpOn() { return LS.get('gap_vol_up', false) === true; } // 今日預估量增>昨日
   function insti3dNet(code){const ser=D.cachedInstiSeries(code);if(!ser||ser.length<3)return null;return ser.slice(-3).reduce((a,x)=>a+(x.totalLots||0),0);}
   let mainBuyLoading=false;
   async function ensureMainBuyData(rows){if(mainBuyLoading)return;mainBuyLoading=true;try{const dates=(S.indexBars||[]).slice(-10).map(b=>b.date);const missing=rows.filter(x=>insti3dNet(x.r.code)==null);for(let i=0;i<missing.length;i+=6){await Promise.all(missing.slice(i,i+6).map(x=>D.fetchInstiSeries(x.r.code,x.r.ex,dates).catch(()=>null)));}if(mainBuyOn()&&S.rankMode==='gapLong')renderRanking();}finally{mainBuyLoading=false;}}
@@ -2191,6 +2192,7 @@
         }
       }
       if(isLong&&mainBuyOn()){ensureMainBuyData(list);list=list.filter(x=>{const n=insti3dNet(x.r.code);return n!=null&&n>0;});}
+      if(isLong&&volUpOn()){list=list.filter(x=>{const v=feedProjectedVolumeRatioOf(x.r.code);return v!=null&&v>1;});}
       // Ascending |gap| top 50 by default; the rest (already-wide gaps,
       // e.g. 信邦 +3.55% ranked last 2026-12-24) sit behind 更多 so a
       // stock the user is watching is never unreachable.
@@ -2202,7 +2204,7 @@
         ? '<button class="mini-btn gap-more-btn" id="gap-more-btn">' +
           (S.gapShowAll ? '收合（只看前 50）' : '更多（還有 ' + (list.length - 50) + ' 檔・開口較大）') + '</button>'
         : '';
-      gapHeadHtml='<div class="gap-section-head '+(isLong?'up':'down')+'">'+(isLong?'開口多 '+list.length+' 檔 <button class="mini-btn" id="main-buy-toggle">主力買：'+(mainBuyOn()?'開':'關')+'</button>':'開口空 '+list.length+' 檔')+(isLong?HOLD_LEGEND_HTML:'')+'</div>';
+      gapHeadHtml='<div class="gap-section-head '+(isLong?'up':'down')+'">'+(isLong?'開口多 '+list.length+' 檔 <button class="mini-btn" id="main-buy-toggle">主力買：'+(mainBuyOn()?'開':'關')+'</button> <button class="mini-btn" id="vol-up-toggle">量增：'+(volUpOn()?'開':'關')+'</button>':'開口空 '+list.length+' 檔')+(isLong?HOLD_LEGEND_HTML:'')+'</div>';
       if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, gapByCode))) {
         el.innerHTML = gapHeadHtml +
           (list.length
@@ -2222,6 +2224,8 @@
       if (gapMoreBtn) gapMoreBtn.onclick = () => { S.gapShowAll = !S.gapShowAll; renderRanking(); };
       const mbBtn = el.querySelector('#main-buy-toggle');
       if (mbBtn) mbBtn.onclick = () => { LS.set('gap_main_buy', !mainBuyOn()); renderRanking(); };
+      const vuBtn = el.querySelector('#vol-up-toggle');
+      if (vuBtn) vuBtn.onclick = () => { LS.set('gap_vol_up', !volUpOn()); renderRanking(); };
     } else {
       ordered = rankingOrdered();
       if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, null))) {
@@ -6022,7 +6026,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.210（2026-12-30）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.211（2026-12-30）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
