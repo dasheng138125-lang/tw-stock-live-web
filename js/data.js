@@ -1176,6 +1176,11 @@
     ls[isoDate] = exp;
     LS.set('t86_neg_v1', ls);
   }
+  function clearT86Negative(isoDates) {
+    const ls = LS.get('t86_neg_v1', null) || {};
+    for (const d of isoDates || []) { t86Negative.delete(d); delete ls[d]; }
+    LS.set('t86_neg_v1', ls);
+  }
   async function fetchT86Day(isoDate) {
     if (t86DayCache.has(isoDate)) return t86DayCache.get(isoDate);
     if (t86NegHit(isoDate)) return null;
@@ -2169,7 +2174,7 @@
     POOL_SIZE, buildTurnoverPool, sortRanking, gapPctOfBars, gapSlopeRisingOfBars, GAP_SLOPE_LOOKBACK, gapRankings, normalizeFeed,
     GAP_RANK_MIN_PCT, GAP_SWEET_MIN_PCT, GAP_SWEET_MAX_PCT, GAP_LONG_MIN_VOLUME_RATIO, GAP_LONG_EXCLUDED_INDUSTRY,
     fetchNameIndex, fetchTurnoverPool, nameIndexAcceptable, nameIndexCoverage,
-    parseFinmindBars, fetchT86Day, t86NegHit, loadOtcSnapIndex,
+    parseFinmindBars, fetchT86Day, t86NegHit, clearT86Negative, loadOtcSnapIndex,
     loadSectors, sectorUniverse, loadIndustryMap,
     fetchBars, cachedBars, fetchPrevDayVolumeLots, fetchIndexBars, cachedIndexBars, snapshotIndexBars, mergeBars, expectedLastBarDate, expectedInstiDate,
     fetchMinutes, fetchTwMinutes, fetchTaiexMinutes, fetchOtcMinutes, fetchTxfMinutes, fetchTxfQuote, txfTileQuotes, txfQuoteSession, fetchOtcIndexBars,

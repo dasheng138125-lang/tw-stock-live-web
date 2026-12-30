@@ -1949,9 +1949,9 @@
   function gap2WarnOn() { return false; }
   function mainBuyOn() { return LS.get('gap_main_buy', false) === true; }
   function volUpOn() { return LS.get('gap_vol_up', false) === true; } // 今日預估量增>昨日
-  function insti3dNet(code){const ser=D.cachedInstiSeries(code);if(!ser||ser.length<3)return null;return ser.slice(-3).reduce((a,x)=>a+(x.totalLots||0),0);}
-  let mainBuyLoading=false;
-  async function ensureMainBuyData(rows){if(mainBuyLoading)return;mainBuyLoading=true;try{const dates=(S.indexBars||[]).slice(-10).map(b=>b.date);const missing=rows.filter(x=>insti3dNet(x.r.code)==null);for(let i=0;i<missing.length;i+=6){await Promise.all(missing.slice(i,i+6).map(x=>D.fetchInstiSeries(x.r.code,x.r.ex,dates).catch(()=>null)));}if(mainBuyOn()&&S.rankMode==='gapLong')renderRanking();}finally{mainBuyLoading=false;}}
+  function insti3dNet(code){const ser=D.cachedInstiSeries(code);if(!ser||ser.length<3)return null;const exp=D.expectedInstiDate?D.expectedInstiDate():null;if(exp&&ser[ser.length-1].date<exp)return null;return ser.slice(-3).reduce((a,x)=>a+(x.totalLots||0),0);}
+  let mainBuyLoading=false; const mainBuyNegCleared=new Set(); const mainBuyAttempted=new Set();
+  async function ensureMainBuyData(rows){if(mainBuyLoading)return;const missing=rows.filter(x=>insti3dNet(x.r.code)==null&&!mainBuyAttempted.has(String(x.r.code)));if(!missing.length)return;missing.forEach(x=>mainBuyAttempted.add(String(x.r.code)));mainBuyLoading=true;try{const dates=(S.indexBars||[]).slice(-4).map(b=>b.date);const toClear=dates.filter(d=>!mainBuyNegCleared.has(d));toClear.forEach(d=>mainBuyNegCleared.add(d));if(toClear.length&&D.clearT86Negative)D.clearT86Negative(toClear);for(let pass=0;pass<2;pass++){const todo=pass?missing.filter(x=>x.r.ex!=='otc'&&insti3dNet(x.r.code)==null):missing;if(!todo.length)break;if(pass){await new Promise(r=>setTimeout(r,3000));if(D.clearT86Negative)D.clearT86Negative(dates);}for(let i=0;i<todo.length;i+=3){await Promise.all(todo.slice(i,i+3).map(x=>D.fetchInstiSeries(x.r.code,x.r.ex,dates).catch(()=>null)));}}}finally{mainBuyLoading=false;if(mainBuyOn()&&S.rankMode==='gapLong')renderRanking();}}
   function feedGap2Of(code) {
     if (!feedDisplay() || !S.feed.signalsByCode) return null;
     const e = S.feed.signalsByCode[String(code).toUpperCase()];
@@ -2209,7 +2209,7 @@
         el.innerHTML = gapHeadHtml +
           (list.length
             ? list.slice(0, gapLimit).map((x, i) => stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, { gapPct: x.gap, hold: isLong, badgeHtml: isLong ? (feedEarlyBuyOf(x.r.code) ? '<span class="flip-badge">搶買・1分</span>' : breakoutStreakFor(x.r.code) != null ? breakoutBadgeHtml(breakoutStreakFor(x.r.code)) : (feedFlipOf(x.r.code) ? '<span class="flip-badge">翻多</span>' : (feedEarlyGapOf(x.r.code) ? '<span class="flip-badge">1分開口</span>' : ''))) : '' })).join('') + gapMoreHtml
-            : '<div class="loading">目前無符合股票</div>');
+            : '<div class="loading">'+(isLong&&mainBuyOn()&&mainBuyLoading?'主力買資料載入中…':'目前無符合股票')+'</div>');
         bindStockRows(el, ordered);
         paintDayCandles(el);
         MiniDaily.refresh(el);
@@ -6026,7 +6026,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.211（2026-12-30）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.212（2026-12-30）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
