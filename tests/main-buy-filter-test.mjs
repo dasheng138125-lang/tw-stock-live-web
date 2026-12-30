@@ -1,0 +1,10 @@
+import fs from 'fs';
+const app=fs.readFileSync('js/app.js','utf8'); let n=0;
+const ok=(c,m)=>{if(!c)throw new Error(m);n++};
+ok(app.includes('id="main-buy-toggle"')&&app.includes('主力買：'),'toggle present');
+ok(!app.includes('gap2-toggle')&&!app.includes('兩分預警：'),'gap2 switch removed');
+ok(!app.includes('量縮逾30%已排除'),'circled explanation removed');
+ok(app.includes("LS.get('gap_main_buy', false)"),'default off');
+ok(app.includes('ser.slice(-3)')&&app.includes('n > 0'),'3d net buy filter');
+ok(app.includes('ensureMainBuyData'),'loads insti data');
+console.log(`main-buy-filter ${n}/${n} PASS`);

@@ -1946,7 +1946,11 @@
   // the noisier 2-min signal), user toggles. When on, stocks whose
   // 2-min MA5 gap qualifies but 4-min not yet list in 開口多 marked
   // 兩分預警 — observation only; breakout/heavy/LINE stay 4-min.
-  function gap2WarnOn() { return LS.get('gap2_warn', false) === true; }
+  function gap2WarnOn() { return false; }
+  function mainBuyOn() { return LS.get('gap_main_buy', false) === true; }
+  function insti3dNet(code){const ser=D.cachedInstiSeries(code);if(!ser||ser.length<3)return null;return ser.slice(-3).reduce((a,x)=>a+(x.totalLots||0),0);}
+  let mainBuyLoading=false;
+  async function ensureMainBuyData(rows){if(mainBuyLoading)return;mainBuyLoading=true;try{const dates=(S.indexBars||[]).slice(-10).map(b=>b.date);const missing=rows.filter(x=>insti3dNet(x.r.code)==null);for(let i=0;i<missing.length;i+=6){await Promise.all(missing.slice(i,i+6).map(x=>D.fetchInstiSeries(x.r.code,x.r.ex,dates).catch(()=>null)));}if(mainBuyOn()&&S.rankMode==='gapLong')renderRanking();}finally{mainBuyLoading=false;}}
   function feedGap2Of(code) {
     if (!feedDisplay() || !S.feed.signalsByCode) return null;
     const e = S.feed.signalsByCode[String(code).toUpperCase()];
@@ -2180,23 +2184,13 @@
           if (!sig) return;
           extra.push({ r, i, gap: feedGapPctOf(r.code), earlyBuy: sig });
         });
-        // 2-min early-layout warning rows (default off)
-        let gap2Count = 0;
-        if (gap2WarnOn()) {
-          S.ranking.forEach((r, i) => {
-            if (inList.has(String(r.code)) || extra.some(x => String(x.r.code) === String(r.code))) return;
-            if (!isGap2Warn(r.code)) return;
-            extra.push({ r, i, gap: feedGap2Of(r.code).gapPct, gap2Warn: true });
-            gap2Count++;
-          });
-        }
-        earlyBuyCount = extra.length;
-        S._gap2Count = gap2Count;
+        S._gap2Count=0;
         if (extra.length) {
           list = list.concat(extra).sort((a, b) =>
             ((a.gap == null ? 99 : Math.abs(a.gap)) - (b.gap == null ? 99 : Math.abs(b.gap))) || (a.i - b.i));
         }
       }
+      if(isLong&&mainBuyOn()){ensureMainBuyData(list);list=list.filter(x=>{const n=insti3dNet(x.r.code);return n!=null&&n>0;});}
       // Ascending |gap| top 50 by default; the rest (already-wide gaps,
       // e.g. 信邦 +3.55% ranked last 2026-12-24) sit behind 更多 so a
       // stock the user is watching is never unreachable.
@@ -2208,33 +2202,12 @@
         ? '<button class="mini-btn gap-more-btn" id="gap-more-btn">' +
           (S.gapShowAll ? '收合（只看前 50）' : '更多（還有 ' + (list.length - 50) + ' 檔・開口較大）') + '</button>'
         : '';
-      gapHeadHtml = '<div class="gap-section-head ' + (isLong ? 'up' : 'down') + '">' +
-        (isLong ? '多方開口' : '空方開口') + '（' + list.length + ' 檔・開口由小到大' +
-        (isLong && gr.excludedLongVolume
-          ? '・量縮逾30%已排除 ' + gr.excludedLongVolume + ' 檔' : '') +
-        (isLong && gr.excludedLongFinancial
-          ? '・金融股已排除 ' + gr.excludedLongFinancial + ' 檔' : '') +
-        (isLong && gr.excludedLongEtf
-          ? '・ETF已排除 ' + gr.excludedLongEtf + ' 檔' : '') +
-        (isLong && gr.excludedLongSlope
-          ? '・兩線未往上已排除 ' + gr.excludedLongSlope + ' 檔' : '') +
-        (earlyBuyCount ? '・含搶買/預警 ' + earlyBuyCount + ' 檔' : '') + (isLong ? ' <button class="mini-btn" id="gap2-toggle">兩分預警：' + (gap2WarnOn() ? '開' : '關') + '</button>' : '') +
-        (isLong && taipeiNowMinutes() < 9 * 60 + 24 && S.feed && S.feed.date === D.todayIso()
-          ? '・09:24前1分K開口' : '') + '）' +
-        (isLong ? HOLD_LEGEND_HTML : '') + '</div>';
+      gapHeadHtml='<div class="gap-section-head '+(isLong?'up':'down')+'">'+(isLong?'開口多 '+list.length+' 檔 <button class="mini-btn" id="main-buy-toggle">主力買：'+(mainBuyOn()?'開':'關')+'</button>':'開口空 '+list.length+' 檔')+(isLong?HOLD_LEGEND_HTML:'')+'</div>';
       if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, gapByCode))) {
         el.innerHTML = gapHeadHtml +
           (list.length
-            ? list.slice(0, gapLimit).map((x, i) => stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, { gapPct: x.gap, hold: isLong, badgeHtml: isLong ? (feedEarlyBuyOf(x.r.code) ? '<span class="flip-badge">搶買・1分</span>' : breakoutStreakFor(x.r.code) != null ? breakoutBadgeHtml(breakoutStreakFor(x.r.code)) : (feedFlipOf(x.r.code) ? '<span class="flip-badge">翻多</span>' : (x.gap2Warn ? '<span class="flip-badge">兩分預警</span>' : feedEarlyGapOf(x.r.code) ? '<span class="flip-badge">1分開口</span>' : ''))) : '' })).join('') + gapMoreHtml
-            : '<div class="loading">目前無符合（開口 ≥0.2%' +
-              (isLong && gr.excludedLongVolume
-                ? '・量縮逾30%已排除 ' + gr.excludedLongVolume + ' 檔' : '') +
-              (isLong && gr.excludedLongFinancial
-                ? '・金融股已排除 ' + gr.excludedLongFinancial + ' 檔' : '') +
-              (isLong && gr.excludedLongEtf
-                ? '・ETF已排除 ' + gr.excludedLongEtf + ' 檔' : '') +
-              (isLong && gr.excludedLongSlope
-                ? '・兩線未往上已排除 ' + gr.excludedLongSlope + ' 檔' : '') + '）的股票</div>');
+            ? list.slice(0, gapLimit).map((x, i) => stockRowHtml(x.r.code, x.r.name, x.r.ex, i + 1, { gapPct: x.gap, hold: isLong, badgeHtml: isLong ? (feedEarlyBuyOf(x.r.code) ? '<span class="flip-badge">搶買・1分</span>' : breakoutStreakFor(x.r.code) != null ? breakoutBadgeHtml(breakoutStreakFor(x.r.code)) : (feedFlipOf(x.r.code) ? '<span class="flip-badge">翻多</span>' : (feedEarlyGapOf(x.r.code) ? '<span class="flip-badge">1分開口</span>' : ''))) : '' })).join('') + gapMoreHtml
+            : '<div class="loading">目前無符合股票</div>');
         bindStockRows(el, ordered);
         paintDayCandles(el);
         MiniDaily.refresh(el);
@@ -2247,8 +2220,8 @@
       }
       const gapMoreBtn = el.querySelector('#gap-more-btn');
       if (gapMoreBtn) gapMoreBtn.onclick = () => { S.gapShowAll = !S.gapShowAll; renderRanking(); };
-      const g2btn = el.querySelector('#gap2-toggle');
-      if (g2btn) g2btn.onclick = () => { LS.set('gap2_warn', !gap2WarnOn()); renderRanking(); };
+      const mbBtn = el.querySelector('#main-buy-toggle');
+      if (mbBtn) mbBtn.onclick = () => { LS.set('gap_main_buy', !mainBuyOn()); renderRanking(); };
     } else {
       ordered = rankingOrdered();
       if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, null))) {
@@ -6049,7 +6022,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.209（2026-12-30）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.210（2026-12-30）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
