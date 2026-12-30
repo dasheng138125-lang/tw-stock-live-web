@@ -816,6 +816,11 @@
     if (S.indexBars.length) return S.indexBars[S.indexBars.length - 1].date;
     return D.todayIso();
   }
+  function feedScoreOf(code) {
+    if (!S.feed || !Array.isArray(S.feed.pool)) return null;
+    const hit = S.feed.pool.find(x => String(x.code).toUpperCase() === String(code).toUpperCase());
+    return hit && isFinite(hit.score) ? hit.score : null;
+  }
   function scoreBadgeHtml(code) {
     const key = String(code).toUpperCase();
     const c = S.computed.get(key);
@@ -824,6 +829,8 @@
     if (S.scoreFailed.has(key)) return '<span class="score-badge na">資料不足</span>';
     const ch = ScoreCache.get(code, expectedDataDate(code));
     if (ch) return '<span class="score-badge ' + scoreBadgeClass(ch.score.total) + '">' + ch.score.total + '</span>';
+    const fs = feedScoreOf(code);
+    if (fs != null) return '<span class="score-badge ' + scoreBadgeClass(fs) + '">' + fs + '</span>';
     return '<span class="score-badge pending">…</span>';
   }
   // Numeric score for ranking order: computed (needs >=25 bars, same bar
@@ -833,7 +840,7 @@
     if (c && c.liveBars.length >= 25) return c.score.total;
     if (c) return null;
     const ch = ScoreCache.get(code, expectedDataDate(code));
-    return ch ? ch.score.total : null;
+    return ch ? ch.score.total : feedScoreOf(code);
   }
   // Low-R:R marker (user 2026-12-21 17:14 ranking; 17:27 watchlist):
   // ranking rows and watchlist tiles flag stocks whose current
@@ -919,7 +926,7 @@
     if (S.computed.has(key)) return true;
     if (S.scoreFailed.has(key)) return true;
     if (S.scoreCached.has(key)) return true;
-    return !!ScoreCache.get(code, expectedDataDate(code));
+    return !!ScoreCache.get(code, expectedDataDate(code)) || feedScoreOf(code) != null;
   }
   function updateRankingProgress() {
     if (!S.ranking.length) return 0;
@@ -2020,7 +2027,7 @@
   const BREAKOUT_MIN_VOLUME_RATIO = 0.9;
   function breakoutList() {
     const empty = { list: [], excludedVolume: 0, excludedFinancialEtf: 0, excludedFlip: 0, excludedStrict: 0, total: 0 };
-    if (!feedDisplay() || !S.feed.signalsByCode) return empty;
+    if (!S.feed || !S.feed.signalsByCode || !(feedDisplay() || S.feed.date === D.todayIso())) return empty;
     const out = [];
     let excludedVolume = 0, excludedFinancialEtf = 0, excludedFlip = 0, excludedStrict = 0, total = 0;
     // Scope = the feed scan pool (signals source), not the live
@@ -2123,7 +2130,7 @@
     const el = $('ranking-list');
     // Breakout ranking is feed-pool based; it must render even when
     // live quotes (S.ranking) are partial/unavailable on weekends.
-    if (!S.ranking.length && !(S.rankMode === 'strong' && feedDisplay() && S.feed.pool && S.feed.pool.length)) {
+    if (!S.ranking.length && !(S.rankMode === 'strong' && S.feed && (feedDisplay() || S.feed.date === D.todayIso()) && S.feed.pool && S.feed.pool.length)) {
       el.innerHTML = S.booted
         ? '<div class="loading">排行暫時無法取得（請按右上重新整理）</div>'
         : '<div class="loading">排行載入中…</div>';
@@ -2136,7 +2143,7 @@
       ordered = list.map(x => x.r);
       gapByCode = {};
       list.forEach(x => { if (x.gap != null) gapByCode[x.r.code] = x.gap; });
-      const bkHeadHtml = '<div class="gap-section-head up">突破買（' + list.length + ' 檔・最新在前' +
+      const bkHeadHtml = '<div class="gap-section-head up">突破買（' + list.length + ' 檔・最新在前' + (!feedFresh() && S.feed && S.feed.date === D.todayIso() ? '・伺服器資料 ' + S.feed.generatedAtHm + ' 已逾時' : '') +
         (bk.excludedVolume ? '・量縮逾10%已排除 ' + bk.excludedVolume + ' 檔' : '') +
         (bk.excludedFinancialEtf ? '・金融/ETF已排除 ' + bk.excludedFinancialEtf + ' 檔' : '') +
         (bk.excludedFlip ? '・翻多合併已排除 ' + bk.excludedFlip + ' 檔' : '') +
@@ -3169,7 +3176,7 @@ let lastFeedFetchAt = 0;
 // every minute in the background.
 const FEED_POLL_IN_SESSION_MS = 120000;
 const FEED_POLL_OFF_SESSION_MS = 300000;
-function feedPollIntervalMs() { return inSession() ? FEED_POLL_IN_SESSION_MS : FEED_POLL_OFF_SESSION_MS; }
+function feedPollIntervalMs() { if (inSession() && !feedFresh()) return 30000; return inSession() ? FEED_POLL_IN_SESSION_MS : FEED_POLL_OFF_SESSION_MS; }
 function feedFresh() {
   if (!S.feed || S.feed.date !== D.todayIso()) return false;
   if (inSession()) return D.nowSec() - S.feed.generatedAt <= 720;
@@ -3227,7 +3234,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && S.booted && Date.now() - lastFeedFetchAt >= 30000) fetchFeed().catch(() => {});
 });
 function applyFeed() {
-  if (!feedDisplay()) return;
+  if (!feedDisplay()) { if (S.feed && S.feed.date === D.todayIso() && activeView === 'home') renderRanking(); updateRankingProgress(); return; }
   const W = window.WeeklyPicksEngine;
   // Picks: merge server archive (server entry wins per basis date).
   if (Array.isArray(S.feed.picksArchive)) {
@@ -6041,7 +6048,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.207（2026-12-30）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.208（2026-12-30）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
