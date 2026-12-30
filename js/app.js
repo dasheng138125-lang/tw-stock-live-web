@@ -55,7 +55,7 @@
     ranking: [],               // published Top200 [{code,name,ex}] in order
     // Ranking display mode (user 2026-12-21): 成交值｜分數｜漲幅 toggle;
     // the chosen mode persists as the remembered default （預設排行）.
-    rankMode: (m => m === 'gap' ? 'gapLong' : ['score', 'change', 'gapLong', 'gapShort', 'strong'].includes(m) ? m : 'turnover')(LS.get('rank_mode', 'turnover')),
+    rankMode: (m => (m === 'gap' || m === 'gapShort') ? 'gapLong' : ['score', 'change', 'gapLong', 'strong'].includes(m) ? m : 'turnover')(LS.get('rank_mode', 'turnover')), // short ranking removed (user 2026-12-30: 不做空)
     rankingComplete: false,
     gapShowAll: false,         // 開口排行 expand beyond top 50 （更多）
     rankingNote: '',
@@ -914,7 +914,7 @@
     return D.sortRanking(S.ranking, S.rankMode, scoreValueOf,
       code => { const q = quoteOf(code); return q ? D.quoteChangePct(q) : null; });
   }
-  const RANK_MODE_LABEL = { turnover: '成交值排行', score: '分數排行', change: '漲幅排行', gapLong: '開口多排行', gapShort: '開口空排行', strong: '突破買' };
+  const RANK_MODE_LABEL = { turnover: '成交值排行', score: '分數排行', change: '漲幅排行', gapLong: '開口多排行', strong: '突破買' };
   function setRankMode(mode) {
     if (!RANK_MODE_LABEL[mode]) return;
     S.rankMode = mode;
@@ -2180,10 +2180,10 @@
       if (bkMbBtn) bkMbBtn.onclick = () => { LS.set('gap_main_buy', !mainBuyOn()); renderRanking(); };
       const bkVuBtn = el.querySelector('#vol-up-toggle');
       if (bkVuBtn) bkVuBtn.onclick = () => { LS.set('gap_vol_up', !volUpOn()); renderRanking(); };
-    } else if (S.rankMode === 'gapLong' || S.rankMode === 'gapShort') {
+    } else if (S.rankMode === 'gapLong') {
       const gr = D.gapRankings(S.ranking, feedGapPctOf, feedProjectedVolumeRatioOf, feedIndustryOf, feedGapSlopeOf, feedGapMinVolumeOf);
-      const isLong = S.rankMode === 'gapLong';
-      let list = isLong ? gr.long : gr.short;
+      const isLong = true;
+      let list = gr.long;
       let earlyBuyCount = 0;
       if (isLong) {
         const inList = new Set(list.map(x => String(x.r.code)));
@@ -2213,7 +2213,7 @@
         ? '<button class="mini-btn gap-more-btn" id="gap-more-btn">' +
           (S.gapShowAll ? '收合（只看前 50）' : '更多（還有 ' + (list.length - 50) + ' 檔・開口較大）') + '</button>'
         : '';
-      gapHeadHtml='<div class="gap-section-head '+(isLong?'up':'down')+'">'+(isLong?'開口多 '+list.length+' 檔 <button class="mini-btn" id="main-buy-toggle">主力買：'+(mainBuyOn()?'開':'關')+'</button> <button class="mini-btn" id="vol-up-toggle">量增：'+(volUpOn()?'開':'關')+'</button>':'開口空 '+list.length+' 檔')+(isLong?HOLD_LEGEND_HTML:'')+'</div>';
+      gapHeadHtml='<div class="gap-section-head up">開口多 '+list.length+' 檔 <button class="mini-btn" id="main-buy-toggle">主力買：'+(mainBuyOn()?'開':'關')+'</button> <button class="mini-btn" id="vol-up-toggle">量增：'+(volUpOn()?'開':'關')+'</button>'+HOLD_LEGEND_HTML+'</div>';
       if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, gapByCode))) {
         el.innerHTML = gapHeadHtml +
           (list.length
@@ -6035,7 +6035,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.213（2026-12-30）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.214（2026-12-30）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
