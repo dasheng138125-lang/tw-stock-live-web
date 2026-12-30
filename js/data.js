@@ -1186,7 +1186,7 @@
     if (t86NegHit(isoDate)) return null;
     const p = (async () => {
       const url = 'https://www.twse.com.tw/rwd/zh/fund/T86?date=' + ymdOf(isoDate) + '&selectType=ALLBUT0999&response=json';
-      return parseT86All(await fetchJson(url, { timeoutMs: 6000 }));
+      return parseT86All(await fetchJson(url, { timeoutMs: 25000 })); // TWSE T86 can take >6s; 6s abort made 主力買 empty (2026-12-30)
     })();
     t86DayCache.set(isoDate, p);
     try {

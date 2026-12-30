@@ -5,6 +5,9 @@ ok(app.includes('id="main-buy-toggle"')&&app.includes('主力買：'),'toggle pr
 ok(!app.includes('gap2-toggle')&&!app.includes('兩分預警：'),'gap2 switch removed');
 ok(!app.includes('量縮逾30%已排除'),'circled explanation removed');
 ok(app.includes("LS.get('gap_main_buy', false)"),'default off');
-ok(app.includes('ser.slice(-3)')&&app.includes('n > 0'),'3d net buy filter');
+ok(app.includes('ser.slice(-2)')&&app.includes('ser.length<2')&&app.includes('n>0')&&!app.includes('insti3dNet'),'2d net buy filter');
 ok(app.includes('ensureMainBuyData'),'loads insti data');
+ok((app.match(/id="main-buy-toggle"/g)||[]).length>=2&&(app.match(/id="vol-up-toggle"/g)||[]).length>=2,'breakout sync toggles');
+ok(!app.includes('量縮逾10%已排除')&&!app.includes('逼近/無攻擊量/兩線未往上已排除'),'breakout circled explanation removed');
+ok(app.includes("S.rankMode==='strong'))renderRanking()"),'breakout rerender after insti load');
 console.log(`main-buy-filter ${n}/${n} PASS`);

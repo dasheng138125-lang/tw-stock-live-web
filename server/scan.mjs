@@ -742,6 +742,41 @@ function buildRRByCode(picksEntry) {
   if (picksEntry && Array.isArray(picksEntry.picks)) for (const p of picksEntry.picks) add(p.code);
   return out;
 }
+// 主力買近兩日 (user 2026-12-30): server computes 三大法人合計買超
+// (lots) over the last 2 published T86 days and ships it in the feed —
+// client-side T86 fetches time out on slow TWSE responses and left
+// 主力買 empty. Reused from the previous feed while insti2dDate is
+// still the latest published day, so intraday ticks pay nothing;
+// fetched after onSignals so LINE pushes are never delayed by it.
+async function buildInsti2d(prev) {
+  const fallback = prev && prev.insti2dByCode && Object.keys(prev.insti2dByCode).length
+    ? { date: prev.insti2dDate || null, byCode: prev.insti2dByCode } : { date: null, byCode: {} };
+  try {
+    let exp = D.expectedInstiDate();
+    while (D.dowMon1(exp) >= 6 || MARKET_CLOSED_DATES.has(exp)) exp = addDaysIso(exp, -1);
+    if (fallback.date === exp) return fallback;
+    const dates = [];
+    let d = exp;
+    while (dates.length < 2) {
+      if (D.dowMon1(d) < 6 && !MARKET_CLOSED_DATES.has(d)) dates.unshift(d);
+      d = addDaysIso(d, -1);
+    }
+    if (D.clearT86Negative) D.clearT86Negative(dates);
+    const days = await Promise.all(dates.map(x => D.fetchT86Day(x).catch(() => null)));
+    if (days.some(x => !x || !x.rows || !Object.keys(x.rows).length)) {
+      log('insti2d: T86 incomplete for ' + dates.join(',') + ' — keeping previous');
+      return fallback;
+    }
+    const byCode = {};
+    for (const day of days) {
+      for (const [code, row] of Object.entries(day.rows)) {
+        byCode[code] = (byCode[code] || 0) + (row.totalLots || 0);
+      }
+    }
+    log('insti2d: ' + dates.join('+') + ' codes=' + Object.keys(byCode).length);
+    return { date: exp, byCode };
+  } catch (e) { log('insti2d failed: ' + e.message); return fallback; }
+}
 async function buildFeed(st, candidatesByCode, onSignals) {
   const today = todayIso();
   const W = E.WeeklyPicksEngine;
@@ -762,8 +797,10 @@ async function buildFeed(st, candidatesByCode, onSignals) {
   // holiday 09:01 wiped 開口多/空 to 0). Carry prev date/alerts/pool so
   // the label is honest; picks/market/penguin stay fresh.
   let carryPrev = null;
+  let prevFeed = null;
   try {
     const prev = JSON.parse(fs.readFileSync(FEED_PATH, 'utf8'));
+    prevFeed = prev;
     const prevAgeDays = prev && prev.date
       ? Math.round((Date.parse(today) - Date.parse(prev.date)) / 86400000) : 99;
     const prevN = prev && prevAgeDays >= 0 && prevAgeDays <= 7 && prev.signalsByCode
@@ -804,6 +841,7 @@ async function buildFeed(st, candidatesByCode, onSignals) {
     paperSummaryChanged = pvRes.summaryChanged;
   } catch (e) { log('paper-validation failed: ' + e.message); paperSummaryChanged = false; }
   const market = await buildMarket();
+  const insti2d = await buildInsti2d(prevFeed);
   const feed = {
     version: 1,
     generatedAt: nowSec(),
@@ -824,6 +862,8 @@ async function buildFeed(st, candidatesByCode, onSignals) {
     picksArchive: st.picksArchive.slice(-90),
     alerts: carryPrev && carryPrev.alerts ? carryPrev.alerts : { date: today, list: st.alertsByDate[today] || [] },
     signalsByCode,
+    insti2dDate: insti2d.date,
+    insti2dByCode: insti2d.byCode,
     rrByCode,
     penguin: penguinFeed(st, today),
     scanStatus: Object.assign(slotSummary(st, today),

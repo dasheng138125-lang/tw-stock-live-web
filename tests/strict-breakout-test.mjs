@@ -31,6 +31,6 @@ if(feed.date==='2026-12-28'){
 }
 const app=fs.readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
 check('ranking strict filter', app.includes('nonFlip.filter(x => window.IntradaySignals.isStrictBreakoutBuy(x))'));
-check('excludedStrict head', app.includes('逼近/無攻擊量/兩線未往上已排除'));
+check('breakout head toggles, no circled explanation', !app.includes('逼近/無攻擊量/兩線未往上已排除') && (app.match(/id="main-buy-toggle"/g)||[]).length>=2);
 check('gapLong badge strict only', app.includes('breakoutStreakFor') && (app.match(/isStrictBreakoutBuy\(x\)/g)||[]).length>=3);
 console.log(pass+'/'+(pass+fail)); process.exit(fail?1:0);

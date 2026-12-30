@@ -1949,9 +1949,13 @@
   function gap2WarnOn() { return false; }
   function mainBuyOn() { return LS.get('gap_main_buy', false) === true; }
   function volUpOn() { return LS.get('gap_vol_up', false) === true; } // 今日預估量增>昨日
-  function insti3dNet(code){const ser=D.cachedInstiSeries(code);if(!ser||ser.length<3)return null;const exp=D.expectedInstiDate?D.expectedInstiDate():null;if(exp&&ser[ser.length-1].date<exp)return null;return ser.slice(-3).reduce((a,x)=>a+(x.totalLots||0),0);}
+  // 主力買 (user 2026-12-30): 近兩日三大法人合計買超 > 0. Server feed
+  // carries insti2dByCode (client T86 fetches time out on slow TWSE);
+  // cached per-stock series is the fallback (OTC / old feed).
+  function effectiveInstiDate(){let d=D.expectedInstiDate?D.expectedInstiDate():null;if(!d)return null;while((D.dowMon1&&D.dowMon1(d)>=6)||MARKET_CLOSED_DATES.has(d))d=D.addDaysIso(d,-1);return d;}
+  function insti2dNet(code){const exp=effectiveInstiDate();if(S.feed&&S.feed.insti2dByCode&&S.feed.insti2dDate&&(!exp||S.feed.insti2dDate>=exp)){const v=S.feed.insti2dByCode[String(code).toUpperCase()];if(v!=null)return v;}const ser=D.cachedInstiSeries(code);if(!ser||ser.length<2)return null;if(exp&&ser[ser.length-1].date<exp)return null;return ser.slice(-2).reduce((a,x)=>a+(x.totalLots||0),0);}
   let mainBuyLoading=false; const mainBuyNegCleared=new Set(); const mainBuyAttempted=new Set();
-  async function ensureMainBuyData(rows){if(mainBuyLoading)return;const missing=rows.filter(x=>insti3dNet(x.r.code)==null&&!mainBuyAttempted.has(String(x.r.code)));if(!missing.length)return;missing.forEach(x=>mainBuyAttempted.add(String(x.r.code)));mainBuyLoading=true;try{const dates=(S.indexBars||[]).slice(-4).map(b=>b.date);const toClear=dates.filter(d=>!mainBuyNegCleared.has(d));toClear.forEach(d=>mainBuyNegCleared.add(d));if(toClear.length&&D.clearT86Negative)D.clearT86Negative(toClear);for(let pass=0;pass<2;pass++){const todo=pass?missing.filter(x=>x.r.ex!=='otc'&&insti3dNet(x.r.code)==null):missing;if(!todo.length)break;if(pass){await new Promise(r=>setTimeout(r,3000));if(D.clearT86Negative)D.clearT86Negative(dates);}for(let i=0;i<todo.length;i+=3){await Promise.all(todo.slice(i,i+3).map(x=>D.fetchInstiSeries(x.r.code,x.r.ex,dates).catch(()=>null)));}}}finally{mainBuyLoading=false;if(mainBuyOn()&&S.rankMode==='gapLong')renderRanking();}}
+  async function ensureMainBuyData(rows){if(mainBuyLoading)return;const missing=rows.filter(x=>insti2dNet(x.r.code)==null&&!mainBuyAttempted.has(String(x.r.code)));if(!missing.length)return;missing.forEach(x=>mainBuyAttempted.add(String(x.r.code)));mainBuyLoading=true;try{const dates=(S.indexBars||[]).slice(-3).map(b=>b.date);const toClear=dates.filter(d=>!mainBuyNegCleared.has(d));toClear.forEach(d=>mainBuyNegCleared.add(d));if(toClear.length&&D.clearT86Negative)D.clearT86Negative(toClear);for(let pass=0;pass<2;pass++){const todo=pass?missing.filter(x=>x.r.ex!=='otc'&&insti2dNet(x.r.code)==null):missing;if(!todo.length)break;if(pass){await new Promise(r=>setTimeout(r,3000));if(D.clearT86Negative)D.clearT86Negative(dates);}for(let i=0;i<todo.length;i+=3){await Promise.all(todo.slice(i,i+3).map(x=>D.fetchInstiSeries(x.r.code,x.r.ex,dates).catch(()=>null)));}}}finally{mainBuyLoading=false;if(mainBuyOn()&&(S.rankMode==='gapLong'||S.rankMode==='strong'))renderRanking();}}
   function feedGap2Of(code) {
     if (!feedDisplay() || !S.feed.signalsByCode) return null;
     const e = S.feed.signalsByCode[String(code).toUpperCase()];
@@ -2145,15 +2149,16 @@
     let ordered, gapByCode = null, gapHeadHtml = null;
     if (S.rankMode === 'strong') {
       const bk = breakoutList();
-      const list = bk.list;
+      let list = bk.list;
+      // 突破買同步主力買/量增開關 (user 2026-12-30): same toggles/state
+      // as 開口多 — 主力買=近兩日三大法人合計買超, 量增=今日預估量>昨日.
+      if(mainBuyOn()){ensureMainBuyData(list);list=list.filter(x=>{const n=insti2dNet(x.r.code);return n!=null&&n>0;});}
+      if(volUpOn()){list=list.filter(x=>{const v=feedProjectedVolumeRatioOf(x.r.code);return v!=null&&v>1;});}
       ordered = list.map(x => x.r);
       gapByCode = {};
       list.forEach(x => { if (x.gap != null) gapByCode[x.r.code] = x.gap; });
-      const bkHeadHtml = '<div class="gap-section-head up">突破買（' + list.length + ' 檔・最新在前' + (!feedFresh() && S.feed && S.feed.date === D.todayIso() ? '・伺服器資料 ' + S.feed.generatedAtHm + ' 已逾時' : '') +
-        (bk.excludedVolume ? '・量縮逾10%已排除 ' + bk.excludedVolume + ' 檔' : '') +
-        (bk.excludedFinancialEtf ? '・金融/ETF已排除 ' + bk.excludedFinancialEtf + ' 檔' : '') +
-        (bk.excludedFlip ? '・翻多合併已排除 ' + bk.excludedFlip + ' 檔' : '') +
-        (bk.excludedStrict ? '・逼近/無攻擊量/兩線未往上已排除 ' + bk.excludedStrict + ' 檔' : '') + '）' + HOLD_LEGEND_HTML + '</div>';
+      const bkHeadHtml = '<div class="gap-section-head up">突破買 ' + list.length + ' 檔' + (!feedFresh() && S.feed && S.feed.date === D.todayIso() ? '・伺服器資料 ' + S.feed.generatedAtHm + ' 已逾時' : '') +
+        ' <button class="mini-btn" id="main-buy-toggle">主力買：' + (mainBuyOn() ? '開' : '關') + '</button> <button class="mini-btn" id="vol-up-toggle">量增：' + (volUpOn() ? '開' : '關') + '</button>' + HOLD_LEGEND_HTML + '</div>';
       if (!(opts && opts.inPlace && ordered.length && updateRankingCellsInPlace(el, ordered, gapByCode))) {
         el.innerHTML = bkHeadHtml +
           (list.length ? list.map((x, i) => {
@@ -2163,7 +2168,7 @@
               subHtml: '<div class="s-code flip-sub">' + esc(x.sig.time || '') + ' @' + Fmt.price(x.sig.price) +
                 (since != null ? ' <span class="' + chgClass(since) + '">' + Fmt.pct(since) + '</span>' : '') + '</div>'
             });
-          }).join('') : '<div class="loading">目前無符合（量縮逾10%・金融/ETF已排除）的突破買</div>');
+          }).join('') : '<div class="loading">' + (mainBuyOn() && mainBuyLoading ? '主力買資料載入中…' : '目前無符合股票') + '</div>');
         bindStockRows(el, ordered);
         paintDayCandles(el);
         MiniDaily.refresh(el);
@@ -2171,6 +2176,10 @@
         const head = el.querySelector('.gap-section-head');
         if (head) head.outerHTML = bkHeadHtml;
       }
+      const bkMbBtn = el.querySelector('#main-buy-toggle');
+      if (bkMbBtn) bkMbBtn.onclick = () => { LS.set('gap_main_buy', !mainBuyOn()); renderRanking(); };
+      const bkVuBtn = el.querySelector('#vol-up-toggle');
+      if (bkVuBtn) bkVuBtn.onclick = () => { LS.set('gap_vol_up', !volUpOn()); renderRanking(); };
     } else if (S.rankMode === 'gapLong' || S.rankMode === 'gapShort') {
       const gr = D.gapRankings(S.ranking, feedGapPctOf, feedProjectedVolumeRatioOf, feedIndustryOf, feedGapSlopeOf, feedGapMinVolumeOf);
       const isLong = S.rankMode === 'gapLong';
@@ -2191,7 +2200,7 @@
             ((a.gap == null ? 99 : Math.abs(a.gap)) - (b.gap == null ? 99 : Math.abs(b.gap))) || (a.i - b.i));
         }
       }
-      if(isLong&&mainBuyOn()){ensureMainBuyData(list);list=list.filter(x=>{const n=insti3dNet(x.r.code);return n!=null&&n>0;});}
+      if(isLong&&mainBuyOn()){ensureMainBuyData(list);list=list.filter(x=>{const n=insti2dNet(x.r.code);return n!=null&&n>0;});}
       if(isLong&&volUpOn()){list=list.filter(x=>{const v=feedProjectedVolumeRatioOf(x.r.code);return v!=null&&v>1;});}
       // Ascending |gap| top 50 by default; the rest (already-wide gaps,
       // e.g. 信邦 +3.55% ranked last 2026-12-24) sit behind 更多 so a
@@ -6026,7 +6035,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.212（2026-12-30）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.213（2026-12-30）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
