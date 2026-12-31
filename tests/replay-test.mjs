@@ -9,4 +9,7 @@ c('untilEpoch filters signals',app.includes('signals = signals.filter(m => m.epo
 c('refresh does not overwrite replay',app.includes('if (replay.active) { replayPaint(); return; }'));
 c('scrub + exit wired',app.includes('replay-scrub')&&app.includes('replay-exit'));
 c('timer stops off-detail',app.includes('S.detail.code !== d.code'));
+const chart=fs.readFileSync(new URL('../js/chart.js',import.meta.url),'utf8');
+c('replay fixed full-day price axis',app.includes('fixedRange = { hi: fhi, lo: flo }')&&chart.includes('opts.fixedRange.hi')&&chart.includes('data-axis-hi'));
+c('replay fixed volume scale',app.includes('fixedVolMax')&&chart.includes('opts.fixedVolMax'));
 console.log(p+' pass / '+f+' fail');process.exit(f?1:0);

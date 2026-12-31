@@ -1021,8 +1021,17 @@
     }
     canvas.setAttribute('data-ma5-points', String(ma5Pts.length));
     if (prevClose) { hi = Math.max(hi, prevClose); lo = Math.min(lo, prevClose); }
+    // Replay fixed axis (user 2026-12-31: 回放時價格上下限固定住，
+    // 右邊價格不要跳來跳去): caller passes the FULL-day range, so
+    // the right-hand price scale stays identical from 09:00 to
+    // 13:30 instead of rescaling as new highs/lows print.
+    if (opts.fixedRange && isFinite(opts.fixedRange.hi) && isFinite(opts.fixedRange.lo) && opts.fixedRange.hi > opts.fixedRange.lo) {
+      hi = Math.max(hi, opts.fixedRange.hi); lo = Math.min(lo, opts.fixedRange.lo);
+    }
     if (!isFinite(hi) || !isFinite(lo) || hi <= lo) { const c = points[points.length - 1].close; hi = c * 1.01 + 1; lo = c * 0.99 - 1; }
     const pad = (hi - lo) * 0.08 || 1; hi += pad; lo -= pad;
+    canvas.setAttribute('data-axis-hi', hi.toFixed(4));
+    canvas.setAttribute('data-axis-lo', lo.toFixed(4));
     // Volume subplot (user 2026-12-22 「幫我加成交量上去 好判斷」):
     // 1-min bars from the same minutes source, bottom ~20% of the
     // plot, x-aligned with price. Missing minutes stay gaps (no
@@ -1146,7 +1155,7 @@
         trail = opts.penguinTrailing.level;
         trailLabel = opts.penguinTrailing.label || '企鵝移動停利';
         trailSource = 'penguin-ledger';
-        hi = Math.max(hi, trail * 1.002); lo = Math.min(lo, trail * 0.998);
+        if (!opts.fixedRange) { hi = Math.max(hi, trail * 1.002); lo = Math.min(lo, trail * 0.998); }
       } else if (opts.showMa5) {
         const breakouts = (opts.showMarkers === false ? [] : (opts.markers || []))
           .filter(m => m && global.IntradaySignals && global.IntradaySignals.isBreakoutBuySignal(m) && isFinite(m.epochSec));
@@ -1199,6 +1208,7 @@
       // height; the axis label shows the scale value.
       const vols = points.map(p => p.volume).filter(v => v > 0).sort((a, b) => a - b);
       volMax = vols[Math.min(vols.length - 1, Math.floor(vols.length * 0.98))] || 0;
+      if (opts.fixedVolMax > 0) volMax = opts.fixedVolMax; // replay: volume scale fixed too
       ctx.strokeStyle = GRID; ctx.beginPath();
       ctx.moveTo(padL, volTop - volGap / 2); ctx.lineTo(w - padR, volTop - volGap / 2); ctx.stroke();
       const barW = Math.max(1, (w - padL - padR) / totalMin * 0.8);

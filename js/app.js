@@ -546,7 +546,23 @@
     if (opts.untilEpoch != null) signals = signals.filter(m => m.epochSec <= opts.untilEpoch);
     const chartMarkers = (!opts.indexMode && !showGrayBuyPref())
       ? signals.filter(m => !isGrayBuyMarker(m)) : signals;
+    // Replay: fix price axis (and volume scale) to the full-day
+    // range so right-hand prices don't jump as replay progresses
+    // (user 2026-12-31). Signals/points still cut at untilEpoch.
+    let fixedRange = null, fixedVolMax = 0;
+    if (opts.untilEpoch != null && sess.points.length) {
+      let fhi = -Infinity, flo = Infinity;
+      for (const p of sess.points) {
+        const ph = isFinite(p.high) ? p.high : p.close, pl = isFinite(p.low) ? p.low : p.close;
+        if (ph > fhi) fhi = ph; if (pl < flo) flo = pl;
+      }
+      if (prevClose > 0) { fhi = Math.max(fhi, prevClose); flo = Math.min(flo, prevClose); }
+      if (isFinite(fhi) && isFinite(flo) && fhi > flo) fixedRange = { hi: fhi, lo: flo };
+      const vols = sess.points.map(p => p.volume || 0).filter(v => v > 0).sort((a, b) => a - b);
+      if (vols.length) fixedVolMax = vols[Math.min(vols.length - 1, Math.floor(vols.length * 0.98))] || 0;
+    }
     window.KChart.drawMinutes(canvas, sessPts, prevClose, {
+      fixedRange, fixedVolMax,
       markers: chartMarkers, indexMode: !!opts.indexMode, showMarkers: show, showMa5: show, show2MinK: show2MinKPref(), sessionStart: sess.start, sessionMinutes: sess.sessionMinutes,
       penguinTrailing: opts.indexMode ? null : penguinTrailingFor(opts.listKey),
       volUnit: opts.indexMode ? '' : '張',
@@ -6124,7 +6140,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.218（2026-12-31）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.219（2026-12-31）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
