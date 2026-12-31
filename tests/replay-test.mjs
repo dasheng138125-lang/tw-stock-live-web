@@ -1,0 +1,12 @@
+import fs from 'node:fs';
+const app=fs.readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
+let p=0,f=0;const c=(n,v)=>{v?p++:f++;console.log(v?'PASS':'FAIL',n)};
+c('replay bar hidden by default',app.includes('id="replay-bar" class="replay-bar" hidden'));
+c('post-close only 13:30',app.includes('taipeiNowMinutes() >= 13 * 60 + 30')&&app.includes('dateIso < D.todayIso()'));
+c('speeds 2/4/8 default 2',app.includes('data-speed="2">2x')&&app.includes('data-speed="4">4x')&&app.includes('data-speed="8">8x')&&!app.includes('data-speed="1"')&&app.includes('speed: 2,'));
+c('untilEpoch slices points',app.includes('sess.points.filter(p => p.epochSec <= opts.untilEpoch)'));
+c('untilEpoch filters signals',app.includes('signals = signals.filter(m => m.epochSec <= opts.untilEpoch)'));
+c('refresh does not overwrite replay',app.includes('if (replay.active) { replayPaint(); return; }'));
+c('scrub + exit wired',app.includes('replay-scrub')&&app.includes('replay-exit'));
+c('timer stops off-detail',app.includes('S.detail.code !== d.code'));
+console.log(p+' pass / '+f+' fail');process.exit(f?1:0);

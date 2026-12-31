@@ -73,6 +73,11 @@ img, canvas, video { max-width: 100%; }
 .rank-mode-btn + .rank-mode-btn { border-left: none; }
 .rank-mode-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
 .mini-btn:active { opacity: .75; }
+.replay-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 8px 0 2px; }
+.replay-bar[hidden] { display: none; }
+.replay-bar .mini-btn { padding: 5px 9px; white-space: nowrap; }
+.replay-bar input[type=range] { flex: 1 1 90px; min-width: 70px; accent-color: var(--accent); }
+.replay-time { font-size: 13px; color: var(--muted, #9aa4b2); white-space: nowrap; }
 .notif-more-btn { display: block; margin: 8px auto 2px; padding: 6px 18px; }
 
 .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }

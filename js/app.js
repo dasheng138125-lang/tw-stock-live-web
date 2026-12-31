@@ -515,7 +515,11 @@
     opts = opts || {};
     const show = showSignalsPref();
     const sess = sessionWindow(points, opts);
-    const sessPts = sess.points;
+    // Replay cutoff (user 2026-12-31 回放回測): only points/signals up
+    // to untilEpoch exist — chart, markers and list grow together,
+    // no future data leaks into the backtest view.
+    const sessPts = opts.untilEpoch != null
+      ? sess.points.filter(p => p.epochSec <= opts.untilEpoch) : sess.points;
     let signals = [];
     if (show && sessPts.length >= 10 && window.IntradaySignals) {
       // One stock, one truth (user 2026-12-26 南電 8046: ranking row
@@ -539,6 +543,7 @@
         signals = window.IntradaySignals.compute(sessPts, sess.start, { prevClose, earlyLane: true, gapLane: true, prevDayVolumeLots: pdv });
       }
     }
+    if (opts.untilEpoch != null) signals = signals.filter(m => m.epochSec <= opts.untilEpoch);
     const chartMarkers = (!opts.indexMode && !showGrayBuyPref())
       ? signals.filter(m => !isGrayBuyMarker(m)) : signals;
     window.KChart.drawMinutes(canvas, sessPts, prevClose, {
@@ -5254,7 +5259,16 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       '<button class="mini-btn" id="graybuy-toggle">灰買：' + (showGrayBuyPref() ? '開' : '關') + '</button>' +
       '<button class="mini-btn" id="sig-toggle">訊號：' + (showSignalsPref() ? '開' : '關') + '</button>' +
       '<button class="mini-btn" id="k2-toggle">兩分K：' + (show2MinKPref() ? '開' : '關') + '</button></div>' +
-      '<canvas class="minutes" id="minutes-canvas"></canvas><div id="sig-list"></div></div>';
+      '<canvas class="minutes" id="minutes-canvas"></canvas>' +
+      '<div id="replay-bar" class="replay-bar" hidden>' +
+      '<button class="mini-btn" id="replay-play">▶ 回放</button>' +
+      '<button class="mini-btn replay-speed" data-speed="2">2x</button>' +
+      '<button class="mini-btn replay-speed" data-speed="4">4x</button>' +
+      '<button class="mini-btn replay-speed" data-speed="8">8x</button>' +
+      '<input type="range" id="replay-scrub" min="0" max="100" value="100" aria-label="回放進度">' +
+      '<span class="replay-time" id="replay-time"></span>' +
+      '<button class="mini-btn" id="replay-exit" hidden>結束</button></div>' +
+      '<div id="sig-list"></div></div>';
     // K chart
     const savedSub = LS.get('detail_subplot', 'volume');
     mainHtml += '<div class="card" id="k-card"><div class="card-head k-card-head"><h2>技術線型評比</h2><span class="muted" id="k-data-date">' + chartDataLabel(c.chartBars || c.liveBars) + '</span>' +
@@ -5432,9 +5446,51 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     });
     // minutes: seed from MinuteStore (weekend/offline shows last trading day),
     // then fetch fresh, persist, and render with 買/賣 markers + signal list.
+    // 回放 (user 2026-12-31): post-close only (13:30後才出現； viewing
+    // a past session also counts). Speeds 2x/4x/8x (user 2026-12-31):
+    // Nx = N minutes of data per 250ms tick (2x ~34s full day). Signals appear
+    // in sync via untilEpoch; scrub to any minute for backtesting.
+    const replay = { pts: [], dateIso: null, idx: -1, speed: 2, timer: null, active: false };
+    const replayVisible = dateIso => !!dateIso &&
+      (dateIso < D.todayIso() || (dateIso === D.todayIso() && taipeiNowMinutes() >= 13 * 60 + 30));
+    const replayStopTimer = () => { if (replay.timer) { clearInterval(replay.timer); replay.timer = null; } };
+    const replayPaint = () => {
+      const mc = $('minutes-canvas'); if (!mc || !replay.pts.length) return;
+      const cut = replay.pts[Math.max(0, Math.min(replay.idx, replay.pts.length - 1))];
+      renderMinutesWithSignals(mc, replay.pts, q ? q.prevClose : null,
+        { listEl: $('sig-list'), listKey: d.code, detailCode: d.code, untilEpoch: cut.epochSec,
+          prevDayVolumeLotsOf: iso => prevDayVolumeLotsOf(d.code, iso) });
+      const t = $('replay-time');
+      if (t) t.textContent = hmOf(cut.epochSec) + '・' + Fmt.price(cut.close);
+      const sc = $('replay-scrub');
+      if (sc && replay.pts.length > 1) sc.value = String(Math.round(replay.idx / (replay.pts.length - 1) * 100));
+      const note = $('minutes-note');
+      if (note) note.textContent = '回放中 ' + hmOf(cut.epochSec) + '（訊號同步出現・回測用）';
+    };
+    const replaySetPlaying = playing => {
+      replayStopTimer();
+      const btn = $('replay-play');
+      if (btn) btn.textContent = playing ? '⏸ 暫停' : (replay.active ? '▶ 繼續' : '▶ 回放');
+      if (!playing) return;
+      replay.timer = setInterval(() => {
+        if (!S.detail || S.detail.code !== d.code || !$('minutes-canvas')) { replayStopTimer(); return; }
+        replay.idx += replay.speed;
+        if (replay.idx >= replay.pts.length - 1) {
+          replay.idx = replay.pts.length - 1; replayPaint(); replaySetPlaying(false);
+          const b2 = $('replay-play'); if (b2) b2.textContent = '▶ 重播';
+          return;
+        }
+        replayPaint();
+      }, 250);
+    };
     const renderDetailMinutes = (points, dateIso) => {
       const mc = $('minutes-canvas');
       if (!mc) return;
+      const sess = sessionWindow(points);
+      if (sess.points.length) { replay.pts = sess.points; replay.dateIso = dateIso || sess.dateIso; }
+      const bar = $('replay-bar');
+      if (bar) bar.hidden = !replayVisible(replay.dateIso);
+      if (replay.active) { replayPaint(); return; } // refresh must not overwrite replay
       renderMinutesWithSignals(mc, points, q ? q.prevClose : null, { listEl: $('sig-list'), listKey: d.code, detailCode: d.code, prevDayVolumeLotsOf: iso => prevDayVolumeLotsOf(d.code, iso) });
       const note = $('minutes-note');
       if (note) {
@@ -5469,6 +5525,39 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     if (k2Toggle) k2Toggle.addEventListener('click', () => {
       LS.set('show_2min_k', !show2MinKPref());
       k2Toggle.textContent = '兩分K：' + (show2MinKPref() ? '開' : '關');
+      const cur = MinuteStore.latest(d.code);
+      if (cur) renderDetailMinutes(cur.points, cur.dateIso);
+    });
+    const replayPlay = $('replay-play');
+    if (replayPlay) replayPlay.addEventListener('click', () => {
+      if (!replay.pts.length) return;
+      if (replay.timer) { replaySetPlaying(false); return; }
+      if (!replay.active || replay.idx >= replay.pts.length - 1) replay.idx = 0;
+      replay.active = true;
+      const ex = $('replay-exit'); if (ex) ex.hidden = false;
+      replayPaint(); replaySetPlaying(true);
+    });
+    document.querySelectorAll('.replay-speed').forEach(b => {
+      if (Number(b.getAttribute('data-speed')) === replay.speed) b.classList.add('primary');
+      b.addEventListener('click', () => {
+        replay.speed = Number(b.getAttribute('data-speed')) || 1;
+        document.querySelectorAll('.replay-speed').forEach(x => x.classList.toggle('primary', x === b));
+      });
+    });
+    const replayScrub = $('replay-scrub');
+    if (replayScrub) replayScrub.addEventListener('input', () => {
+      if (!replay.pts.length) return;
+      replay.active = true;
+      const ex = $('replay-exit'); if (ex) ex.hidden = false;
+      replay.idx = Math.round(Number(replayScrub.value) / 100 * (replay.pts.length - 1));
+      replayPaint();
+    });
+    const replayExit = $('replay-exit');
+    if (replayExit) replayExit.addEventListener('click', () => {
+      replayStopTimer(); replay.active = false; replay.idx = -1;
+      replayExit.hidden = true;
+      const btn = $('replay-play'); if (btn) btn.textContent = '▶ 回放';
+      const t = $('replay-time'); if (t) t.textContent = '';
       const cur = MinuteStore.latest(d.code);
       if (cur) renderDetailMinutes(cur.points, cur.dateIso);
     });
@@ -6035,7 +6124,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.216（2026-12-31）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.217（2026-12-31）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
