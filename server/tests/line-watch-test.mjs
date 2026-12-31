@@ -90,5 +90,15 @@ ok('worker cap 5', wk.includes('WATCH_MAX = 5') && wk.includes('同時緊盯上�
 ok('worker cancel kept', wk.includes('取消') && wk.includes('已取消關注'));
 ok('worker not-pool note', wk.includes('不在今日掃描池'));
 
+
+// watch works with NO heavy ledger (heavy push paused 2026-12-31):
+// processWatchPush inits the shared quota ledger itself.
+{
+  const st3 = {};
+  const before = pushed.length;
+  const r4 = await processWatchPush({ feed, state: st3, today: '2026-12-24', nowSec: T0 + 660, env, fetchImpl,
+    watchlist: [{ code: '3037', sinceEpoch: T0 + 60 }] });
+  ok('watch sends without heavy ledger (paused-heavy mode)', r4.sent.length === 2 && pushed.length === before + 2 && !!st3.lineHeavy);
+}
 console.log(`line-watch-test: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

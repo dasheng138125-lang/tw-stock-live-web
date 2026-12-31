@@ -28,6 +28,14 @@
 // no-op with NO ledger mutation (VM standby has no secrets and must
 // not mark signals stale/capped for the Actions writer).
 
+// PAUSED 2026-12-31 (user: 「Line的十則通知先暫緩，改成我輸入
+// 股號代碼再做提醒就好了」): the automatic 10/day heavy push is
+// off until the user asks to resume. Only the interactive watch
+// (user replies a stock code in LINE -> line-watch sell alerts)
+// stays live. Web 加重提醒 list and the server penguin are NOT
+// affected (they read extractHeavy, not this push path). Resume =
+// flip this to false (or set env LINE_HEAVY_PUSH=1 in the workflow).
+export const LINE_HEAVY_PUSH_PAUSED = true;
 export const LINE_DAILY_CAP = 10;
 export const LINE_MONTHLY_QUOTA = 200;
 export const LINE_FRESH_WINDOW_SEC = 900;      // live-trigger window
@@ -228,8 +236,16 @@ export async function sendLine(text, { token, userId, fetchImpl }) {
 // One scan tick. state = server_state object (ledger at state.lineHeavy).
 // persist() is called after every successful send / mark batch so a
 // crash mid-tick cannot re-push. Never throws.
-export async function processHeavyPush({ feed, state, today, nowSec, env, fetchImpl, log, persist }) {
+export async function processHeavyPush({ feed, state, today, nowSec, env, fetchImpl, log, persist, paused }) {
   const say = log || (() => {});
+  // Paused (2026-12-31): no send, NO ledger mutation (signals are
+  // not marked stale/capped, so resuming later starts clean and
+  // nothing backfills — fresh-window rules still apply then).
+  const isPaused = paused != null ? paused
+    : (env && env.LINE_HEAVY_PUSH === '1') ? false
+    : (env && env.LINE_HEAVY_PUSH === '0') ? true
+    : LINE_HEAVY_PUSH_PAUSED;
+  if (isPaused) { say('line-heavy: PAUSED (user 2026-12-31, watch-by-code only), no push'); return { skipped: 'heavy-paused', sent: [] }; }
   const token = env && env.LINE_CHANNEL_ACCESS_TOKEN;
   const userId = env && env.LINE_USER_ID;
   if (!token || !userId) { say('line-heavy: secrets missing, skip (no ledger change)'); return { skipped: 'no-secrets', sent: [] }; }

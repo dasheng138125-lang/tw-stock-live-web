@@ -12,7 +12,7 @@
 // flag exists but defaults OFF pending user confirmation.
 // Watch expires at same-day close by default (intraday trade watch).
 
-import { sendLine, monthUsed, LINE_MONTHLY_QUOTA, SITE_URL } from './line-heavy.mjs';
+import { sendLine, monthUsed, emptyLedger, LINE_MONTHLY_QUOTA, SITE_URL } from './line-heavy.mjs';
 
 export const WATCH_DAILY_CAP = 5;
 export const WATCH_MAX = 5;
@@ -87,7 +87,11 @@ export async function processWatchPush({ feed, state, today, nowSec, env, fetchI
   if (!token || !userId) return { skipped: 'no-secrets', sent: [] };
   if (!feed || feed.date !== today || !watchlist || !watchlist.length) return { skipped: 'no-watch', sent: [] };
   if (!state.lineWatch) state.lineWatch = emptyWatchLedger();
-  if (!state.lineHeavy) return { skipped: 'no-heavy-ledger', sent: [] };
+  // Watch must keep working while the heavy push is paused
+  // (2026-12-31): init the shared monthly-quota ledger ourselves
+  // instead of depending on processHeavyPush having run.
+  if (!state.lineHeavy) state.lineHeavy = emptyLedger();
+  state.lineHeavy.byMonth = state.lineHeavy.byMonth || {};
   const day = dayWatch(state.lineWatch, today);
   const sentToday = Object.keys(day.sent).length;
   let remaining = Math.min(WATCH_DAILY_CAP - sentToday,

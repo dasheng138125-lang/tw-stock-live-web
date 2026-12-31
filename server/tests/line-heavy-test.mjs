@@ -1,7 +1,7 @@
 // LINE 加重提醒 push checks: dedupe, daily cap, replay/stale no-push,
 // non-heavy no-push, message format + deep link, missing secrets safe
 // skip, API failure retry discipline, monthly quota counting.
-import { planPushes, processHeavyPush, formatMessage, extractHeavy, emptyLedger, monthUsed, heavyGateFailures, isHeavyRecord, isTrueBreakout } from '../line-heavy.mjs';
+import { planPushes, processHeavyPush, LINE_HEAVY_PUSH_PAUSED, formatMessage, extractHeavy, emptyLedger, monthUsed, heavyGateFailures, isHeavyRecord, isTrueBreakout } from '../line-heavy.mjs';
 let pass = 0, fail = 0;
 const ok = (c, n) => { if (c) pass++; else { fail++; console.log('FAIL', n); } };
 
@@ -124,8 +124,8 @@ const TODAY = '2026-12-28';
   const fetchImpl = async (url, opts) => { sentTexts.push(JSON.parse(opts.body).messages[0].text); return { ok: true, status: 200 }; };
   const env = { LINE_CHANNEL_ACCESS_TOKEN: 'x', LINE_USER_ID: 'y' };
   const f = feedOf([rec('2330')]);
-  const r1 = await processHeavyPush({ feed: f, state, today: TODAY, nowSec: T0 + 120, env, fetchImpl, log: () => {} });
-  const r2 = await processHeavyPush({ feed: f, state, today: TODAY, nowSec: T0 + 240, env, fetchImpl, log: () => {} });
+  const r1 = await processHeavyPush({ feed: f, state, today: TODAY, nowSec: T0 + 120, env, fetchImpl, log: () => {}, paused: false });
+  const r2 = await processHeavyPush({ feed: f, state, today: TODAY, nowSec: T0 + 240, env, fetchImpl, log: () => {}, paused: false });
   ok(r1.sent.join() === '2330' && r2.sent.length === 0 && sentTexts.length === 1, 'same stock once per day across ticks');
   ok(monthUsed(state.lineHeavy, TODAY) === 5, 'monthly quota counted (4 baseline + 1)');
   ok(monthUsed(emptyLedger(), '2026-12-25') === 4 && monthUsed(emptyLedger(), '2027-01-05') === 0, 'Dec baseline 4 test msgs, Jan resets');
@@ -133,7 +133,7 @@ const TODAY = '2026-12-28';
 // missing secrets: safe skip, no ledger mutation
 {
   const state = {};
-  const r = await processHeavyPush({ feed: feedOf([rec('2330')]), state, today: TODAY, nowSec: T0 + 120, env: {}, log: () => {} });
+  const r = await processHeavyPush({ feed: feedOf([rec('2330')]), state, today: TODAY, nowSec: T0 + 120, env: {}, log: () => {}, paused: false });
   ok(r.skipped === 'no-secrets' && !state.lineHeavy, 'missing secrets skip without ledger change');
 }
 // API failure: recorded, no immediate retry, retry after gap, cap attempts
@@ -143,13 +143,13 @@ const TODAY = '2026-12-28';
   const fetchImpl = async () => { calls++; return { ok: false, status: 500, text: async () => 'err' }; };
   const env = { LINE_CHANNEL_ACCESS_TOKEN: 'x', LINE_USER_ID: 'y' };
   const f = feedOf([rec('2330')]);
-  await processHeavyPush({ feed: f, state, today: TODAY, nowSec: T0 + 60, env, fetchImpl, log: () => {} });
-  await processHeavyPush({ feed: f, state, today: TODAY, nowSec: T0 + 180, env, fetchImpl, log: () => {} });
+  await processHeavyPush({ feed: f, state, today: TODAY, nowSec: T0 + 60, env, fetchImpl, log: () => {}, paused: false });
+  await processHeavyPush({ feed: f, state, today: TODAY, nowSec: T0 + 180, env, fetchImpl, log: () => {}, paused: false });
   ok(calls === 1, 'failure not retried next tick (no bombardment)');
-  await processHeavyPush({ feed: f, state, today: TODAY, nowSec: T0 + 700, env, fetchImpl, log: () => {} });
+  await processHeavyPush({ feed: f, state, today: TODAY, nowSec: T0 + 700, env, fetchImpl, log: () => {}, paused: false });
   ok(calls === 2, 'failure retried after 10min gap');
-  await processHeavyPush({ feed: f, state, today: TODAY, nowSec: T0 + 1400, env, fetchImpl, log: () => {} });
-  await processHeavyPush({ feed: f, state, today: TODAY, nowSec: T0 + 1750, env, fetchImpl, log: () => {} });
+  await processHeavyPush({ feed: f, state, today: TODAY, nowSec: T0 + 1400, env, fetchImpl, log: () => {}, paused: false });
+  await processHeavyPush({ feed: f, state, today: TODAY, nowSec: T0 + 1750, env, fetchImpl, log: () => {}, paused: false });
   ok(calls === 3, 'max 3 attempts then dropped');
   ok(!state.lineHeavy.byDate[TODAY].sent['2330'], 'failed never marked sent');
 }
@@ -171,6 +171,22 @@ const TODAY = '2026-12-28';
   const edge = rec('6531', { heavyVolRatio: 0.9 });
   ok(planPushes({ feed: feedOf([edge]), ledger: emptyLedger(), today: TODAY, nowSec: T0 + 300 }).toSend.length === 1,
     'vol ratio exactly 0.9 (量縮10%) passes');
+}
+
+// PAUSED 2026-12-31: default processHeavyPush sends nothing and
+// mutates no ledger, even with secrets + a fresh heavy signal.
+{
+  ok(LINE_HEAVY_PUSH_PAUSED === true, 'heavy push paused by default (2026-12-31)');
+  const state = {};
+  let calls = 0;
+  const fetchImpl = async () => { calls++; return { ok: true, status: 200 }; };
+  const env = { LINE_CHANNEL_ACCESS_TOKEN: 'x', LINE_USER_ID: 'y' };
+  const r = await processHeavyPush({ feed: feedOf([rec('2330')]), state, today: TODAY, nowSec: T0 + 120, env, fetchImpl, log: () => {} });
+  ok(r.skipped === 'heavy-paused' && r.sent.length === 0 && calls === 0, 'paused: no LINE send at all');
+  ok(!state.lineHeavy, 'paused: ledger untouched (no stale/capped marks, no backfill on resume)');
+  const rEnv = await processHeavyPush({ feed: feedOf([rec('2330')]), state: {}, today: TODAY, nowSec: T0 + 120,
+    env: { ...env, LINE_HEAVY_PUSH: '0' }, fetchImpl, log: () => {} });
+  ok(rEnv.skipped === 'heavy-paused' && calls === 0, 'env LINE_HEAVY_PUSH=0 also pauses');
 }
 console.log('line-heavy: pass=' + pass + ' fail=' + fail);
 process.exit(fail ? 1 : 0);
