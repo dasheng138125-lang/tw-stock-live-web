@@ -5262,9 +5262,9 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       '<canvas class="minutes" id="minutes-canvas"></canvas>' +
       '<div id="replay-bar" class="replay-bar" hidden>' +
       '<button class="mini-btn" id="replay-play">▶ 回放</button>' +
+      '<button class="mini-btn replay-speed" data-speed="1">1x</button>' +
       '<button class="mini-btn replay-speed" data-speed="2">2x</button>' +
       '<button class="mini-btn replay-speed" data-speed="4">4x</button>' +
-      '<button class="mini-btn replay-speed" data-speed="8">8x</button>' +
       '<input type="range" id="replay-scrub" min="0" max="100" value="100" aria-label="回放進度">' +
       '<span class="replay-time" id="replay-time"></span>' +
       '<button class="mini-btn" id="replay-exit" hidden>結束</button></div>' +
@@ -5447,10 +5447,10 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     // minutes: seed from MinuteStore (weekend/offline shows last trading day),
     // then fetch fresh, persist, and render with 買/賣 markers + signal list.
     // 回放 (user 2026-12-31): post-close only (13:30後才出現； viewing
-    // a past session also counts). Speeds 2x/4x/8x (user 2026-12-31):
-    // Nx = N minutes of data per 250ms tick (2x ~34s full day). Signals appear
+    // a past session also counts). Speeds 1x/2x/4x (user 2026-12-31, 8x too fast):
+    // Nx = N minutes of data per 250ms tick (1x ~67s, 2x ~34s, 4x ~17s full day). Signals appear
     // in sync via untilEpoch; scrub to any minute for backtesting.
-    const replay = { pts: [], dateIso: null, idx: -1, speed: 2, timer: null, active: false };
+    const replay = { pts: [], dateIso: null, idx: -1, speed: 1, timer: null, active: false };
     const replayVisible = dateIso => !!dateIso &&
       (dateIso < D.todayIso() || (dateIso === D.todayIso() && taipeiNowMinutes() >= 13 * 60 + 30));
     const replayStopTimer = () => { if (replay.timer) { clearInterval(replay.timer); replay.timer = null; } };
@@ -6124,7 +6124,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.217（2026-12-31）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.218（2026-12-31）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];
