@@ -17,6 +17,47 @@ import { sendLine, monthUsed, emptyLedger, LINE_MONTHLY_QUOTA, SITE_URL } from '
 export const WATCH_DAILY_CAP = 5;
 export const WATCH_MAX = 5;
 export const WATCH_FRESH_SEC = 900;
+// 攻擊量 (2026-12-31 user: 緊盯股有攻擊量也通知): same engine
+// definition — 4-min bar volume >= 2.5x median of prior 12 bars
+// (IntradaySignals ATTACK_VOL_RATIO). Computed from feed bars5 so
+// it fires even without a 突破買 signal. Dedupe code:attack in the
+// ledger = once per stock per day, counts toward WATCH_DAILY_CAP.
+export const WATCH_ATTACK_RATIO = 2.5;
+
+function hhmmTaipei(epochSec) {
+  const d = new Date((epochSec + 8 * 3600) * 1000);
+  return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0');
+}
+
+// Earliest fresh attack-volume event after the watch started:
+// a 突破買 signal (attack by construction) or a bars5 attack bar.
+export function attackTrigger({ entry, watch, nowSec }) {
+  let best = null;
+  for (const s of entry.signals || []) {
+    if (!s.attackBreakout) continue;
+    if (s.epochSec <= watch.sinceEpoch || nowSec - s.epochSec > WATCH_FRESH_SEC) continue;
+    const cand = { kind: 'attack', time: s.time || hhmmTaipei(s.epochSec), price: s.price,
+      epochSec: s.epochSec, ratio: s.attackVolRatio != null ? s.attackVolRatio : null, breakout: true };
+    if (!best || cand.epochSec < best.epochSec) best = cand;
+  }
+  const bars = entry.bars5 || [];
+  for (let i = 0; i < bars.length; i++) {
+    const b = bars[i]; // [close, vwap, ma5, endEpoch, vol]
+    if (!b || i < 5 || !(b[4] > 0) || !isFinite(b[3])) continue;
+    if (b[3] <= watch.sinceEpoch || nowSec - b[3] > WATCH_FRESH_SEC) continue;
+    const prior = bars.slice(Math.max(1, i - 12), i).map(x => x[4]).filter(v => v > 0);
+    if (prior.length < 4) continue;
+    const sorted = prior.slice().sort((a, c) => a - c);
+    const med = sorted[Math.floor(sorted.length / 2)];
+    if (!(med > 0)) continue;
+    const ratio = b[4] / med;
+    if (ratio < WATCH_ATTACK_RATIO) continue;
+    const cand = { kind: 'attack', time: hhmmTaipei(b[3]), price: b[0],
+      epochSec: b[3], ratio: Math.round(ratio * 10) / 10, breakout: false };
+    if (!best || cand.epochSec < best.epochSec) best = cand;
+  }
+  return best;
+}
 
 export function emptyWatchLedger() { return { byDate: {} }; }
 function dayWatch(ledger, date) {
@@ -57,6 +98,8 @@ export function watchTriggers({ entry, watch, nowSec, pullbackNotify = false }) 
     if (s.gapExit) out.push({ kind: 'gapExit', time: s.time, price: s.price, epochSec: s.epochSec, reason: s.reason || '' });
     else if (pullbackNotify && !hasBreakout && s.pullback) out.push({ kind: 'pullback', time: s.time, price: s.price, epochSec: s.epochSec, reason: s.reason || '' });
   }
+  const atk = attackTrigger({ entry, watch, nowSec });
+  if (atk) out.push(atk);
   const tr = trailingLevel(entry);
   const price = entry.price;
   if (tr && price != null && price <= tr.level && watch.sinceEpoch >= tr.breakoutEpoch - 86400) {
@@ -66,13 +109,16 @@ export function watchTriggers({ entry, watch, nowSec, pullbackNotify = false }) 
 }
 
 export function formatWatchMessage(name, code, t) {
-  const head = t.kind === 'trailing' ? '🟠移動停利觸發' : t.kind === 'pullback' ? '🟡縮口回檔觀察' : '🟢縮口賣訊號';
-  const body = t.kind === 'trailing'
+  const head = t.kind === 'attack' ? '🔥攻擊量出現' : t.kind === 'trailing' ? '🟠移動停利觸發' : t.kind === 'pullback' ? '🟡縮口回檔觀察' : '🟢縮口賣訊號';
+  const body = t.kind === 'attack'
+    ? (t.time || '') + ' @' + t.price + '・攻擊量' + (t.ratio != null ? ' ' + Number(t.ratio).toFixed(1) + ' 倍' : '') +
+      (t.breakout ? '・突破買' : '（4分量≥前12根中位2.5倍）')
+    : t.kind === 'trailing'
     ? '現價 ' + t.price + ' 已觸及移動停利 ' + t.level.toFixed(2) + '（' +
 '突破後高 ' + t.postHigh + ' -2%）'
     : (t.time || '') + ' @' + t.price + (t.reason ? '・' + t.reason : '');
   return head + '｜' + name + ' ' + code + '\n' + body + '\n' + SITE_URL + '?code=' + code +
-    '\n虛擬訊號・非投資建議・賣不賣自己判斷';
+    '\n虛擬訊號・非投資建議・買賣自己判斷';
 }
 
 // One tick. watchlist = [{code, sinceEpoch}] from webhook worker.

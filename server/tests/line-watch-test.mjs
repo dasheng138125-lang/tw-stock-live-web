@@ -1,5 +1,5 @@
 // 互動盯股 tests: triggers, dedupe, cap, heavy-only gate, message.
-import { watchTriggers, trailingLevel, processWatchPush, formatWatchMessage, WATCH_DAILY_CAP, WATCH_MAX } from '../line-watch.mjs';
+import { watchTriggers, trailingLevel, processWatchPush, formatWatchMessage, attackTrigger, WATCH_DAILY_CAP, WATCH_MAX } from '../line-watch.mjs';
 import { formatMessage, emptyLedger } from '../line-heavy.mjs';
 
 let pass = 0, fail = 0;
@@ -99,6 +99,35 @@ ok('worker not-pool note', wk.includes('不在今日掃描池'));
   const r4 = await processWatchPush({ feed, state: st3, today: '2026-12-24', nowSec: T0 + 660, env, fetchImpl,
     watchlist: [{ code: '3037', sinceEpoch: T0 + 60 }] });
   ok('watch sends without heavy ledger (paused-heavy mode)', r4.sent.length === 2 && pushed.length === before + 2 && !!st3.lineHeavy);
+}
+// 攻擊量通知 (2026-12-31): bars5 attack bar fires even w/o 突破買
+{
+  const bars = [];
+  for (let i = 0; i < 14; i++) bars.push([100, 100, 100, T0 + i * 240, 100]);
+  bars.push([103, 101, 101, T0 + 14 * 240, 300]); // 3.0x median
+  const ae = { name: '攻擊股', price: 103, signals: [], bars5: bars };
+  const at = attackTrigger({ entry: ae, watch: { code: '1111', sinceEpoch: T0 }, nowSec: T0 + 14 * 240 + 60 });
+  ok('attack bar fires 3.0x', !!at && at.kind === 'attack' && at.ratio === 3 && at.price === 103);
+  ok('attack in watchTriggers', watchTriggers({ entry: ae, watch: { code: '1111', sinceEpoch: T0 }, nowSec: T0 + 14 * 240 + 60 }).some(t => t.kind === 'attack'));
+  ok('attack before watch no backfill', attackTrigger({ entry: ae, watch: { code: '1111', sinceEpoch: T0 + 14 * 240 }, nowSec: T0 + 14 * 240 + 60 }) === null);
+  ok('attack stale >15min skipped', attackTrigger({ entry: ae, watch: { code: '1111', sinceEpoch: T0 }, nowSec: T0 + 14 * 240 + 901 }) === null);
+  const calm = { ...ae, bars5: bars.map((b, i) => i === 14 ? [101, 101, 101, b[3], 240] : b) };
+  ok('2.4x below threshold no attack', attackTrigger({ entry: calm, watch: { code: '1111', sinceEpoch: T0 }, nowSec: T0 + 14 * 240 + 60 }) === null);
+  const bk = { name: '突破股', price: 110, bars5: bars.slice(0, 14),
+    signals: [{ epochSec: T0 + 600, time: '10:10', price: 110, attackBreakout: true, attackVolRatio: 4.2 }] };
+  const bt = attackTrigger({ entry: bk, watch: { code: '2222', sinceEpoch: T0 }, nowSec: T0 + 660 });
+  ok('breakout signal counts as attack', !!bt && bt.breakout === true && bt.ratio === 4.2);
+  ok('attack message', formatWatchMessage('攻擊股', '1111', at).includes('🔥攻擊量出現｜攻擊股 1111') &&
+    formatWatchMessage('攻擊股', '1111', at).includes('攻擊量 3.0 倍'));
+  // process: pushes once, dedupe same day
+  const stA = {}; const beforeA = pushed.length;
+  const feedA = { date: '2026-12-24', signalsByCode: { '1111': ae } };
+  const rA = await processWatchPush({ feed: feedA, state: stA, today: '2026-12-24', nowSec: T0 + 14 * 240 + 60, env, fetchImpl,
+    watchlist: [{ code: '1111', sinceEpoch: T0 }] });
+  ok('attack pushed once', rA.sent.includes('1111:attack') && pushed.length === beforeA + 1);
+  const rA2 = await processWatchPush({ feed: feedA, state: stA, today: '2026-12-24', nowSec: T0 + 14 * 240 + 120, env, fetchImpl,
+    watchlist: [{ code: '1111', sinceEpoch: T0 }] });
+  ok('attack dedupe same day', rA2.sent.length === 0 && pushed.length === beforeA + 1);
 }
 console.log(`line-watch-test: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
