@@ -1,5 +1,5 @@
 {
- "updatedAt": 1798040289,
+ "updatedAt": 1798725555,
  "actuals": {
   "1798032600|Core PCE Price Index m/m": {
    "actual": "年增 3.4%・月增 +0.2%",
@@ -35,6 +35,11 @@
    "actual": "562K",
    "source": "Census",
    "at": 1798040289
+  },
+  "1798723800|Unemployment Claims": {
+   "actual": "188K",
+   "source": "DOL/FRED",
+   "at": 1798725555
   }
  }
 }
