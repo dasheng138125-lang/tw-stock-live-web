@@ -30,7 +30,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
-<link rel="stylesheet" href="css/app.css?v=122">
+<link rel="stylesheet" href="css/app.css?v=123">
 </head>
 <body>
 <header id="topbar">
@@ -163,6 +163,22 @@
 
   <!-- ⋯ 資訊 -->
   <section id="view-info" class="view hidden">
+    <div class="card" id="qa-card">
+      <div class="card-head"><h2>問達達 🐧</h2><span class="muted">試作・免登入</span></div>
+      <div id="qa-box" class="qa-box"></div>
+      <div class="qa-chips">
+        <button class="qa-chip" data-q="今天開口多有哪些？">開口多</button>
+        <button class="qa-chip" data-q="突破買有哪些？">突破買</button>
+        <button class="qa-chip" data-q="主力買＋量增有哪些？">主力買＋量增</button>
+        <button class="qa-chip" data-q="大盤怎麼看？">大盤</button>
+        <button class="qa-chip" data-q="企鵝持股？">企鵝持股</button>
+      </div>
+      <div class="search-row">
+        <input id="qa-input" type="text" maxlength="80" placeholder="輸入代號／股名，或問開口多、突破買…" autocomplete="off">
+        <button id="qa-send" class="mini-btn primary">問</button>
+      </div>
+      <div class="note">用本站即時資料回答（非 Muse 本人）・虛擬參考・非投資建議</div>
+    </div>
     <div class="card">
       <div class="card-head"><h2>本週美國大事</h2></div>
       <div id="calendar-list"></div>
@@ -207,7 +223,8 @@
 <script src="js/chart.js?v=122"></script>
 <script src="js/holdjudge.js?v=2"></script>
 <script src="js/patterns.js?v=3"></script>
-<script src="js/app.js?v=188"></script>
+<script src="js/app.js?v=189"></script>
 <script src="js/rankpreview.js?v=28"></script>
+<script src="js/qa.js?v=1"></script>
 </body>
 </html>

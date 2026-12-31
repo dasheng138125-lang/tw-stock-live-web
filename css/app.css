@@ -880,3 +880,10 @@ details.local-penguin-old summary { cursor: pointer; font-weight: 700; padding: 
   #home-hold-badge .pat-tag{font-size:12.5px;padding:3px 8px}
   #home-ohlc{font-size:13.5px;line-height:1.5}
 }
+
+/* 問達達 Q&A trial (2026-12-31) */
+.qa-box { max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.qa-msg { background: var(--card2); border: 1px solid var(--border); color: var(--text); border-radius: 12px; padding: 10px 12px; white-space: pre-wrap; word-break: break-word; line-height: 1.55; font-size: 14px; max-width: 92%; }
+.qa-mine { align-self: flex-end; background: var(--accent); border-color: var(--accent); color: #fff; }
+.qa-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.qa-chip { background: var(--card2); color: var(--text); border: 1px solid var(--border); border-radius: 999px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
