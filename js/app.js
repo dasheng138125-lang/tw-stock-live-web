@@ -5096,6 +5096,23 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
     return '<span class="hold-badge dh-hold-badge ' + cls + '" title="留單判斷（近3月走勢）・虛擬判斷・非投資建議">' +
       esc(r.label) + '<span class="hold-reason">' + esc(r.reason) + '</span></span>';
   }
+
+  // 近十低 (user 2027-01-02): small label right after the price —
+  // rolling 10-trading-day low as his stop reference. Intraday today's
+  // forming bar is excluded (break below = meaningful); post-close /
+  // holiday the latest day rolls into the window. chartBars carries
+  // the post-close bridge bar when official bars lag the quote.
+  function detailLow10Html(c, price) {
+    if (!c || !window.Indicators || !window.Indicators.rollingLow) return '';
+    const bars = (c.chartBars && c.chartBars.length) ? c.chartBars : c.liveBars;
+    const r = window.Indicators.rollingLow(bars, 10, inSession() ? D.todayIso() : null);
+    if (!r || r.count < 5) return '';
+    const broken = price != null && price < r.low;
+    return '<span class="dh-low10' + (broken ? ' broken' : '') + '" data-low10="' + r.low +
+      '" title="近' + r.count + '個交易日最低（' + Fmt.mmdd(r.from) + '–' + Fmt.mmdd(r.to) +
+      '，滾動調整）・跌破停損參考・虛擬參考・非投資建議">' +
+      '<span class="dh-low10-k">近十低</span>' + Fmt.price(r.low) + '</span>';
+  }
   function detailHeadHtml() {
     const d = S.detail;
     const m = metaOf(d.code);
@@ -5122,7 +5139,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       '<span class="spacer"></span>' +
       '<button class="mini-btn" id="d-watch">' + (inWatch ? '★ 已在自選' : '☆ 加入自選') + '</button></div>' + staleWarn +
       '<div class="detail-head"><div class="dh-top"><span class="dh-name">' + esc(m.name) + '</span><span class="muted">' + esc(d.code) + (d.ex === 'otc' ? '・上櫃' : '・上市') + '</span>' +
-      '<span class="dh-price ' + chgClass(chg) + '">' + Fmt.price(price) + '</span>' +
+      '<span class="dh-price ' + chgClass(chg) + '">' + Fmt.price(price) + '</span>' + detailLow10Html(c, price) +
       '<span class="dh-chg ' + chgClass(chg) + '">' + (chg != null ? (chg >= 0 ? '▲' : '▼') + ' ' + Fmt.price(Math.abs(chg)) + '（' + Fmt.pct(pct) + '）' : '') + '</span>' +
       (c && c.liveBars.length >= 25 ? '<span class="score-badge ' + scoreBadgeClass(c.score.total) + '">' + c.score.total + '</span><span class="muted">' + esc(c.score.label) + '</span>'
         : c ? '<span class="score-badge na">資料不足</span>' : '') +
@@ -6250,7 +6267,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.221（2027-01-01）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.222（2027-01-02）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

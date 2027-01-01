@@ -35,6 +35,21 @@
     return out;
   }
 
+
+  // Rolling N-trading-day low (近十低, user 2027-01-02): min daily low of
+  // the last n bars, optionally excluding one date (today's forming bar
+  // intraday, so a break below it is a meaningful stop reference; after
+  // the close today rolls into the window). Returns {low,date,count,from,to}.
+  function rollingLow(bars, n, excludeDate) {
+    const rows = (bars || []).filter(b => b && b.date && b.low > 0 && b.date !== excludeDate);
+    const win = rows.slice(-(n || 10));
+    if (!win.length) return null;
+    let best = win[0];
+    for (const b of win) if (b.low < best.low) best = b;
+    return { low: best.low, date: best.date, count: win.length,
+      from: win[0].date, to: win[win.length - 1].date };
+  }
+
   function kd(bars) {
     const ks = new Array(bars.length).fill(null);
     const ds = new Array(bars.length).fill(null);
@@ -221,7 +236,7 @@
   }
 
   global.Indicators = {
-    sma, ema, kd, rsi, bollinger, macd, compute,
+    sma, ema, kd, rsi, bollinger, macd, compute, rollingLow,
     aggregateWeekly: bars => aggregate(bars, weekKey),
     aggregateMonthly: bars => aggregate(bars, d => d.substring(0, 7))
   };
