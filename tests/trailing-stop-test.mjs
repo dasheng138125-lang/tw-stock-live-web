@@ -5,7 +5,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let pass=0, fail=0; const check=(n,c,x='')=>{c?(pass++,console.log('PASS',n)):(fail++,console.log('FAIL',n,x));};
 const sandbox={console,devicePixelRatio:1}; sandbox.window=sandbox; sandbox.globalThis=sandbox;
 sandbox.TaipeiTime={sessionStartEpoch:e=>e,hms:()=>'09:00:00'};
-sandbox.IntradaySignals={aggregate:pts=>pts.map(p=>({endEpoch:p.epochSec,ma5:p.close})),layoutMarkerChips:a=>a.map(()=>({left:0,top:0,width:40,height:15}))};
+sandbox.IntradaySignals={aggregate:pts=>pts.map(p=>({endEpoch:p.epochSec,ma5:p.close})),layoutMarkerChips:a=>a.map(()=>({left:0,top:0,width:40,height:15})),isBreakoutBuySignal:m=>!!m.attackBreakout&&!m.gapFlip};
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(ROOT,'js/chart.js'),'utf8'),sandbox);
 const start=Date.UTC(2026,11,24,1,0,0)/1000;
@@ -22,8 +22,8 @@ check('markers off -> no trailing line',!c.getAttribute('data-trailing-stop'));
 c=canvas(); sandbox.KChart.drawMinutes(c,points,100,{sessionStart:start,showMa5:true,markers:[{epochSec:start+3600,price:105,buy:true,attackBreakout:true,gapFlip:true,type:'開口翻多'}]});
 check('flip merged -> no trailing line',!c.getAttribute('data-trailing-stop'));
 c=canvas(); sandbox.KChart.drawMinutes(c,points,100,{sessionStart:start,showMa5:true,markers:[{epochSec:start+3600,price:105,buy:true,attackBreakout:true}]});
-check('trailing label badge drawn with price', (c.getAttribute('data-trailing-label')||'').includes('移動停利 107.80'), c.getAttribute('data-trailing-label'));
-check('trailing label inside canvas', +c.getAttribute('data-trailing-label-x') >= 0 && +c.getAttribute('data-trailing-label-x') < 360);
+check('trailing tag price only, no 移動停利 text', c.getAttribute('data-trailing-label')==='107.80' && !c._texts.some(t=>t.includes('移動停利')), c.getAttribute('data-trailing-label'));
+check('trailing tag in far-right gutter (x>=360-46, outside plot)', +c.getAttribute('data-trailing-label-x') >= 314 && +c.getAttribute('data-trailing-label-x') < 360, c.getAttribute('data-trailing-label-x'));
 
 // 2026-12-26 欣興3037: gray 觀察 chip drawn after the badge covered
 // it mid-text. Badge must be topmost (drawn after marker labels)
@@ -36,7 +36,7 @@ c=canvas(); sandbox.KChart.drawMinutes(c,points,100,{sessionStart:start,showMa5:
   {epochSec:start+7200,price:107,buy:true,gapWatch:true,rangeBound:true}]});
 check('badge clear of 觀察 chip (no overlap)', c.getAttribute('data-trailing-label-overlaps')==='0', c.getAttribute('data-trailing-label-x'));
 check('badge drawn after marker labels (topmost)',
-  c._texts.findIndex(t=>t.includes('移動停利')) > c._texts.lastIndexOf('觀察'),
+  c._texts.lastIndexOf('107.80') > c._texts.lastIndexOf('觀察'),
   JSON.stringify(c._texts));
-check('badge shifted left of chip', +c.getAttribute('data-trailing-label-x') < 200, c.getAttribute('data-trailing-label-x'));
+check('tag stays far right, clear of chip/trend', +c.getAttribute('data-trailing-label-x') >= 314, c.getAttribute('data-trailing-label-x'));
 console.log(`\n${pass} pass, ${fail} fail`); process.exit(fail?1:0);
