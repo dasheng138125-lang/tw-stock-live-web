@@ -5283,7 +5283,8 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       '<button class="mini-btn replay-speed" data-speed="4">4x</button>' +
       '<input type="range" id="replay-scrub" min="0" max="100" value="100" aria-label="回放進度">' +
       '<span class="replay-time" id="replay-time"></span>' +
-      '<button class="mini-btn" id="replay-exit" hidden>結束</button></div>' +
+      '<button class="mini-btn" id="replay-exit" hidden>結束</button>' +
+      '<button class="mini-btn" id="replay-download">⬇ 下載分享影片</button></div>' +
       '<div id="sig-list"></div></div>';
     // K chart
     const savedSub = LS.get('detail_subplot', 'volume');
@@ -5577,6 +5578,115 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       const cur = MinuteStore.latest(d.code);
       if (cur) renderDetailMinutes(cur.points, cur.dateIso);
     });
+
+    // 下載分享影片 (user 2027-01-01): render the replay into a
+    // 720x960 portrait video (stock name/date/price + chart with
+    // signals appearing in sync) at the selected 1x/2x/4x speed.
+    // Frame step = speed points per 100ms frame, so 2x/4x videos
+    // are 1/2 and 1/4 the length of 1x. Generation is realtime
+    // (MediaRecorder); when done the button becomes 分享影片 so
+    // navigator.share runs inside a fresh user tap (transient
+    // activation expires during recording), else it downloads.
+    const replayDl = $('replay-download');
+    let replayVideo = null; // {blob, name} ready to share/download
+    let replayExporting = false, replayExportCancel = false;
+    if (replayDl) replayDl.addEventListener('click', async () => {
+      if (replayExporting) { replayExportCancel = true; return; }
+      if (replayVideo) {
+        const file = new File([replayVideo.blob], replayVideo.name, { type: replayVideo.blob.type });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          try { await navigator.share({ files: [file], title: replayVideo.name }); return; }
+          catch (e) { if (e && e.name === 'AbortError') return; }
+        }
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(replayVideo.blob); a.download = replayVideo.name;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        return;
+      }
+      if (!replay.pts.length) { toast('分時資料還沒載入，稍等再試'); return; }
+      if (!window.MediaRecorder || !document.createElement('canvas').captureStream) {
+        toast('此瀏覽器不支援影片產生，請用 Chrome 開啟'); return;
+      }
+      replayStopTimer();
+      const speed = replay.speed || 1;
+      const pts = replay.pts, dateIso = replay.dateIso || '';
+      const meta = metaOf(d.code);
+      const mime = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm']
+        .find(m => { try { return MediaRecorder.isTypeSupported(m); } catch (e) { return false; } }) || '';
+      const out = document.createElement('canvas'); out.width = 720; out.height = 960;
+      const octx = out.getContext('2d');
+      const tmp = document.createElement('canvas');
+      tmp.style.cssText = 'position:fixed;left:-10000px;top:0;width:360px;height:300px;visibility:hidden'; // rendered small, upscaled 2x so chart labels stay readable in video
+      document.body.appendChild(tmp);
+      const stream = out.captureStream(0);
+      const track = stream.getVideoTracks()[0];
+      const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 2500000 } : { videoBitsPerSecond: 2500000 });
+      const chunks = []; rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+      const stopped = new Promise(r => { rec.onstop = r; });
+      replayExporting = true; replayExportCancel = false;
+      replayDl.dataset.state = 'recording'; replayDl.dataset.speed = String(speed);
+      let frames = 0;
+      const paintFrame = idx => {
+        const cut = pts[idx];
+        renderMinutesWithSignals(tmp, pts, q ? q.prevClose : null,
+          { listEl: null, listKey: d.code, detailCode: d.code, untilEpoch: cut.epochSec,
+            prevDayVolumeLotsOf: iso => prevDayVolumeLotsOf(d.code, iso) });
+        octx.fillStyle = '#0d1117'; octx.fillRect(0, 0, 720, 960);
+        octx.fillStyle = '#e6edf3'; octx.font = 'bold 30px sans-serif';
+        octx.fillText('達達即時看盤・分時走勢回放', 24, 48);
+        octx.font = 'bold 44px sans-serif';
+        octx.fillText(meta.name + ' ' + d.code, 24, 108);
+        octx.font = '24px sans-serif'; octx.fillStyle = '#8b949e';
+        octx.fillText(Fmt.dateSlash(dateIso) + '・' + speed + 'x 回放・訊號同步出現', 24, 146);
+        const up = !(q && q.prevClose) || cut.close >= q.prevClose;
+        octx.fillStyle = up ? '#f85149' : '#3fb950'; octx.font = 'bold 56px sans-serif';
+        octx.fillText(Fmt.price(cut.close), 24, 214);
+        octx.fillStyle = '#e6edf3'; octx.font = 'bold 34px sans-serif';
+        octx.fillText(hmOf(cut.epochSec), 560, 214);
+        octx.fillStyle = '#161b22'; octx.fillRect(20, 236, 680, 600);
+        octx.drawImage(tmp, 20, 236, 680, 600);
+        octx.fillStyle = '#21262d'; octx.fillRect(24, 864, 672, 10);
+        octx.fillStyle = '#58a6ff'; octx.fillRect(24, 864, 672 * (pts.length > 1 ? idx / (pts.length - 1) : 1), 10);
+        octx.fillStyle = '#8b949e'; octx.font = '22px sans-serif';
+        octx.fillText('虛擬參考・非投資建議', 24, 918);
+        if (track && track.requestFrame) track.requestFrame();
+        frames++;
+      };
+      try {
+        rec.start(250);
+        for (let idx = 0; idx < pts.length; idx += speed) {
+          if (replayExportCancel || !S.detail || S.detail.code !== d.code) break;
+          paintFrame(idx);
+          replayDl.textContent = '產生影片 ' + Math.round(idx / (pts.length - 1) * 100) + '%（點我取消）';
+          await new Promise(r => setTimeout(r, 100));
+        }
+        if (!replayExportCancel && S.detail && S.detail.code === d.code) {
+          paintFrame(pts.length - 1);
+          await new Promise(r => setTimeout(r, 350)); // hold final frame
+        }
+      } finally {
+        try { rec.stop(); } catch (e) {}
+        await stopped;
+        tmp.remove();
+        replayExporting = false;
+      }
+      if (replayExportCancel || !chunks.length) {
+        replayDl.textContent = '⬇ 下載分享影片'; replayDl.dataset.state = 'idle';
+        toast('影片產生已取消'); return;
+      }
+      const type = (mime || 'video/webm').split(';')[0];
+      const ext = type === 'video/mp4' ? 'mp4' : 'webm';
+      const blob = new Blob(chunks, { type });
+      replayVideo = { blob, name: d.code + meta.name + '-' + dateIso.replace(/-/g, '') + '-走勢回放-' + speed + 'x.' + ext };
+      replayDl.textContent = '⬇ 分享影片（' + speed + 'x・點我）';
+      replayDl.dataset.state = 'ready';
+      replayDl.dataset.size = String(blob.size);
+      replayDl.dataset.type = type;
+      replayDl.dataset.frames = String(frames);
+      toast('影片產生完成，點「分享影片」傳給別人');
+    });
+
     const loadDetailMinutes = (force) => {
       D.fetchTwMinutes(d.code, d.ex, q ? q.prevClose : null, { force: !!force }).then(m => {
         if (!m || !m.points.length) {
@@ -6140,7 +6250,7 @@ lines, '資料來源：集保結算所（TDCC）・每週六更新・虛擬參�
       });
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
     }
-    $('about-version').textContent = '網頁版 v1.1.220（2027-01-01）・虛擬參考・非投資建議';
+    $('about-version').textContent = '網頁版 v1.1.221（2027-01-01）・虛擬參考・非投資建議';
     loadPaper();
     const savedAlerts = LS.get('alerts', null);
     if (savedAlerts && savedAlerts.date === sessionIso()) S.alertsToday = savedAlerts.list || [];

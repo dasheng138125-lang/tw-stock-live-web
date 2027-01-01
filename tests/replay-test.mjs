@@ -12,4 +12,8 @@ c('timer stops off-detail',app.includes('S.detail.code !== d.code'));
 const chart=fs.readFileSync(new URL('../js/chart.js',import.meta.url),'utf8');
 c('replay fixed full-day price axis',app.includes('fixedRange = { hi: fhi, lo: flo }')&&chart.includes('opts.fixedRange.hi')&&chart.includes('data-axis-hi'));
 c('replay fixed volume scale',app.includes('fixedVolMax')&&chart.includes('opts.fixedVolMax'));
+c('download/share video button in replay bar',app.includes('id="replay-download"')&&app.includes('下載分享影片'));
+c('video 720x960 portrait at selected speed',app.includes('out.width = 720; out.height = 960')&&app.includes('idx += speed')&&app.includes('setTimeout(r, 100)'));
+c('video signals sync via untilEpoch',app.includes('untilEpoch: cut.epochSec'));
+c('video share then download fallback',app.includes('navigator.canShare')&&app.includes('a.download = replayVideo.name'));
 console.log(p+' pass / '+f+' fail');process.exit(f?1:0);
